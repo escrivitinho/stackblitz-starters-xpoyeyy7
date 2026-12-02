@@ -176,6 +176,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkNotice, setBulkNotice] = useState("");
   const [treatmentFilter, setTreatmentFilter] = useState<"all" | "treated" | "untreated">("all");
+  const [cardSearch, setCardSearch] = useState("");
   const expenseCategories = sortCategories(categories.filter((category) => category.type === "expense"));
   const hasCompleteClassification = (entry: CardEntry) => {
     const category = expenseCategories.find(item => item.id === entry.categoryId);
@@ -217,6 +218,14 @@ export default function CardsManager({ entries, onChange, categories, onCategori
     if (focusIds && !focusIds.includes(entry.id)) return false;
     if (cardFilter !== "Todos" && entry.card !== cardFilter) return false;
     if (monthFilter !== "Todos" && !entry.date.startsWith(monthFilter)) return false;
+    if (cardSearch.trim()) {
+      // Busca por descrição, categoria, subcategoria, quem pagou, data (DD/MM) ou valor (ex.: 39,99).
+      const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+      const category = categories.find(item => item.id === entry.categoryId);
+      const subcategory = category?.subcategories.find(item => item.id === entry.subcategoryId);
+      const haystack = plain([entry.description, category?.name, subcategory?.name, entry.paidFor, entry.date.split("-").reverse().join("/"), formatCents(Math.abs(entry.amountCents))].filter(Boolean).join(" "));
+      if (!plain(cardSearch.trim()).split(/\s+/).every(word => haystack.includes(word))) return false;
+    }
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
     const treated = entryIsTreated(entry);
     return treatmentFilter === "all" || (treatmentFilter === "treated" ? treated : !treated);
@@ -422,6 +431,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
         <div className="mt-5 flex flex-wrap gap-3">
           <label className="text-xs text-muted">Cartão<select aria-label="Filtrar cartão" className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm" value={cardFilter} onChange={(e) => setCardFilter(e.target.value)}><option>Todos</option><option>Nubank Crédito</option><option>Inter Crédito</option></select></label>
           <label className="text-xs text-muted">Mês<select aria-label="Filtrar mês" className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option>Todos</option>{months.map((month) => <option key={month} value={month}>{month.slice(5)}/{month.slice(0, 4)}</option>)}</select></label>
+          <label className="min-w-[220px] flex-1 text-xs text-muted">Pesquisar<input type="search" aria-label="Pesquisar movimentações do cartão" value={cardSearch} onChange={(e) => setCardSearch(e.target.value)} placeholder="Descrição, categoria, data ou valor" className="mt-1 block w-full rounded-full border border-line bg-white px-4 py-2 text-sm outline-none" /></label>
         </div>
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar lançamentos por tratamento">
           {([["all", "Todos"], ["untreated", "A tratar"], ["treated", "Conferidos"]] as const).map(([value, label]) => (
