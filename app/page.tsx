@@ -656,17 +656,33 @@ const accountsWithBalance = accounts.filter(
 
   const availableSubcategories = availableGroups[transactionGroup] || [];
 
+  function readInvestmentsForBackup(): unknown[] | null {
+    try {
+      const raw = window.localStorage.getItem("moneo-investments-v1");
+      if (!raw) return [];
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return null;
+    }
+  }
+
   function exportBackup() {
     if (!storageLoaded) return;
+    const investments = readInvestmentsForBackup();
     const payload = {
       app: "moneo-finance",
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       accounts,
       transactions,
       categories,
       cardEntries,
       pendingTransactions,
+      descriptionRules,
+      rejectedTransferPairs,
+      lockedTransactionIds,
+      investments: investments ?? [],
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -678,19 +694,29 @@ const accountsWithBalance = accounts.filter(
     link.remove();
     URL.revokeObjectURL(url);
     setBackupError("");
-    setBackupMessage("Backup gerado. Guarde o arquivo em um local seguro.");
+    setBackupMessage(investments === null
+      ? "Backup gerado, mas os investimentos não puderam ser lidos deste navegador e ficaram de fora."
+      : "Backup gerado com conciliações, regras e investimentos. Guarde o arquivo em um local seguro.");
   }
 
   async function importBackup(file: File | undefined) {
     if (!file || !storageLoaded) return;
     setBackupError("");
     setBackupMessage("");
+    let savingStarted = false;
     try {
+      if (!cloudUrl || !cloudKey || cloudRevision.current === null) throw new Error("Banco online não carregado. Recarregue a página antes de restaurar.");
+      if (cloudBlocked.current) throw new Error("O salvamento online está interrompido por um erro anterior. Recarregue a página e confira os dados antes de restaurar.");
+      if (cloudSaving.current || cloudQueued.current || lastPayload.current !== cloudPayload) throw new Error("Há alterações sendo salvas no Supabase. Aguarde a mensagem \"Salvo no Supabase\" e tente de novo.");
       if (file.size > 10 * 1024 * 1024) throw new Error("O arquivo excede 10 MB.");
       const parsed: unknown = JSON.parse(await file.text());
       if (!parsed || typeof parsed !== "object") throw new Error("Arquivo inválido.");
       const data = parsed as Record<string, unknown>;
-      if (data.app !== "moneo-finance" || data.version !== 1 ||
+      // Formatos aceitos: backup do app (versões 1 e 2) e backup da tela de migração (cópia do navegador).
+      const isAppBackup = data.app === "moneo-finance" && (data.version === 1 || data.version === 2);
+      const isMigrationBackup = data.format === "moneo-finance-v1" && data.payload !== null && typeof data.payload === "object";
+      if (isMigrationBackup) Object.assign(data, data.payload as Record<string, unknown>);
+      if ((!isAppBackup && !isMigrationBackup) ||
           !Array.isArray(data.accounts) || !Array.isArray(data.transactions) ||
           !Array.isArray(data.categories)) {
         throw new Error("Este arquivo não é um backup compatível do MONEO.");
@@ -733,24 +759,81 @@ const accountsWithBalance = accounts.filter(
           typeof c.date === "string" && typeof c.description === "string" &&
           typeof c.amountCents === "number" && Number.isSafeInteger(c.amountCents) && typeof c.importKey === "string";
       }));
-      if (!validAccounts || !validCategories || !validTransactions || !validCardEntries) {
+      const validRules = data.descriptionRules === undefined || (Array.isArray(data.descriptionRules) && data.descriptionRules.every((item: unknown) => {
+        if (!item || typeof item !== "object") return false;
+        const r = item as Record<string, unknown>;
+        return typeof r.id === "string" && typeof r.term === "string" && typeof r.categoryId === "string" && typeof r.subcategoryId === "string";
+      }));
+      const validRejected = data.rejectedTransferPairs === undefined || (Array.isArray(data.rejectedTransferPairs) && data.rejectedTransferPairs.every((item: unknown) => typeof item === "string"));
+      const validLocked = data.lockedTransactionIds === undefined || (Array.isArray(data.lockedTransactionIds) && data.lockedTransactionIds.every((item: unknown) => typeof item === "number"));
+      const validPending = data.pendingTransactions === undefined || Array.isArray(data.pendingTransactions);
+      const validInvestments = data.investments === undefined || Array.isArray(data.investments);
+      if (!validAccounts || !validCategories || !validTransactions || !validCardEntries || !validRules || !validRejected || !validLocked || !validPending || !validInvestments) {
         throw new Error("O backup contém registros inválidos.");
       }
-      if (!window.confirm("Restaurar este backup? Isso substituirá TODAS as contas, categorias e movimentações deste navegador. Faça um backup atual antes de continuar.")) return;
-      const restoredCategories = normalizeCategories(data.categories as Category[]);
+      const missing = [
+        data.lockedTransactionIds === undefined && "conciliações",
+        data.descriptionRules === undefined && "regras por descrição",
+        data.rejectedTransferPairs === undefined && "transferências recusadas",
+      ].filter(Boolean);
+      const warning = missing.length ? `\n\nAtenção: este arquivo não contém ${missing.join(", ")}. Esses itens ficarão vazios após a restauração.` : "";
+      const investmentsNote = data.investments === undefined ? "\n\nO arquivo não tem investimentos; os investimentos atuais deste navegador serão mantidos." : "";
+      if (!window.confirm(`Restaurar este backup? Isso substituirá TODOS os dados do MONEO no Supabase (contas, categorias, lançamentos, cartões e conciliações). Baixe um backup atual antes de continuar.${warning}${investmentsNote}`)) return;
+      const restoredCategories = mergeExcelCategories(normalizeCategories(data.categories as Category[]));
       const restoredTransactions = migrateTransactions(data.transactions as Transaction[], restoredCategories);
-      // Persistir primeiro: evita mostrar dados restaurados se o navegador estiver sem espaço.
-      window.localStorage.setItem("moneo-finance-v1", JSON.stringify({
-        accounts: data.accounts, transactions: restoredTransactions, categories: restoredCategories, cardEntries: data.cardEntries ?? [], pendingTransactions: Array.isArray(data.pendingTransactions) ? data.pendingTransactions : [],
-      }));
-      setAccounts(data.accounts as Account[]);
-      setCategories(restoredCategories);
-      setTransactions(restoredTransactions);
-      setCardEntries((data.cardEntries ?? []) as CardEntry[]);
-      setPendingTransactions((Array.isArray(data.pendingTransactions) ? data.pendingTransactions : []) as Transaction[]);
+      const restored = {
+        accounts: data.accounts as Account[],
+        transactions: restoredTransactions,
+        categories: restoredCategories,
+        descriptionRules: (data.descriptionRules ?? []) as DescriptionRule[],
+        cardEntries: (data.cardEntries ?? []) as CardEntry[],
+        pendingTransactions: (data.pendingTransactions ?? []) as Transaction[],
+        rejectedTransferPairs: (data.rejectedTransferPairs ?? []) as string[],
+        lockedTransactionIds: (data.lockedTransactionIds ?? []) as number[],
+      };
+      const restoredPayload = JSON.stringify(restored);
+      // Grava no Supabase primeiro; a tela só muda depois da confirmação do banco.
+      cloudSaving.current = true;
+      savingStarted = true;
+      setCloudStatus("Salvando no Supabase…");
+      try {
+        const response = await fetch(cloudUrl + "/rest/v1/rpc/moneo_save_app_state", {
+          method: "POST",
+          headers: { apikey: cloudKey, Authorization: "Bearer " + cloudToken, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_expected_revision: cloudRevision.current, p_payload: restored }),
+        });
+        if (!response.ok) {
+          const details = await response.json().catch(() => ({}));
+          throw new Error("O Supabase não confirmou a restauração (HTTP " + response.status + "). " + (details.message || "") + " Nenhum dado foi alterado.");
+        }
+        cloudRevision.current = await response.json() as number;
+      } finally {
+        cloudSaving.current = false;
+      }
+      lastPayload.current = restoredPayload;
+      setAccounts(restored.accounts);
+      setCategories(restored.categories);
+      setTransactions(restored.transactions);
+      setDescriptionRules(restored.descriptionRules);
+      setCardEntries(restored.cardEntries);
+      setPendingTransactions(restored.pendingTransactions);
+      setRejectedTransferPairs(restored.rejectedTransferPairs);
+      setLockedTransactionIds(restored.lockedTransactionIds);
+      setSelectedTransactionIds([]);
       setSelectedAccountId(null);
-      setBackupMessage("Backup restaurado com sucesso neste navegador.");
+      setEditId(null);
+      setCloudStatus("Salvo no Supabase");
+      let investmentsMessage = "";
+      if (Array.isArray(data.investments)) {
+        try {
+          window.localStorage.setItem("moneo-investments-v1", JSON.stringify(data.investments));
+        } catch {
+          investmentsMessage = " Os investimentos não puderam ser gravados neste navegador.";
+        }
+      }
+      setBackupMessage("Backup restaurado e confirmado pelo Supabase." + investmentsMessage);
     } catch (error) {
+      if (savingStarted) setCloudStatus("Restauração não aplicada");
       setBackupError(error instanceof Error ? error.message : "Não foi possível restaurar o backup.");
     }
   }
@@ -2236,7 +2319,7 @@ if (amountCents <= 0) {
                   }} />
               </label>
             </div>
-            <p className="mt-4 text-xs text-[#8A98AA]">A restauração substitui os dados atuais deste navegador. Não há sincronização automática com o GitHub ou StackBlitz.</p>
+            <p className="mt-4 text-xs text-[#8A98AA]">A restauração substitui todos os dados do MONEO no Supabase. Aceita backups deste botão e da tela de migração. Os investimentos ainda ficam salvos só neste navegador e vão junto no backup.</p>
             {backupMessage && <p role="status" className="mt-4 text-sm text-emerald-700">{backupMessage}</p>}
             {backupError && <p role="alert" className="mt-4 text-sm text-rose-600">{backupError}</p>}
           </div>
