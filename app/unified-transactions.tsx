@@ -109,6 +109,7 @@ export default function UnifiedTransactions(props: Props) {
   const [origin, setOrigin] = useState<"todos" | "conta" | "cartao">("todos");
   const [status, setStatus] = useState<"todos" | "a-tratar" | "concluido">("todos");
   const [search, setSearch] = useState("");
+  const [menu, setMenu] = useState<"origem" | "status" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false });
 
@@ -168,12 +169,41 @@ export default function UnifiedTransactions(props: Props) {
             <div className="glass flex max-w-full gap-0.5 overflow-x-auto rounded-full p-1" role="group" aria-label="Filtrar por banco">
               {["Todos", ...banks].map((name) => <button key={name} type="button" aria-pressed={bank === name} onClick={() => setBank(name)} className={chip(bank === name)}>{name}</button>)}
             </div>
-            <div className="glass flex gap-0.5 rounded-full p-1" role="group" aria-label="Filtrar por origem">
+            <div className="glass hidden gap-0.5 rounded-full p-1 md:flex" role="group" aria-label="Filtrar por origem">
               {([["todos", "Conta e cartão"], ["conta", "Conta"], ["cartao", "Cartão"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={origin === value} onClick={() => setOrigin(value)} className={chip(origin === value)}>{label}</button>)}
             </div>
-            <div className="glass flex gap-0.5 rounded-full p-1" role="group" aria-label="Filtrar por situação">
+            <div className="glass hidden gap-0.5 rounded-full p-1 md:flex" role="group" aria-label="Filtrar por situação">
               {([["todos", "Todos"], ["a-tratar", "A tratar"], ["concluido", "Concluídos"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className={chip(status === value)}>{label}</button>)}
             </div>
+            {/* Celular: origem e status recolhidos em dois botões */}
+            {([
+              ["origem", "Origem", origin, [["todos", "Todos"], ["conta", "Conta"], ["cartao", "Cartão"]], (value: string) => setOrigin(value as typeof origin)],
+              ["status", "Status", status, [["todos", "Todos"], ["a-tratar", "A tratar"], ["concluido", "Concluídos"]], (value: string) => setStatus(value as typeof status)],
+            ] as const).map(([key, title, current, options, pick]) => {
+              const active = current !== "todos";
+              const label = options.find(([value]) => value === current)?.[1];
+              return (
+                <div key={key} className="relative md:hidden">
+                  <button type="button" aria-haspopup="menu" aria-expanded={menu === key} onClick={() => setMenu(menu === key ? null : key)}
+                    className={`glass flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium ${active ? "text-ink" : "text-muted"}`}>
+                    {title}{active && <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] text-white">{label}</span>}<span aria-hidden className="text-[10px]">▾</span>
+                  </button>
+                  {menu === key && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
+                      <div role="menu" aria-label={title} className="glass-strong absolute left-0 top-full z-50 mt-2 min-w-[160px] rounded-[18px] p-1.5">
+                        {options.map(([value, text]) => (
+                          <button key={value} type="button" role="menuitemradio" aria-checked={current === value} onClick={() => { pick(value); setMenu(null); }}
+                            className={`flex w-full items-center justify-between rounded-full px-3.5 py-2 text-left text-[14px] ${current === value ? "nav-item-active font-semibold text-ink" : "text-muted"}`}>
+                            {text}{current === value && <span aria-hidden>✓</span>}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </>
       )}
