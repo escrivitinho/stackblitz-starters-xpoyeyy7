@@ -445,7 +445,11 @@ function Home() {
     const cardUpdates = new Map(results.filter((r) => r.imported.kind === "cartao").map((r) => [r.imported.id as string, r]));
     const removeTx = new Set(results.filter((r) => r.manual.kind === "conta").map((r) => r.manual.id as number));
     const removeCards = new Set(results.filter((r) => r.manual.kind === "cartao").map((r) => r.manual.id as string));
-    setTransactions((current) => current.filter((item) => !removeTx.has(item.id)).map((item) => {
+    // Reembolsos ligados ao lançamento manual passam a apontar para o lançamento do banco que ficou.
+    const linkKey = (side: ReconcileResult["manual"]) => (side.kind === "conta" ? "t:" : "c:") + side.id;
+    const relink = new Map(results.map((r) => [linkKey(r.manual), linkKey(r.imported)]));
+    setTransactions((current) => current.filter((item) => !removeTx.has(item.id)).map((original) => {
+      const item = original.type !== "transfer" && original.reimbursesId && relink.has(original.reimbursesId) ? { ...original, reimbursesId: relink.get(original.reimbursesId) } : original;
       const r = txUpdates.get(item.id);
       if (!r || item.type === "transfer") return item;
       const category = names(r.categoryId, r.subcategoryId);
