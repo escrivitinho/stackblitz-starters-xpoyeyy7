@@ -1,16 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, type SetStateAction } from "react";
 import { formatCents, parseMoneyToCents } from "./lib/money";
 
 type Valuation = { id: string; date: string; valueCents: number };
-type Investment = { awaitingMovements?: boolean; valuations?: Valuation[]; id: string; name: string; category: string; institution: string; investedCents: number; currentCents: number; date: string };
-const KEY = "moneo-investments-v1";
+export type Investment = { awaitingMovements?: boolean; valuations?: Valuation[]; id: string; name: string; category: string; institution: string; investedCents: number; currentCents: number; date: string };
+export const LEGACY_INVESTMENTS_KEY = "moneo-investments-v1";
 const types = ["Caixinha Nubank", "CDB", "Tesouro Direto", "LCI / LCA", "Ações", "FIIs", "ETF", "Fundos", "Criptomoedas", "Outros"];
 
-export default function InvestmentsManager({ accounts }: { accounts: { id: number; name: string }[] }) {
-  const [items, setItems] = useState<Investment[]>([]);
-  const [loaded, setLoaded] = useState(false);
+export default function InvestmentsManager({ accounts, items, onChange: setItems }: { accounts: { id: number; name: string }[]; items: Investment[]; onChange: (value: SetStateAction<Investment[]>) => void }) {
   const [formOpen, setFormOpen] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("CDB");
@@ -28,14 +26,6 @@ export default function InvestmentsManager({ accounts }: { accounts: { id: numbe
   const [updatedValue, setUpdatedValue] = useState("");
   const [updatedDate, setUpdatedDate] = useState("");
   const [updateError, setUpdateError] = useState("");
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(KEY);
-      if (stored) { const data: unknown = JSON.parse(stored); if (Array.isArray(data)) setItems(data as Investment[]); }
-    } catch (e) { console.error("Não foi possível carregar os investimentos.", e); }
-    setLoaded(true);
-  }, []);
-  useEffect(() => { if (loaded) { try { window.localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) { console.error("Não foi possível salvar os investimentos.", e); } } }, [items, loaded]);
   const totalInvested = items.reduce((sum, item) => sum + (item.awaitingMovements ? 0 : item.investedCents), 0);
   const totalCurrent = items.reduce((sum, item) => sum + (item.awaitingMovements ? 0 : item.currentCents), 0);
   const performance = totalCurrent - totalInvested;

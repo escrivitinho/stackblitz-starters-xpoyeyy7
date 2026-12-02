@@ -60,7 +60,7 @@ function GlassSubcategoryPicker({ categories, categoryId, subcategoryId, onPick,
 import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings from "./drive-settings";
-import InvestmentsManager from "./investments-manager";
+import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
 import TopExpenses from "./top-expenses";
@@ -229,6 +229,16 @@ function AccountLogo({ name }: { name: string }) {
   );
 }
 
+function readLegacyInvestments(): Investment[] {
+  try {
+    const raw = window.localStorage.getItem(LEGACY_INVESTMENTS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed as Investment[] : [];
+  } catch {
+    return [];
+  }
+}
+
 function todayISO() {
   const now = new Date();
   const localDate = new Date(
@@ -384,6 +394,8 @@ function Home() {
   const [transactionTypeFilter, setTransactionTypeFilter] = useState<"all" | "income" | "expense" | "transfer" | "uncategorized">("all");
   const [transactionMonthFilter, setTransactionMonthFilter] = useState("");
   const [rejectedTransferPairs, setRejectedTransferPairs] = useState<string[]>([]);
+  const [investments, setInvestments] = useState<Investment[]>([]);
+  const legacyInvestmentsPending = useRef(false);
   const transferPairKey = (a: number, b: number) => [a, b].sort((x, y) => x - y).join(":");
   function confirmTransferPair(outgoingId: number, incomingId: number) {
     const pairId = "internal:" + transferPairKey(outgoingId, incomingId);
@@ -513,7 +525,7 @@ function Home() {
     setEditId(null);
   }
 
-  // Fonte principal: Supabase. Nenhuma leitura ou gravação automática em localStorage.
+  // Fonte única: Supabase. O localStorage só é lido uma vez para migrar investimentos antigos.
   const [storageLoaded, setStorageLoaded] = useState(false);
   const [backupMessage, setBackupMessage] = useState("");
   const [backupError, setBackupError] = useState("");
@@ -544,6 +556,16 @@ function Home() {
         setCardEntries(Array.isArray(stored.cardEntries) ? stored.cardEntries as CardEntry[] : []);
         setPendingTransactions(Array.isArray(stored.pendingTransactions) ? stored.pendingTransactions as Transaction[] : []);
         setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
+        const cloudInvestments = Array.isArray(stored.investments) ? stored.investments as Investment[] : [];
+        const legacyInvestments = readLegacyInvestments();
+        if (!cloudInvestments.length && legacyInvestments.length) {
+          // Migração única: investimentos que estavam só neste navegador vão para o Supabase.
+          setInvestments(legacyInvestments);
+          legacyInvestmentsPending.current = true;
+          lastPayload.current = "migration-pending";
+        } else {
+          setInvestments(cloudInvestments);
+        }
         cloudRevision.current=rows[0].revision;
         setCloudStatus("Dados carregados do Supabase");
         setStorageLoaded(true);
@@ -556,7 +578,7 @@ function Home() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[cloudToken]);
 
-  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds});
+  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments});
   const lastPayload = useRef<string | null>(null);
   useEffect(()=>{
     if (!storageLoaded || cloudBlocked.current || !cloudUrl || !cloudKey || cloudRevision.current===null) return;
@@ -584,6 +606,11 @@ function Home() {
             throw new Error("Alterações não confirmadas no banco (HTTP "+response.status+"). "+(details.message||""));
           }
           cloudRevision.current=await response.json() as number;
+          if(legacyInvestmentsPending.current){
+            // Já confirmados no banco: arquiva a cópia local para não ser migrada de novo.
+            legacyInvestmentsPending.current=false;
+            try{const raw=window.localStorage.getItem(LEGACY_INVESTMENTS_KEY);if(raw){window.localStorage.setItem(LEGACY_INVESTMENTS_KEY+"-migrado",raw);window.localStorage.removeItem(LEGACY_INVESTMENTS_KEY);}}catch{}
+          }
           setCloudStatus("Salvo no Supabase");
         }
       }catch(e){
@@ -656,20 +683,8 @@ const accountsWithBalance = accounts.filter(
 
   const availableSubcategories = availableGroups[transactionGroup] || [];
 
-  function readInvestmentsForBackup(): unknown[] | null {
-    try {
-      const raw = window.localStorage.getItem("moneo-investments-v1");
-      if (!raw) return [];
-      const parsed: unknown = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return null;
-    }
-  }
-
   function exportBackup() {
     if (!storageLoaded) return;
-    const investments = readInvestmentsForBackup();
     const payload = {
       app: "moneo-finance",
       version: 2,
@@ -682,7 +697,7 @@ const accountsWithBalance = accounts.filter(
       descriptionRules,
       rejectedTransferPairs,
       lockedTransactionIds,
-      investments: investments ?? [],
+      investments,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -694,9 +709,7 @@ const accountsWithBalance = accounts.filter(
     link.remove();
     URL.revokeObjectURL(url);
     setBackupError("");
-    setBackupMessage(investments === null
-      ? "Backup gerado, mas os investimentos não puderam ser lidos deste navegador e ficaram de fora."
-      : "Backup gerado com conciliações, regras e investimentos. Guarde o arquivo em um local seguro.");
+    setBackupMessage("Backup gerado com conciliações, regras e investimentos. Guarde o arquivo em um local seguro.");
   }
 
   async function importBackup(file: File | undefined) {
@@ -777,7 +790,7 @@ const accountsWithBalance = accounts.filter(
         data.rejectedTransferPairs === undefined && "transferências recusadas",
       ].filter(Boolean);
       const warning = missing.length ? `\n\nAtenção: este arquivo não contém ${missing.join(", ")}. Esses itens ficarão vazios após a restauração.` : "";
-      const investmentsNote = data.investments === undefined ? "\n\nO arquivo não tem investimentos; os investimentos atuais deste navegador serão mantidos." : "";
+      const investmentsNote = data.investments === undefined ? "\n\nO arquivo não tem investimentos; os investimentos atuais serão mantidos." : "";
       if (!window.confirm(`Restaurar este backup? Isso substituirá TODOS os dados do MONEO no Supabase (contas, categorias, lançamentos, cartões e conciliações). Baixe um backup atual antes de continuar.${warning}${investmentsNote}`)) return;
       const restoredCategories = mergeExcelCategories(normalizeCategories(data.categories as Category[]));
       const restoredTransactions = migrateTransactions(data.transactions as Transaction[], restoredCategories);
@@ -790,6 +803,7 @@ const accountsWithBalance = accounts.filter(
         pendingTransactions: (data.pendingTransactions ?? []) as Transaction[],
         rejectedTransferPairs: (data.rejectedTransferPairs ?? []) as string[],
         lockedTransactionIds: (data.lockedTransactionIds ?? []) as number[],
+        investments: (Array.isArray(data.investments) ? data.investments : investments) as Investment[],
       };
       const restoredPayload = JSON.stringify(restored);
       // Grava no Supabase primeiro; a tela só muda depois da confirmação do banco.
@@ -819,19 +833,12 @@ const accountsWithBalance = accounts.filter(
       setPendingTransactions(restored.pendingTransactions);
       setRejectedTransferPairs(restored.rejectedTransferPairs);
       setLockedTransactionIds(restored.lockedTransactionIds);
+      setInvestments(restored.investments);
       setSelectedTransactionIds([]);
       setSelectedAccountId(null);
       setEditId(null);
       setCloudStatus("Salvo no Supabase");
-      let investmentsMessage = "";
-      if (Array.isArray(data.investments)) {
-        try {
-          window.localStorage.setItem("moneo-investments-v1", JSON.stringify(data.investments));
-        } catch {
-          investmentsMessage = " Os investimentos não puderam ser gravados neste navegador.";
-        }
-      }
-      setBackupMessage("Backup restaurado e confirmado pelo Supabase." + investmentsMessage);
+      setBackupMessage("Backup restaurado e confirmado pelo Supabase.");
     } catch (error) {
       if (savingStarted) setCloudStatus("Restauração não aplicada");
       setBackupError(error instanceof Error ? error.message : "Não foi possível restaurar o backup.");
@@ -2273,7 +2280,7 @@ if (amountCents <= 0) {
         {/* OUTROS MÓDULOS */}
         {/* ================================== */}
 
-        {active === "Investimentos" && <InvestmentsManager accounts={accounts.map(({ id, name }) => ({ id, name }))} />}
+        {active === "Investimentos" && <InvestmentsManager accounts={accounts.map(({ id, name }) => ({ id, name }))} items={investments} onChange={setInvestments} />}
 
         {active === "Lançamentos · Cartões" && (
           <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories} />
@@ -2319,7 +2326,7 @@ if (amountCents <= 0) {
                   }} />
               </label>
             </div>
-            <p className="mt-4 text-xs text-[#8A98AA]">A restauração substitui todos os dados do MONEO no Supabase. Aceita backups deste botão e da tela de migração. Os investimentos ainda ficam salvos só neste navegador e vão junto no backup.</p>
+            <p className="mt-4 text-xs text-[#8A98AA]">A restauração substitui todos os dados do MONEO no Supabase. Aceita backups deste botão e da tela de migração.</p>
             {backupMessage && <p role="status" className="mt-4 text-sm text-emerald-700">{backupMessage}</p>}
             {backupError && <p role="alert" className="mt-4 text-sm text-rose-600">{backupError}</p>}
           </div>
