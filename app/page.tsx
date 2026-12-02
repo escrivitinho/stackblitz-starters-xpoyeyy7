@@ -3,7 +3,7 @@
 
 import MoneoAuthGate, { useMoneoToken, useMoneoSignOut } from "./moneo-auth-gate";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import CategoriesManager, { type Category } from "./categories-manager";
 
 function GlassCategoryPicker({ categories, categoryId, onPick }: { categories: Category[]; categoryId: string; onPick: (categoryId: string) => void }) {
@@ -61,6 +61,7 @@ import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey } from "./drive-settings";
 import { byName, sortCategories } from "./lib/sort-categories";
+import { cardEntriesForReports } from "./lib/report-items";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
@@ -724,6 +725,8 @@ const accountsWithBalance = accounts.filter(
 
 
   const totals = calculateTransactionTotals(transactions);
+  // Relatórios: extratos + compras do cartão (o pagamento da fatura continua como transferência, sem contar duas vezes).
+  const reportTransactions = useMemo(() => [...transactions, ...cardEntriesForReports(cardEntries, categories)], [transactions, cardEntries, categories]);
 
   const availableGroups = categories
     .filter((category) => category.type === transactionType)
@@ -1484,7 +1487,7 @@ if (amountCents <= 0) {
 
             </div>
             <div className="min-w-0 xl:sticky xl:top-5">
-              <TopExpenses transactions={transactions} categories={categories} />
+              <TopExpenses transactions={reportTransactions} categories={categories} />
             </div>
           </div>
         )}
@@ -2364,7 +2367,7 @@ if (amountCents <= 0) {
           </div>
         )}
 
-        {active === "Relatórios" && <MonthlyReport transactions={transactions} categories={categories} />}
+        {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} />}
 
         {active === "Configurações" && (
           <div className="rounded-3xl border border-white/90 bg-white/65 p-6 shadow-sm backdrop-blur-2xl">

@@ -4,6 +4,7 @@ import type {Transaction} from "./transactions";
 import type {Category} from "./categories-manager";
 import {excelRules} from "./classification-preview";
 import {formatCents} from "./lib/money";
+import {familyMember} from "./lib/report-items";
 
 const normalize=(value:string)=>value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR");
 type Period="month"|"year"|"average";
@@ -30,6 +31,7 @@ export default function TopExpenses({transactions,categories}:{transactions:Tran
    const transferText=[group,sub,t.group,t.description].map(normalize);
    if(transferText.some(x=>/transferenc|entre contas|faturas|pagamento (?:de |da )?fatura|pagto (?:de |da )?fatura|fatura (?:cartao|nubank|inter|credito)/.test(x)))continue;
    if(normalize(group)==="investimentos"&&/^(aplicacao|resgate)\b/.test(normalize(sub)))continue;
+   if(familyMember(group))continue; // Contas com Mainha e Painho têm aba própria no Relatório.
    if(!(category?.type==="expense"||expenseNames.has(normalize(group))||t.type==="expense"))continue;
    const key=level==="category"?group:group+" / "+sub;
    const signed=t.type==="income"?-t.amountCents:t.amountCents;
@@ -55,6 +57,6 @@ export default function TopExpenses({transactions,categories}:{transactions:Tran
    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-sm"><span className="min-w-0 font-semibold text-[#455A64]" title={item.name}><span className="mr-2 text-xs text-[#94A3B8]">{index+1}.</span>{item.name}</span><div className="flex flex-wrap items-center gap-x-4 gap-y-1"><span className="font-semibold tabular-nums text-[#B45360]">{formatCents(item.amount)} <span className="text-xs font-normal text-[#718096]">{period==="month"?"neste mês":period==="year"?"no ano":"por mês"}</span></span><span className="text-xs tabular-nums text-[#64748B]">Média mensal: <strong className="text-[#455A64]">{formatCents(item.average)}</strong></span></div></div>
    <div className="h-2.5 overflow-hidden rounded-full bg-white/60 shadow-inner"><div className="h-full rounded-full bg-gradient-to-r from-rose-300/85 via-rose-400/80 to-red-400/80 transition-all duration-300" style={{width:`${item.amount/maximum*100}%`}}/></div>
   </div>):<p className="rounded-xl border border-white/70 bg-white/40 p-5 text-sm text-[#718096]">Nenhuma despesa encontrada neste período.</p>}</div>
-  <p className="mt-4 text-xs text-[#718096]">Média mensal calculada sobre os meses decorridos do ano ({now.getMonth()+1} {now.getMonth()===0?"mês":"meses"}), incluindo meses sem gastos. Transferências e pagamentos de fatura não entram no cálculo.</p>
+  <p className="mt-4 text-xs text-[#718096]">Média mensal calculada sobre os meses decorridos do ano ({now.getMonth()+1} {now.getMonth()===0?"mês":"meses"}), incluindo meses sem gastos. Inclui compras no cartão. Transferências, pagamentos de fatura e contas com Mainha e Painho não entram no cálculo.</p>
  </section>;
 }
