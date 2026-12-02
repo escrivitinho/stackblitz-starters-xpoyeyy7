@@ -40,7 +40,9 @@ function GlassSubcategoryPicker({ categories, categoryId, subcategoryId, onPick,
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
   const options = sortCategories(categories).flatMap(category => category.subcategories.map(subcategory => ({ category, subcategory })));
   const selected = options.find(item => item.category.id === categoryId && item.subcategory.id === subcategoryId);
-  const filtered = options.filter(item => (!query || normalize(item.subcategory.name + " " + item.category.name).includes(normalize(query))) && (query || !categoryId || item.category.id === categoryId));
+  // Mostra todas as subcategorias (as da categoria escolhida primeiro): escolher qualquer uma já define a categoria.
+  const filtered = options.filter(item => !query || normalize(item.subcategory.name + " " + item.category.name).includes(normalize(query)))
+    .sort((a, b) => Number(b.category.id === categoryId) - Number(a.category.id === categoryId) || (query || categoryId ? a.subcategory.name.localeCompare(b.subcategory.name, "pt-BR") : 0));
   const choose = (item: typeof options[number]) => { onPick(item.category.id, item.subcategory.id); setQuery(""); setOpen(false); setFocused(0); };
   useEffect(() => { if (!open) return; const listener = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) { setOpen(false); setQuery(""); } }; document.addEventListener("mousedown", listener); return () => document.removeEventListener("mousedown", listener); }, [open]);
   return <div ref={root} className="relative space-y-1">
@@ -51,8 +53,8 @@ function GlassSubcategoryPicker({ categories, categoryId, subcategoryId, onPick,
     </div>
     {open && <div id={pickerId + "-options"} role="listbox" className="absolute left-0 right-0 top-full z-50 mt-2 max-h-64 overflow-y-auto rounded-2xl border border-white/90 bg-[#F4F7FC]/95 p-1.5 shadow-[0_16px_45px_rgba(55,75,110,0.22)] backdrop-blur-2xl">
       {filtered.length === 0 && <p className="px-3 py-3 text-sm text-muted">Nenhuma subcategoria encontrada.</p>}
-      {onCreate && categoryId && query.trim() && !categories.find(category => category.id === categoryId)?.subcategories.some(item => normalize(item.name) === normalize(query.trim())) && <button type="button" className="w-full rounded-xl bg-sky-50/90 px-3 py-3 text-left text-sm font-semibold text-ink hover:bg-sky-100" onClick={() => {onCreate(query.trim(), categoryId);setQuery("");setOpen(false);setFocused(0);}}>＋ Cadastrar subcategoria “{query.trim()}”</button>}
       {filtered.map((item,index) => <button key={item.category.id + ":" + item.subcategory.id} type="button" role="option" aria-selected={selected?.category.id === item.category.id && selected?.subcategory.id === item.subcategory.id} onMouseEnter={() => setFocused(index)} onClick={() => choose(item)} className={`flex w-full flex-col rounded-xl px-3 py-2 text-left transition-colors ${index === focused ? "bg-white/90 shadow-sm" : "hover:bg-white/65"}`}><span className="text-sm font-medium text-ink">{item.subcategory.name}</span><span className="text-xs text-subtle">{item.category.name}</span></button>)}
+      {onCreate && categoryId && query.trim() && !categories.find(category => category.id === categoryId)?.subcategories.some(item => normalize(item.name) === normalize(query.trim())) && <button type="button" className="mt-1 w-full rounded-xl bg-sky-50/90 px-3 py-3 text-left text-sm font-semibold text-ink hover:bg-sky-100" onClick={() => {onCreate(query.trim(), categoryId);setQuery("");setOpen(false);setFocused(0);}}>＋ Cadastrar subcategoria “{query.trim()}”</button>}
     </div>}
   </div>;
 }
@@ -2084,10 +2086,6 @@ if (amountCents <= 0) {
 
             </>}
 
-            <p className="text-xs leading-5 text-subtle">
-              Os lançamentos são mantidos temporariamente em memória nesta versão.
-              Eles serão persistidos no banco de dados em uma etapa posterior.
-            </p>
           </div>
         )}
 
