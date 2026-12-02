@@ -8,6 +8,7 @@ import { parseNubankCsv, type CardEntry } from "./cards-manager";
 const CLIENT_ID = "268082285521-ibocgv8kmj8rsgvthd8svjlvp6cg8knm.apps.googleusercontent.com";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const TOKEN_KEY = "moneo-drive-token";
 
 type TokenResponse = { access_token?: string; expires_in?: number; error?: string; error_description?: string };
 type TokenClient = { requestAccessToken: (options?: { prompt?: string }) => void };
@@ -127,6 +128,21 @@ export default function DriveSettings(props: Props) {
   const token = useRef<{ value: string; expiresAt: number } | null>(null);
   const [connected, setConnected] = useState(false);
 
+  // A autorização do Google vale cerca de 1 hora. Guardada só nesta aba (sessionStorage), sobrevive a recarregar a página.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(TOKEN_KEY) || "null") as { value?: unknown; expiresAt?: unknown } | null;
+      if (saved && typeof saved.value === "string" && typeof saved.expiresAt === "number" && saved.expiresAt > Date.now() + 60_000) {
+        token.current = { value: saved.value, expiresAt: saved.expiresAt };
+        setConnected(true);
+      }
+    } catch {}
+  }, []);
+  function saveToken(value: { value: string; expiresAt: number } | null) {
+    token.current = value;
+    try { if (value) window.sessionStorage.setItem(TOKEN_KEY, JSON.stringify(value)); else window.sessionStorage.removeItem(TOKEN_KEY); } catch {}
+  }
+
   useEffect(() => {
     if (window.google?.accounts.oauth2) { setSdkReady(true); return; }
     const script = document.createElement("script");
@@ -156,7 +172,7 @@ export default function DriveSettings(props: Props) {
             setError(response.error_description || response.error || "Autorização não concluída.");
             return;
           }
-          token.current = { value: response.access_token, expiresAt: Date.now() + (response.expires_in ?? 3600) * 1000 };
+          saveToken({ value: response.access_token, expiresAt: Date.now() + (response.expires_in ?? 3600) * 1000 });
           setConnected(true);
           void run(response.access_token, dryRun);
         },
@@ -165,8 +181,8 @@ export default function DriveSettings(props: Props) {
           if (failure.type !== "popup_closed") setError("Falha na autorização: " + failure.type);
         },
       });
-      // Só pede consentimento explícito na primeira vez; depois o Google reaproveita a permissão já dada.
-      client.requestAccessToken({ prompt: connected ? "" : "consent" });
+      // Sem forçar a tela de consentimento: o Google só a mostra se a permissão ainda não foi dada.
+      client.requestAccessToken({ prompt: "" });
     } catch {
       setRunning(false); setProgress("");
       setError("Não foi possível iniciar a autenticação Google.");
@@ -175,7 +191,7 @@ export default function DriveSettings(props: Props) {
 
   function disconnect() {
     const value = token.current?.value;
-    token.current = null;
+    saveToken(null);
     setConnected(false);
     if (value && window.google?.accounts.oauth2) window.google.accounts.oauth2.revoke(value, () => {});
   }
@@ -331,7 +347,7 @@ export default function DriveSettings(props: Props) {
       }
       setSummary(result);
     } catch (cause) {
-      if (cause instanceof DriveAuthError) { token.current = null; setError("A autorização do Google Drive expirou. Clique de novo no botão para reautorizar. Nada foi importado."); }
+      if (cause instanceof DriveAuthError) { saveToken(null); setError("A autorização do Google Drive expirou. Clique de novo no botão para reautorizar. Nada foi importado."); }
       else setError((cause instanceof Error ? cause.message : "Falha na importação.") + " Nada foi importado.");
     } finally {
       setRunning(false);
