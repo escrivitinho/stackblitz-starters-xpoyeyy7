@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import type { Transaction } from "./transactions";
 import type { Category } from "./categories-manager";
-import type { CardEntry } from "./cards-manager";
+import { GlassSelect, type CardEntry } from "./cards-manager";
 import { formatCents } from "./lib/money";
 import { sortCategories } from "./lib/sort-categories";
 
@@ -264,12 +264,13 @@ export default function UnifiedTransactions(props: Props) {
                         <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean })} className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
                       )}
                       <div className="grid gap-2 sm:grid-cols-2">
-                        <select aria-label="Categoria" value={draft.categoryId} onChange={(event) => setDraft((current) => ({ ...current, categoryId: event.target.value, subcategoryId: "" }))} className="rounded-full border border-line bg-white px-4 py-2.5 text-sm">
-                          <option value="">Categoria</option>{pool.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
-                        <select aria-label="Subcategoria" value={draft.subcategoryId} disabled={!draft.categoryId} onChange={(event) => setDraft((current) => ({ ...current, subcategoryId: event.target.value }))} className="rounded-full border border-line bg-white px-4 py-2.5 text-sm disabled:opacity-50">
-                          <option value="">Subcategoria</option>{sub.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                        </select>
+                        <GlassSelect label="Categoria" value={draft.categoryId} options={[{ value: "", label: "Categoria" }, ...pool.map((c) => ({ value: c.id, label: c.name }))]}
+                          onChange={(value) => setDraft((current) => ({ ...current, categoryId: value, subcategoryId: "" }))} />
+                        {/* A subcategoria lista todas, com a categoria ao lado: escolher uma já preenche a categoria. As da categoria escolhida vêm primeiro. */}
+                        <GlassSelect label="Subcategoria" value={draft.categoryId && draft.subcategoryId ? draft.categoryId + "::" + draft.subcategoryId : ""}
+                          options={[{ value: "", label: "Subcategoria" }, ...[...sub.map((s) => ({ value: draft.categoryId + "::" + s.id, label: s.name, detail: pool.find((c) => c.id === draft.categoryId)?.name })),
+                            ...pool.filter((c) => c.id !== draft.categoryId).flatMap((c) => c.subcategories.map((s) => ({ value: c.id + "::" + s.id, label: s.name, detail: c.name }))).sort((x, y) => x.label.localeCompare(y.label, "pt-BR"))]]}
+                          onChange={(value) => { const [categoryId, subcategoryId] = value ? value.split("::") : [draft.categoryId, ""]; setDraft((current) => ({ ...current, categoryId, subcategoryId })); }} />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-[12px] font-medium text-muted hover:text-ink">Editor completo ›</button>

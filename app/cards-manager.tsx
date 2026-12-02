@@ -26,7 +26,7 @@ export type CardEntry = {
 
 type Draft = Omit<CardEntry, "id">;
 
-function GlassSelect({ label, value, options, onChange, disabled = false, onCreate, createLabel = "categoria" }: {label:string;value:string;options:{value:string;label:string;detail?:string}[];onChange:(value:string)=>void;disabled?:boolean;onCreate?:(name:string)=>void;createLabel?:string}) {
+export function GlassSelect({ label, value, options, onChange, disabled = false, onCreate, createLabel = "categoria" }: {label:string;value:string;options:{value:string;label:string;detail?:string}[];onChange:(value:string)=>void;disabled?:boolean;onCreate?:(name:string)=>void;createLabel?:string}) {
  const [open,setOpen]=useState(false); const [openAbove,setOpenAbove]=useState(false); const [search,setSearch]=useState(""); const [active,setActive]=useState(0); const root=useRef<HTMLDivElement>(null);
  const normalized=(v:string)=>v.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
  const shown=options.filter(o=>normalized(o.label+" "+(o.detail||"")).includes(normalized(search)));
