@@ -1,0 +1,253 @@
+"use client";
+import { useMemo, useState } from "react";
+import type { Transaction } from "./transactions";
+import type { Category } from "./categories-manager";
+import type { CardEntry } from "./cards-manager";
+import { formatCents } from "./lib/money";
+import { sortCategories } from "./lib/sort-categories";
+
+/**
+ * Lista única de lançamentos do mês: contas (débito, Pix, transferências) e compras no cartão juntas,
+ * com filtro por banco. A edição rápida classifica; o editor completo continua nas telas de Extratos e Cartões.
+ */
+
+type Row = {
+  key: string;
+  kind: "conta" | "cartao";
+  id: number | string;
+  date: string;
+  description: string;
+  bank: string;
+  origin: string;
+  /** Positivo entra, negativo sai. */
+  signedCents: number;
+  categoryId?: string;
+  subcategoryId?: string;
+  group: string;
+  subcategory: string;
+  status: "a-tratar" | "concluido" | "neutro";
+  statusLabel: string;
+  editable: boolean;
+  /** Fora dos totais do mês: transferência entre contas ou pagamento de fatura. */
+  internal: boolean;
+  isIncome: boolean;
+  isReimbursement: boolean;
+};
+
+const bankOfCard = (card: string) => card.replace(/\s+Cr[ée]dito$/i, "");
+const shiftMonth = (month: string, delta: number) => {
+  const [year, mm] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, mm - 1 + delta, 1));
+  return date.getUTCFullYear() + "-" + String(date.getUTCMonth() + 1).padStart(2, "0");
+};
+const monthLabel = (month: string) => month.slice(5) + "/" + month.slice(0, 4);
+const dateLabel = (date: string) => date.slice(8, 10) + "/" + date.slice(5, 7);
+
+type Props = {
+  transactions: Transaction[];
+  cardEntries: CardEntry[];
+  accounts: Array<{ id: number; name: string }>;
+  categories: Category[];
+  lockedTransactionIds: number[];
+  focus?: { label: string; transactionIds: number[]; cardIds: string[] } | null;
+  onClearFocus?: () => void;
+  onBackToReport?: () => void;
+  onClassifyTransaction: (id: number, categoryId: string, subcategoryId: string, isReimbursement: boolean) => void;
+  onToggleLock: (id: number, locked: boolean) => void;
+  onClassifyCard: (id: string, categoryId: string, subcategoryId: string) => void;
+  onOpenFull: (kind: "conta" | "cartao", id: number | string) => void;
+};
+
+export default function UnifiedTransactions(props: Props) {
+  const { transactions, cardEntries, accounts, categories, lockedTransactionIds, focus } = props;
+  const sorted = useMemo(() => sortCategories(categories), [categories]);
+  const subOk = (categoryId?: string, subcategoryId?: string) => Boolean(categoryId && subcategoryId && categories.some((c) => c.id === categoryId && c.subcategories.some((s) => s.id === subcategoryId)));
+
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = [];
+    for (const t of transactions) {
+      const locked = lockedTransactionIds.includes(t.id);
+      if (t.type === "transfer") {
+        const from = accounts.find((a) => a.id === t.fromAccountId)?.name ?? "?";
+        const to = accounts.find((a) => a.id === t.toAccountId)?.name ?? "?";
+        for (const [bank, sign] of [[from, -1], [to, 1]] as const) {
+          out.push({ key: "t" + t.id + bank, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank, signedCents: sign * t.amountCents,
+            group: "Transferência", subcategory: from + " → " + to, status: "neutro", statusLabel: "Transferência", editable: false, internal: true, isIncome: sign > 0, isReimbursement: false });
+        }
+        continue;
+      }
+      const bank = accounts.find((a) => a.id === t.accountId)?.name ?? "Conta";
+      const paired = Boolean(t.internalTransferPairId);
+      out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
+        signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
+        status: paired ? "neutro" : locked ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : locked ? "Conciliado" : "A tratar",
+        editable: !locked && !paired, internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true });
+    }
+    for (const entry of cardEntries) {
+      const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
+      const category = categories.find((c) => c.id === entry.categoryId);
+      const sub = category?.subcategories.find((s) => s.id === entry.subcategoryId);
+      const classified = subOk(entry.categoryId, entry.subcategoryId);
+      out.push({ key: "c" + entry.id, kind: "cartao", id: entry.id, date: entry.date, description: entry.description, bank: bankOfCard(entry.card), origin: entry.card,
+        signedCents: -entry.amountCents, categoryId: entry.categoryId, subcategoryId: entry.subcategoryId, group: category?.name ?? "", subcategory: sub?.name ?? "",
+        status: kind === "payment" ? "neutro" : classified ? "concluido" : "a-tratar",
+        statusLabel: kind === "payment" ? "Pagamento" : kind === "credit" ? (classified ? "Estorno" : "Estorno a tratar") : classified ? "Classificado" : "A tratar",
+        editable: kind === "purchase", internal: kind === "payment", isIncome: entry.amountCents < 0, isReimbursement: false });
+    }
+    return out.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, cardEntries, accounts, categories, lockedTransactionIds]);
+
+  const latestMonth = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 7);
+    const months = rows.map((row) => row.date.slice(0, 7)).filter((m) => m <= today).sort();
+    return months[months.length - 1] ?? today;
+  }, [rows]);
+  const [month, setMonth] = useState<string | null>(null);
+  const currentMonth = month ?? latestMonth;
+  const [bank, setBank] = useState("Todos");
+  const [origin, setOrigin] = useState<"todos" | "conta" | "cartao">("todos");
+  const [status, setStatus] = useState<"todos" | "a-tratar" | "concluido">("todos");
+  const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false });
+
+  const banks = useMemo(() => Array.from(new Set([...accounts.map((a) => a.name), ...cardEntries.map((e) => bankOfCard(e.card))])).sort((a, b) => a.localeCompare(b, "pt-BR")), [accounts, cardEntries]);
+  const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+  const visible = rows.filter((row) => {
+    if (focus) return row.kind === "conta" ? focus.transactionIds.includes(row.id as number) : focus.cardIds.includes(row.id as string);
+    if (!row.date.startsWith(currentMonth)) return false;
+    if (bank !== "Todos" && row.bank !== bank) return false;
+    if (origin !== "todos" && row.kind !== origin) return false;
+    if (status !== "todos" && row.status !== status) return false;
+    if (search.trim() && !plain(row.description + " " + row.group + " " + row.subcategory).includes(plain(search.trim()))) return false;
+    return true;
+  });
+  const counted = visible.filter((row) => !row.internal);
+  const entradas = counted.filter((row) => row.signedCents > 0).reduce((n, row) => n + row.signedCents, 0);
+  const saidas = -counted.filter((row) => row.signedCents < 0).reduce((n, row) => n + row.signedCents, 0);
+  const pendentes = visible.filter((row) => row.status === "a-tratar").length;
+
+  function startEdit(row: Row) {
+    if (!row.editable) return;
+    if (editing === row.key) { setEditing(null); return; }
+    setEditing(row.key);
+    setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement });
+  }
+  function save(row: Row) {
+    if (!draft.categoryId || !draft.subcategoryId) return;
+    if (row.kind === "conta") props.onClassifyTransaction(row.id as number, draft.categoryId, draft.subcategoryId, row.isIncome && draft.reimbursement);
+    else props.onClassifyCard(row.id as string, draft.categoryId, draft.subcategoryId);
+    setEditing(null);
+  }
+
+  const chip = (active: boolean) => `whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-semibold ${active ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`;
+
+  return (
+    <div className="space-y-4">
+      {focus ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-[13px] text-ink">
+          <span className="min-w-0 flex-1">Do relatório: <b>{focus.label}</b></span>
+          {props.onBackToReport && <button type="button" onClick={props.onBackToReport} className="rounded-full border border-line bg-white px-3 py-1 text-[12px] font-medium">‹ Voltar ao relatório</button>}
+          {props.onClearFocus && <button type="button" onClick={props.onClearFocus} className="rounded-full px-3 py-1 text-[12px] font-medium text-muted hover:text-ink">Ver o mês inteiro</button>}
+        </div>
+      ) : (
+        <>
+          {/* Mês */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="glass flex items-center gap-1 rounded-full p-1">
+              <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, -1))} aria-label="Mês anterior" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">‹</button>
+              <span className="min-w-[78px] text-center text-[15px] font-semibold tabular-nums text-ink">{monthLabel(currentMonth)}</span>
+              <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, 1))} aria-label="Próximo mês" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">›</button>
+            </div>
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar descrição ou categoria" aria-label="Buscar" className="w-full rounded-full border border-line bg-white/80 px-4 py-2 text-sm outline-none sm:w-72" />
+          </div>
+          {/* Banco e origem */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="glass flex max-w-full gap-0.5 overflow-x-auto rounded-full p-1" role="group" aria-label="Filtrar por banco">
+              {["Todos", ...banks].map((name) => <button key={name} type="button" aria-pressed={bank === name} onClick={() => setBank(name)} className={chip(bank === name)}>{name}</button>)}
+            </div>
+            <div className="glass flex gap-0.5 rounded-full p-1" role="group" aria-label="Filtrar por origem">
+              {([["todos", "Conta e cartão"], ["conta", "Conta"], ["cartao", "Cartão"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={origin === value} onClick={() => setOrigin(value)} className={chip(origin === value)}>{label}</button>)}
+            </div>
+            <div className="glass flex gap-0.5 rounded-full p-1" role="group" aria-label="Filtrar por situação">
+              {([["todos", "Todos"], ["a-tratar", "A tratar"], ["concluido", "Concluídos"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className={chip(status === value)}>{label}</button>)}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Resumo do que está filtrado */}
+      <div className="grid grid-cols-3 gap-2.5 md:gap-4">
+        {[{ label: "Entradas", value: entradas, color: "text-income" }, { label: "Saídas", value: saidas, color: "text-expense" }, { label: "A tratar", value: null as number | null, color: pendentes ? "text-amber-700" : "text-ink" }].map((card) => (
+          <div key={card.label} className="surface p-3.5 md:p-5">
+            <p className="text-[12px] text-muted md:text-sm">{card.label}</p>
+            <p className={`mt-1 text-[15px] font-semibold tracking-tight tabular-nums md:text-2xl ${card.color}`}>{card.value === null ? pendentes : formatCents(card.value)}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Lista */}
+      <div className="surface p-2 md:p-3">
+        {visible.length === 0 ? <p className="px-3 py-10 text-center text-sm text-muted">Nenhum lançamento com esses filtros.</p> :
+          <ul className="divide-y divide-line/60">
+            {visible.map((row) => {
+              const open = editing === row.key;
+              const pool = sorted.filter((c) => c.type === (row.isIncome && !draft.reimbursement && row.kind === "conta" ? "income" : "expense"));
+              const sub = pool.find((c) => c.id === draft.categoryId)?.subcategories ?? [];
+              return (
+                <li key={row.key} className={`rounded-[14px] ${open ? "bg-white/80" : ""}`}>
+                  <div role={row.editable ? "button" : undefined} tabIndex={row.editable ? 0 : undefined} onClick={() => startEdit(row)} onKeyDown={(event) => { if (event.key === "Enter") startEdit(row); }}
+                    className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3 md:grid-cols-[52px_minmax(0,1fr)_minmax(0,200px)_auto] md:items-center ${row.editable ? "cursor-pointer hover:bg-white/60" : ""} ${row.internal ? "opacity-70" : ""} rounded-[14px]`}>
+                    <span className="hidden text-[12px] tabular-nums text-muted md:block">{dateLabel(row.date)}</span>
+                    <div className="min-w-0">
+                      <p className="break-words text-[14px] font-medium leading-snug text-ink">{row.description}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted">
+                        <span className="md:hidden">{dateLabel(row.date)} ·</span>
+                        <span className={`inline-flex items-center gap-1 ${row.kind === "cartao" ? "text-[#6b4fa3]" : ""}`}>{row.kind === "cartao" ? "▭" : "◦"} {row.origin}</span>
+                        <span className="basis-full md:hidden">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : "Sem categoria"}</span>
+                      </p>
+                    </div>
+                    <span className="hidden min-w-0 truncate text-[12px] text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : "Sem categoria"}</span>
+                    <div className="flex flex-col items-end gap-1">
+                      <span className={`whitespace-nowrap text-[14px] font-semibold tabular-nums ${row.signedCents > 0 ? "text-income" : "text-expense"}`}>{row.signedCents > 0 ? "+" : "−"}{formatCents(Math.abs(row.signedCents))}</span>
+                      {row.kind === "conta" && !row.internal ? (
+                        <button type="button" onClick={(event) => { event.stopPropagation(); props.onToggleLock(row.id as number, row.status !== "concluido"); }} title={row.status === "concluido" ? "Reabrir" : "Conciliar sem mudar a categoria"}
+                          className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
+                      ) : (
+                        <span className={`inline-flex h-6 items-center rounded-full px-2 text-[11px] ${row.status === "a-tratar" ? "bg-amber-100/80 font-semibold text-amber-800" : "bg-[rgba(28,42,66,0.06)] text-muted"}`}>{row.statusLabel}</span>
+                      )}
+                    </div>
+                  </div>
+                  {open && (
+                    <div className="space-y-3 px-3 pb-4" onClick={(event) => event.stopPropagation()}>
+                      {row.kind === "conta" && row.isIncome && (
+                        <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean })} className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
+                      )}
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <select aria-label="Categoria" value={draft.categoryId} onChange={(event) => setDraft((current) => ({ ...current, categoryId: event.target.value, subcategoryId: "" }))} className="rounded-full border border-line bg-white px-4 py-2.5 text-sm">
+                          <option value="">Categoria</option>{pool.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                        <select aria-label="Subcategoria" value={draft.subcategoryId} disabled={!draft.categoryId} onChange={(event) => setDraft((current) => ({ ...current, subcategoryId: event.target.value }))} className="rounded-full border border-line bg-white px-4 py-2.5 text-sm disabled:opacity-50">
+                          <option value="">Subcategoria</option>{sub.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-[12px] font-medium text-muted hover:text-ink">Editor completo ›</button>
+                        <div className="flex gap-2">
+                          <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-line bg-white px-4 py-2 text-[13px] font-medium">Cancelar</button>
+                          <button type="button" disabled={!draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{row.kind === "conta" ? "Salvar e conciliar" : "Salvar"}</button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>}
+      </div>
+      {!focus && <p className="px-1 text-[11px] text-subtle">Transferências entre suas contas e pagamentos de fatura aparecem esmaecidos e não entram nas entradas e saídas. Para transferências, estornos e parcelas, use o editor completo.</p>}
+    </div>
+  );
+}

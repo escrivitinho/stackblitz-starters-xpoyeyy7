@@ -62,6 +62,7 @@ import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./drive-settings";
 import { byName, sortCategories } from "./lib/sort-categories";
 import MonthInput from "./lib/month-input";
+import UnifiedTransactions from "./unified-transactions";
 import MobilePreview from "./lib/mobile-preview";
 import { isMobilePreview } from "./lib/preview";
 import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumptions } from "./lib/report-items";
@@ -247,8 +248,9 @@ function readLegacyInvestments(): Investment[] {
 const PAGE_SUBTITLES: Record<string, string> = {
   "Visão geral": "Seu dinheiro hoje, em um só lugar.",
   "Relatórios": "Receitas e despesas mês a mês, por categoria.",
-  "Lançamentos · Extratos": "Movimentações das contas, para classificar e conciliar.",
-  "Lançamentos · Cartões": "Compras e estornos das faturas, para classificar.",
+  "Lançamentos": "Contas e cartões juntos, mês a mês.",
+  "Lançamentos · Extratos": "Editor completo das contas: conciliação e transferências.",
+  "Lançamentos · Cartões": "Editor completo do cartão: estornos, parcelas e classificação em lote.",
   "Categorias": "Categorias, subcategorias e regras de classificação automática.",
   "Contas": "Suas contas e o dinheiro disponível em cada uma.",
   "Cartões": "Histórico das faturas de cada cartão.",
@@ -547,12 +549,12 @@ function Home() {
   const [transactionColumnFilters, setTransactionColumnFilters] = useState({ date: "", description: "", category: "", amount: "" });
   // Vindo do relatório: mostra exatamente os lançamentos que compõem um valor.
   const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[] } | null>(null);
-  function openFromReport(target: "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[]) {
+  function openFromReport(target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[]) {
     setReportFocus({ label, transactionIds, cardIds });
     setReconciliationFilter("all"); setTransactionTypeFilter("all"); setTransactionMonthFilter("");
     setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" });
     setTransactionTab("all"); setSelectedTransactionIds([]); setSelectedAccountId(null);
-    setActive(target === "transactions" ? "Lançamentos · Extratos" : "Lançamentos · Cartões");
+    setActive(target === "all" ? "Lançamentos" : target === "transactions" ? "Lançamentos · Extratos" : "Lançamentos · Cartões");
     window.scrollTo({ top: 0 });
   }
   const [transactionSort, setTransactionSort] = useState<"date" | "description" | "category" | "amount">("date");
@@ -1436,7 +1438,7 @@ if (amountCents <= 0) {
                 type="button"
                 aria-expanded={item.name === "Lançamentos" ? launchMenuOpen : undefined}
                 aria-current={isActive ? "page" : undefined}
-                onClick={() => item.name === "Lançamentos" ? setLaunchMenuOpen((open) => !open) : goToPage(item.name)}
+                onClick={() => { if (item.name === "Lançamentos") setLaunchMenuOpen(true); goToPage(item.name); }}
                 className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${isActive ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}
               >
                 <NavIcon name={item.name} />
@@ -1445,7 +1447,7 @@ if (amountCents <= 0) {
               </button>
               {item.name === "Lançamentos" && launchMenuOpen && (
                 <div className="ml-[22px] mt-0.5 flex flex-col gap-0.5 border-l border-line/80 pl-2">
-                  {[{ name: "Extratos", page: "Lançamentos · Extratos" }, { name: "Cartões", page: "Lançamentos · Cartões" }].map((subitem) => (
+                  {[{ name: "Todos", page: "Lançamentos" }, { name: "Extratos (editor)", page: "Lançamentos · Extratos" }, { name: "Cartões (editor)", page: "Lançamentos · Cartões" }].map((subitem) => (
                     <button key={subitem.page} type="button" onClick={() => goToPage(subitem.page)} aria-current={active === subitem.page ? "page" : undefined}
                       className={`w-full rounded-[10px] px-3 py-2 text-left text-[13px] ${active === subitem.page ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
                       {subitem.name}
@@ -1476,15 +1478,15 @@ if (amountCents <= 0) {
 
       {/* BARRA DE ABAS (celular): vidro flutuante na base da tela */}
       <nav aria-label="Menu principal" className="glass-strong fixed inset-x-3 bottom-3 z-[55] flex items-stretch justify-around rounded-[24px] px-1.5 py-1.5 md:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
-        {([["Visão geral","Início"],["Lançamentos · Extratos","Extratos"],["Lançamentos · Cartões","Cartões"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
+        {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Cartões","Faturas"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
           <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
             className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
-            <NavIcon name={page === "Lançamentos · Extratos" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} />
+            <NavIcon name={page} />
             <span className="truncate">{label}</span>
           </button>
         ))}
         <button type="button" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen((open) => !open)}
-          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos · Extratos","Lançamentos · Cartões","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
+          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Cartões","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
           <NavIcon name="Mais" />
           <span>Mais</span>
         </button>
@@ -1492,10 +1494,10 @@ if (amountCents <= 0) {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
           <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
-            {["Categorias","Contas","Cartões","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
+            {["Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
                 className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
-                <NavIcon name={page} /> {page}
+                <NavIcon name={page === "Lançamentos · Extratos" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
               </button>
             ))}
             <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-muted"><NavIcon name="Sair" /> Sair da conta</button>
@@ -2429,6 +2431,22 @@ if (amountCents <= 0) {
         {/* ================================== */}
 
         {active === "Investimentos" && <InvestmentsManager accounts={accounts.map(({ id, name }) => ({ id, name }))} items={investments} onChange={setInvestments} />}
+
+        {active === "Lançamentos" && (
+          <UnifiedTransactions transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
+            focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { setReportFocus(null); setActive("Relatórios"); }}
+            onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement) => {
+              const category = categories.find((item) => item.id === categoryId);
+              const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
+              if (!category || !subcategory) return;
+              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false } : item));
+              setLockedTransactionIds((current) => Array.from(new Set([...current, id])));
+            }}
+            onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
+            onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId } : entry))}
+            onOpenFull={(kind, id) => openFromReport(kind === "conta" ? "transactions" : "cards", "lançamento selecionado", kind === "conta" ? [id as number] : [], kind === "cartao" ? [id as string] : [])}
+          />
+        )}
 
         {active === "Lançamentos · Cartões" && (
           <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories}
