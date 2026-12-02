@@ -547,6 +547,7 @@ function Home() {
     ).length === 1);
 
   const [transactionColumnFilters, setTransactionColumnFilters] = useState({ date: "", description: "", category: "", amount: "" });
+  const [transactionSearch, setTransactionSearch] = useState("");
   // Vindo do relatório: mostra exatamente os lançamentos que compõem um valor.
   const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[] } | null>(null);
   function openFromReport(target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[]) {
@@ -568,6 +569,8 @@ function Home() {
     (reconciliationFilter === "all" || (reconciliationFilter === "locked" ? lockedTransactionIds.includes(item.id) : !lockedTransactionIds.includes(item.id))) &&
     (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!item.categoryId || !item.subcategoryId || normalizedExcelText(item.group) === "outros" || normalizedExcelText(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
     (!transactionMonthFilter || item.date.startsWith(transactionMonthFilter)) &&
+    // Pesquisa única, igual à dos cartões: descrição, categoria, subcategoria, data (DD/MM) e valor, todas as palavras.
+    (!transactionSearch.trim() || (() => { const category = categories.find(c => c.id === item.categoryId); const haystack = normalizedExcelText([item.displayDescription || item.description, item.description, category?.name || item.group, category?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory, item.paidFor, displayDate(item.date), formatCents(Math.abs(item.amountCents))].filter(Boolean).join(" ")); return normalizedExcelText(transactionSearch.trim()).split(/\s+/).every(word => haystack.includes(word)); })()) &&
     (!transactionColumnFilters.date || displayDate(item.date).toLocaleLowerCase("pt-BR").includes(transactionColumnFilters.date.toLocaleLowerCase("pt-BR")) || item.date.includes(transactionColumnFilters.date)) &&
     (!transactionColumnFilters.description || normalizedExcelText(item.displayDescription || item.description).includes(normalizedExcelText(transactionColumnFilters.description))) &&
     (!transactionColumnFilters.category || normalizedExcelText([categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ")).includes(normalizedExcelText(transactionColumnFilters.category))) &&
@@ -1916,17 +1919,8 @@ if (amountCents <= 0) {
                 {reportFocus && <ReportFocusChip label={reportFocus.label} onBack={() => { setReportFocus(null); setActive("Relatórios"); }} onClear={() => setReportFocus(null)} />}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A tratar" : "Conferidos"}</button>)}</div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {Object.values(transactionColumnFilters).some(value => value.trim()) && (
-                      <button type="button" onClick={() => setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" })} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                        Limpar filtros de pesquisa
-                      </button>
-                    )}
-                  <button type="button" aria-expanded={showColumnFilters} onClick={() => setShowColumnFilters((visible) => !visible)}
-                    className="rounded-full border border-white/90 bg-white/70 px-4 py-2 text-xs font-semibold text-muted shadow-sm transition hover:bg-white">
-                    {showColumnFilters ? "Ocultar filtros avançados" : "Mostrar filtros avançados"}
-                  </button>
-                  </div>
+                  <input type="search" aria-label="Pesquisar lançamentos" value={transactionSearch} onChange={event => { setTransactionSearch(event.target.value); setSelectedTransactionIds([]); }} placeholder="Descrição, categoria, data ou valor"
+                    className="w-full rounded-full border border-line bg-white px-4 py-2 text-sm outline-none sm:w-80" />
                 </div>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap gap-2">
@@ -1963,14 +1957,14 @@ if (amountCents <= 0) {
                     Seus lançamentos continuam cadastrados. Ajuste a pesquisa abaixo ou limpe os filtros para vê-los novamente.
                   </p>
                   <label className="mx-auto mt-5 flex max-w-md flex-col gap-2 text-left text-xs font-semibold text-muted">
-                    Filtrar descrição
-                    <input type="search" value={transactionColumnFilters.description}
-                      onChange={event => setTransactionColumnFilters(current => ({ ...current, description: event.target.value }))}
+                    Pesquisar
+                    <input type="search" value={transactionSearch}
+                      onChange={event => setTransactionSearch(event.target.value)}
                       placeholder="Digite ou apague a descrição pesquisada"
                       className="w-full rounded-xl border border-white/90 bg-white/80 px-4 py-3 text-sm font-normal text-ink outline-none focus:border-[#A7BBD6]" />
                   </label>
                   <button type="button"
-                    onClick={() => { setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" }); setTransactionTypeFilter("all"); setReconciliationFilter("all"); setTransactionMonthFilter(""); }}
+                    onClick={() => { setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" }); setTransactionSearch(""); setTransactionTypeFilter("all"); setReconciliationFilter("all"); setTransactionMonthFilter(""); }}
                     className="mt-4 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
                     Limpar todos os filtros
                   </button>
@@ -2445,6 +2439,10 @@ if (amountCents <= 0) {
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
             onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, reviewed: true } : entry))}
             onToggleCardReview={(id, reviewed) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, reviewed } : entry))}
+            onConfirmMany={(transactionIds, cardIds) => {
+              if (transactionIds.length) setLockedTransactionIds((current) => Array.from(new Set([...current, ...transactionIds])));
+              if (cardIds.length) { const ids = new Set(cardIds); setCardEntries((current) => current.map((entry) => ids.has(entry.id) ? { ...entry, reviewed: true } : entry)); }
+            }}
             onOpenFull={(kind, id) => openFromReport(kind === "conta" ? "transactions" : "cards", "lançamento selecionado", kind === "conta" ? [id as number] : [], kind === "cartao" ? [id as string] : [])}
           />
         )}
