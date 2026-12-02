@@ -1787,16 +1787,18 @@ if (amountCents <= 0) {
               </div>
             )}
 
-            <div className="glass flex w-full flex-wrap gap-1 rounded-full p-1 sm:w-fit" role="tablist" aria-label="Visualização dos lançamentos">
+            <div className="glass flex w-full gap-0.5 rounded-full p-1 sm:w-fit sm:flex-wrap sm:gap-1" role="tablist" aria-label="Visualização dos lançamentos">
               {([
-                ["all", `Todos os lançamentos (${transactions.length})`],
-                ["pending", `Pendentes verificação (${pendingTransactions.length})`],
-                ["transfers", `Possíveis transferências (${transferSuggestions.length})`],
-              ] as const).map(([tab, label]) => (
+                ["all", "Todos os lançamentos", "Todos", transactions.length],
+                ["pending", "Pendentes verificação", "Pendentes", pendingTransactions.length],
+                ["transfers", "Possíveis transferências", "Transferências", transferSuggestions.length],
+              ] as const).map(([tab, label, shortLabel, count]) => (
                 <button key={tab} type="button" onClick={() => setTransactionTab(tab)}
-                  role="tab" aria-selected={transactionTab === tab}
-                  className={`flex-1 rounded-[12px] px-4 py-2 text-[13px] font-semibold sm:flex-none ${transactionTab === tab ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`}>
-                  {label}
+                  role="tab" aria-selected={transactionTab === tab} aria-label={label + " (" + count + ")"}
+                  className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2 text-[12.5px] font-semibold sm:flex-none sm:gap-1.5 sm:px-4 sm:text-[13px] ${transactionTab === tab ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`}>
+                  {/* No celular, rótulo curto; o número vira um selo. */}
+                  <span className="min-w-0 truncate sm:hidden">{shortLabel}</span><span className="hidden sm:inline">{label}</span>
+                  <span className={`shrink-0 rounded-full px-1.5 text-[11px] tabular-nums ${transactionTab === tab ? "bg-primary/10 text-ink" : "bg-[rgba(28,42,66,0.06)] text-muted"}`}>{count}</span>
                 </button>
               ))}
             </div>
