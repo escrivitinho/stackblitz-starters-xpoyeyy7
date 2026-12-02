@@ -34,6 +34,8 @@ type Row = {
   internal: boolean;
   isIncome: boolean;
   isReimbursement: boolean;
+  /** Reembolso: a despesa que ele paga ("t:<id>" ou "c:<id>"). */
+  reimbursesId?: string;
 };
 
 const bankOfCard = (card: string) => card.replace(/\s+Cr[ée]dito$/i, "");
@@ -54,7 +56,7 @@ type Props = {
   focus?: { label: string; transactionIds: number[]; cardIds: string[] } | null;
   onClearFocus?: () => void;
   onBackToReport?: () => void;
-  onClassifyTransaction: (id: number, categoryId: string, subcategoryId: string, isReimbursement: boolean) => void;
+  onClassifyTransaction: (id: number, categoryId: string, subcategoryId: string, isReimbursement: boolean, reimbursesId?: string) => void;
   onToggleLock: (id: number, locked: boolean) => void;
   onClassifyCard: (id: string, categoryId: string, subcategoryId: string) => void;
   onToggleCardReview: (id: string, reviewed: boolean) => void;
@@ -85,7 +87,7 @@ export default function UnifiedTransactions(props: Props) {
       out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
         signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
         status: paired ? "neutro" : locked ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : locked ? "Conferido" : subOk(t.categoryId, t.subcategoryId) ? "Conferir" : "Sem categoria",
-        editable: !locked && !paired, internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true });
+        editable: !locked && !paired, internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined });
     }
     for (const entry of cardEntries) {
       const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
@@ -117,8 +119,16 @@ export default function UnifiedTransactions(props: Props) {
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState<"origem" | "status" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false });
+  const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "" });
 
+  // Reembolsos vinculados: quanto cada despesa já recebeu de volta, e o nome da despesa para mostrar no reembolso.
+  const targetKey = (row: Row) => (row.kind === "conta" ? "t:" : "c:") + row.id;
+  const reimbursed = useMemo(() => {
+    const total = new Map<string, number>();
+    for (const row of rows) if (row.reimbursesId) total.set(row.reimbursesId, (total.get(row.reimbursesId) ?? 0) + row.signedCents);
+    return total;
+  }, [rows]);
+  const expenseByKey = useMemo(() => new Map(rows.filter((row) => !row.isIncome && !row.internal).map((row) => [targetKey(row), row])), [rows]);
   const banks = useMemo(() => Array.from(new Set([...accounts.map((a) => a.name), ...cardEntries.map((e) => bankOfCard(e.card))])).sort((a, b) => a.localeCompare(b, "pt-BR")), [accounts, cardEntries]);
   const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -142,11 +152,11 @@ export default function UnifiedTransactions(props: Props) {
     if (!row.editable) return;
     if (editing === row.key) { setEditing(null); return; }
     setEditing(row.key);
-    setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement });
+    setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement, reimbursesId: row.reimbursesId ?? "" });
   }
   function save(row: Row) {
     if (!draft.categoryId || !draft.subcategoryId) return;
-    if (row.kind === "conta") props.onClassifyTransaction(row.id as number, draft.categoryId, draft.subcategoryId, row.isIncome && draft.reimbursement);
+    if (row.kind === "conta") props.onClassifyTransaction(row.id as number, draft.categoryId, draft.subcategoryId, row.isIncome && draft.reimbursement, row.isIncome && draft.reimbursement ? draft.reimbursesId || undefined : undefined);
     else props.onClassifyCard(row.id as string, draft.categoryId, draft.subcategoryId);
     setEditing(null);
   }
@@ -256,6 +266,8 @@ export default function UnifiedTransactions(props: Props) {
                         <span className={`inline-flex items-center gap-1 ${row.kind === "cartao" ? "text-[#6b4fa3]" : ""}`}>{row.kind === "cartao" ? "▭" : "◦"} {row.origin}</span>
                         <span className="basis-full md:hidden">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : "Sem categoria"}</span>
                       </p>
+                      {!row.isIncome && reimbursed.get(targetKey(row)) ? <p className="mt-0.5 text-[12px] text-income">Reembolsado {formatCents(reimbursed.get(targetKey(row))!)} · seu custo {formatCents(Math.max(0, -row.signedCents - reimbursed.get(targetKey(row))!))}</p> : null}
+                      {row.reimbursesId && expenseByKey.get(row.reimbursesId) ? <p className="mt-0.5 text-[12px] text-muted">Reembolso de {expenseByKey.get(row.reimbursesId)!.description} ({dateLabel(expenseByKey.get(row.reimbursesId)!.date)})</p> : null}
                     </div>
                     <span className="hidden min-w-0 truncate text-[12px] text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : "Sem categoria"}</span>
                     <div className="flex flex-col items-end gap-1">
@@ -274,8 +286,18 @@ export default function UnifiedTransactions(props: Props) {
                   {open && (
                     <div className="space-y-3 px-3 pb-4" onClick={(event) => event.stopPropagation()}>
                       {row.kind === "conta" && row.isIncome && (
-                        <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean })} className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
+                        <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
                       )}
+                      {row.kind === "conta" && row.isIncome && draft.reimbursement && (() => {
+                        // Despesas dos 90 dias anteriores (e até 3 dias depois), da mais recente para a mais antiga.
+                        const from = new Date(Date.parse(row.date + "T12:00:00Z") - 90 * 86400000).toISOString().slice(0, 10);
+                        const to = new Date(Date.parse(row.date + "T12:00:00Z") + 3 * 86400000).toISOString().slice(0, 10);
+                        const options = rows.filter((other) => !other.isIncome && !other.internal && other.date >= from && other.date <= to)
+                          .map((other) => ({ value: targetKey(other), label: other.description, detail: dateLabel(other.date) + " · " + other.origin + " · " + formatCents(-other.signedCents) + (reimbursed.get(targetKey(other)) ? " · já reembolsado " + formatCents(reimbursed.get(targetKey(other))!) : "") }));
+                        return <GlassSelect label="Reembolsa qual despesa? (opcional)" value={draft.reimbursesId}
+                          options={[{ value: "", label: "Nenhuma em especial" }, ...options]}
+                          onChange={(value) => { const target = expenseByKey.get(value); setDraft((current) => ({ ...current, reimbursesId: value, ...(target && subOk(target.categoryId, target.subcategoryId) ? { categoryId: target.categoryId!, subcategoryId: target.subcategoryId! } : {}) })); }} />;
+                      })()}
                       <div className="grid gap-2 sm:grid-cols-2">
                         <GlassSelect label="Categoria" value={draft.categoryId} options={[{ value: "", label: "Categoria" }, ...pool.map((c) => ({ value: c.id, label: c.name }))]}
                           onChange={(value) => setDraft((current) => ({ ...current, categoryId: value, subcategoryId: "" }))} />

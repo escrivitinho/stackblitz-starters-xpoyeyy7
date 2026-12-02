@@ -2459,11 +2459,11 @@ if (amountCents <= 0) {
         {active === "Lançamentos" && (
           <UnifiedTransactions transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
             focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { setReportFocus(null); setActive("Relatórios"); }}
-            onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement) => {
+            onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement, reimbursesId) => {
               const category = categories.find((item) => item.id === categoryId);
               const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
               if (!category || !subcategory) return;
-              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false } : item));
+              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false, reimbursesId: item.type === "income" && isReimbursement ? reimbursesId : undefined } : item));
               setLockedTransactionIds((current) => Array.from(new Set([...current, id])));
             }}
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
