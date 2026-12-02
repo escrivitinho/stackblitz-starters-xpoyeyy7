@@ -387,6 +387,13 @@ function Home() {
         :t.categoryId===sourceCategoryId||source.subcategories.some(x=>x.id===t.subcategoryId);
       return matches?{...t,categoryId:target.id,subcategoryId:sub.id,group:target.name,subcategory:sub.name}:t;
     }));
+    // Compras do cartão também são movidas: antes ficavam apontando para a categoria excluída.
+    setCardEntries(current=>current.map(entry=>{
+      const matches=sourceSubcategoryId
+        ?entry.subcategoryId===sourceSubcategoryId
+        :entry.categoryId===sourceCategoryId||source.subcategories.some(x=>x.id===entry.subcategoryId);
+      return matches?{...entry,categoryId:target.id,subcategoryId:sub.id}:entry;
+    }));
     setDescriptionRules(current=>current.map(rule=>{
       const matches=sourceSubcategoryId?rule.subcategoryId===sourceSubcategoryId:rule.categoryId===sourceCategoryId;
       return matches?{...rule,categoryId:target.id,subcategoryId:sub.id}:rule;
@@ -2368,7 +2375,7 @@ if (amountCents <= 0) {
               <button type="button" onClick={()=>setCategoryScreen("categories")} className={`rounded-xl px-5 py-3 text-sm font-semibold ${categoryScreen==="categories"?"bg-white/90 text-[#263D59] shadow-sm":"bg-white/40 text-[#64748B]"}`}>Categorias e subcategorias</button>
               <button type="button" onClick={()=>setCategoryScreen("rules")} className={`rounded-xl px-5 py-3 text-sm font-semibold ${categoryScreen==="rules"?"bg-white/90 text-[#263D59] shadow-sm":"bg-white/40 text-[#64748B]"}`}>Classificação por descrição</button>
             </div>
-            {categoryScreen==="categories"?<CategoriesManager onDeleteWithTransfer={deleteCategoryWithTransfer} categories={categories} onChange={setCategories} usedCategoryIds={transactions.map(t=>t.categoryId).filter((id):id is string=>Boolean(id))} usedSubcategoryIds={transactions.map(t=>t.subcategoryId).filter((id):id is string=>Boolean(id))}/>:<DescriptionRules rules={descriptionRules} onChange={setDescriptionRules} categories={categories} onReclassify={reclassifyByDescriptionRules}/>}
+            {categoryScreen==="categories"?<CategoriesManager onDeleteWithTransfer={deleteCategoryWithTransfer} categories={categories} onChange={setCategories} usedCategoryIds={[...transactions,...cardEntries,...descriptionRules].map(t=>t.categoryId).filter((id):id is string=>Boolean(id))} usedSubcategoryIds={[...transactions,...cardEntries,...descriptionRules].map(t=>t.subcategoryId).filter((id):id is string=>Boolean(id))}/>:<DescriptionRules rules={descriptionRules} onChange={setDescriptionRules} categories={categories} onReclassify={reclassifyByDescriptionRules}/>}
           </div>
         )}
 
