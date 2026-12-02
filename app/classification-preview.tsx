@@ -32,12 +32,12 @@ export default function ClassificationPreview({ transactions, categories, onAppl
  return <div className="surface p-5">
   <h3 className="text-sm font-semibold text-ink">De-para · prévia de classificação</h3>
   <p className="mt-2 text-xs leading-5 text-muted">Base com 100 regras do Excel. Apenas receitas e despesas ainda sem IDs de classificação; transferências, regras conflitantes e categorias inexistentes são preservadas para revisão.</p>
-  <button type="button" onClick={()=>{setShow(v=>!v);setConfirmed(false)}} className="mt-3 rounded-xl border border-blue-300 bg-blue-200/50 px-4 py-2 text-xs font-semibold text-blue-900 backdrop-blur-xl">{show ? "Ocultar prévia" : "Analisar lançamentos"}</button>
+  <button type="button" onClick={()=>{setShow(v=>!v);setConfirmed(false)}} className="mt-3 rounded-full border border-blue-300 bg-blue-200/50 px-4 py-2 text-xs font-semibold text-blue-900 backdrop-blur-xl">{show ? "Ocultar prévia" : "Analisar lançamentos"}</button>
   {show && <div className="mt-4 space-y-3">
    <p className="text-sm text-ink"><strong>{proposals.length}</strong> lançamento(s) elegíveis · {skipped} correspondência(s) exigem revisão</p>
    <div className="max-h-64 space-y-2 overflow-auto">{proposals.slice(0,100).map(p=><div key={p.transaction.id} className="rounded-xl border border-white bg-white/70 p-3 text-xs"><strong>{p.transaction.description}</strong><p className="mt-1 text-muted">{p.category.name} → {p.subcategory.name} · regra: {p.keyword}</p></div>)}</div>
    {proposals.length > 100 && <p className="text-xs text-muted">Exibindo os primeiros 100 resultados; a confirmação contempla todos os elegíveis.</p>}
-   {proposals.length > 0 && <><label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Conferi a prévia e autorizo classificar os lançamentos elegíveis</label><button type="button" disabled={!confirmed} onClick={()=>{for(const p of proposals) onApply([p.transaction.id],p.category.id,p.subcategory.id);setConfirmed(false);setShow(false)}} className="rounded-xl border border-blue-300 bg-blue-300/55 px-4 py-2 text-xs font-semibold text-blue-900 disabled:opacity-40">Aplicar classificações</button></>}
+   {proposals.length > 0 && <><label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Conferi a prévia e autorizo classificar os lançamentos elegíveis</label><button type="button" disabled={!confirmed} onClick={()=>{for(const p of proposals) onApply([p.transaction.id],p.category.id,p.subcategory.id);setConfirmed(false);setShow(false)}} className="rounded-full border border-blue-300 bg-blue-300/55 px-4 py-2 text-xs font-semibold text-blue-900 disabled:opacity-40">Aplicar classificações</button></>}
   </div>}
  </div>;
 }

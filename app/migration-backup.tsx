@@ -89,7 +89,7 @@ export default function MigrationBackup({ token }: { token: string }) {
    <h2 className="text-base font-semibold">Migração segura · Etapa 1 de 2</h2>
    <p className="mt-1 text-sm text-[#63768D]">Primeiro faça o download do backup; depois envie uma cópia para o Supabase. Nenhum dado local será apagado.</p>
    <div className="mt-3 flex flex-wrap gap-2">
-     <button onClick={download} className="rounded-xl border border-[#C9D9EA] bg-white px-4 py-2 text-sm font-medium">1. Baixar backup JSON</button>
+     <button onClick={download} className="rounded-full border border-[#C9D9EA] bg-white px-4 py-2 text-sm font-medium">1. Baixar backup JSON</button>
      <button disabled={busy} onClick={upload} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy?"Enviando e conferindo…":"2. Criar cópia no Supabase"}</button>
    </div>
    <div className="mt-4 border-t border-[#C9D9EA] pt-3">

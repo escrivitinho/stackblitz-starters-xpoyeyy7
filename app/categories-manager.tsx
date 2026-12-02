@@ -227,7 +227,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
           <label className="block space-y-1 text-sm">Categoria de destino<select value={targetCategoryId} onChange={e=>{setTargetCategoryId(e.target.value);setTargetSubcategoryId("");}} className="w-full rounded-xl border p-3"><option value="">Selecione</option>{availableTargets.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label className="block space-y-1 text-sm">Subcategoria de destino<select value={targetSubcategoryId} onChange={e=>setTargetSubcategoryId(e.target.value)} className="w-full rounded-xl border p-3"><option value="">Selecione</option>{selectedTarget?.subcategories.filter(sub=>!(moving.categoryId===targetCategoryId&&moving.subcategoryId===sub.id)).map(sub=><option key={sub.id} value={sub.id}>{sub.name}</option>)}</select></label>
           {error&&<p className="text-sm text-rose-700">{error}</p>}
-          <div className="flex justify-end gap-3"><button type="button" onClick={()=>{setMoving(null);setError("");}} className="rounded-xl border px-4 py-2">Cancelar</button><button type="button" onClick={confirmTransfer} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 font-semibold text-white">Transferir e excluir</button></div>
+          <div className="flex justify-end gap-3"><button type="button" onClick={()=>{setMoving(null);setError("");}} className="rounded-full border px-4 py-2">Cancelar</button><button type="button" onClick={confirmTransfer} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 font-semibold text-white">Transferir e excluir</button></div>
         </div>
       </div>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -242,7 +242,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-line bg-white/65 p-2" role="tablist" aria-label="Tipos de categorias">
+      <div className="flex flex-wrap gap-2 rounded-full border border-line bg-white/65 p-2" role="tablist" aria-label="Tipos de categorias">
         {(["income", "expense", "transfer"] as CategoryType[]).map((item) => (
           <button
             key={item}
@@ -250,7 +250,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
             role="tab"
             aria-selected={type === item}
             onClick={() => selectTab(item)}
-            className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-medium transition ${type === item ? typeAccents[item].tab : "text-[#737780] hover:bg-white/60"}`}
+            className={`inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-medium transition ${type === item ? typeAccents[item].tab : "text-[#737780] hover:bg-white/60"}`}
           >
             <span aria-hidden="true" className={`text-lg leading-none ${type === item ? typeAccents[item].number : "text-subtle"}`}>{typeIcons[item]}</span>
             {item === "income" ? "Receitas" : item === "expense" ? "Despesas" : "Transferências"}
@@ -298,7 +298,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                           {error && <p className="text-xs text-rose-600">{error}</p>}
                           <div className="flex gap-2">
                             <button onClick={() => saveCategoryName(category)} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-3 py-1.5 text-xs font-semibold text-white">Salvar</button>
-                            <button onClick={() => { setEditingCategoryId(null); setError(""); }} className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-muted">Cancelar</button>
+                            <button onClick={() => { setEditingCategoryId(null); setError(""); }} className="rounded-full border border-line bg-white px-3 py-1.5 text-xs text-muted">Cancelar</button>
                           </div>
                         </div>
                       ) : (
@@ -309,8 +309,8 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                       )}
                       {editingCategoryId !== category.id && (
                         <>
-                          <button onClick={() => startEditingCategory(category)} title="Editar nome da categoria" className="rounded-lg border border-line bg-white/80 px-3 py-2 text-xs font-medium text-muted hover:bg-white">✎ Editar</button>
-                          <button onClick={() => removeCategory(category)} className="rounded-lg px-2 py-2 text-xs text-rose-500 hover:bg-rose-50">Excluir</button>
+                          <button onClick={() => startEditingCategory(category)} title="Editar nome da categoria" className="rounded-full border border-line bg-white/80 px-3 py-2 text-xs font-medium text-muted hover:bg-white">✎ Editar</button>
+                          <button onClick={() => removeCategory(category)} className="rounded-full px-2 py-2 text-xs text-rose-500 hover:bg-rose-50">Excluir</button>
                         </>
                       )}
                     </div>
@@ -330,14 +330,14 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                               {error && <p className="text-xs text-rose-600">{error}</p>}
                               <div className="flex gap-2">
                                 <button onClick={saveSubcategoryName} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-3 py-1.5 text-xs font-semibold text-white">Salvar</button>
-                                <button onClick={() => { setEditingSubcategory(null); setError(""); }} className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-muted">Cancelar</button>
+                                <button onClick={() => { setEditingSubcategory(null); setError(""); }} className="rounded-full border border-line bg-white px-3 py-1.5 text-xs text-muted">Cancelar</button>
                               </div>
                             </div>
                           ) : (
                             <>
                               <span className="min-w-0 flex-1 text-sm text-muted">{item.name}</span>
-                              <button onClick={() => startEditingSubcategory(category.id, item.id, item.name)} className="rounded-lg border border-line bg-white/80 px-3 py-1.5 text-xs font-medium text-muted hover:bg-white">✎ Editar</button>
-                              <button onClick={() => removeSubcategory(category.id, item.id)} className="rounded-lg px-2 py-1.5 text-xs text-rose-500 hover:bg-rose-50">Excluir</button>
+                              <button onClick={() => startEditingSubcategory(category.id, item.id, item.name)} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium text-muted hover:bg-white">✎ Editar</button>
+                              <button onClick={() => removeSubcategory(category.id, item.id)} className="rounded-full px-2 py-1.5 text-xs text-rose-500 hover:bg-rose-50">Excluir</button>
                             </>
                           )}
                         </div>

@@ -482,8 +482,8 @@ export default function DriveSettings(props: Props) {
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="button" disabled={!sdkReady || running} onClick={() => start(false)} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{running ? "Importando…" : "Importar do Drive"}</button>
-        <button type="button" disabled={!sdkReady || running} onClick={() => start(true)} className="rounded-xl border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink disabled:opacity-50">Só verificar, sem importar</button>
-        <label className={`rounded-xl border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink ${running ? "pointer-events-none opacity-50" : "cursor-pointer"}`}>
+        <button type="button" disabled={!sdkReady || running} onClick={() => start(true)} className="rounded-full border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink disabled:opacity-50">Só verificar, sem importar</button>
+        <label className={`rounded-full border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink ${running ? "pointer-events-none opacity-50" : "cursor-pointer"}`}>
           Enviar PDF da Caixa
           <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={running} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void importCaixaPdfFile(file); }} />
         </label>

@@ -289,7 +289,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
     <div className="space-y-5">
       {openedCard ? (
         <section className="surface p-6">
-          <button type="button" onClick={() => { if (openedInvoice) setOpenedInvoice(null); else setOpenedCard(null); }} className="mb-5 rounded-xl border border-white/90 bg-white/70 px-4 py-2 text-sm font-medium text-muted backdrop-blur-xl hover:bg-white">← {openedInvoice ? "Voltar às faturas" : "Voltar aos cartões"}</button>
+          <button type="button" onClick={() => { if (openedInvoice) setOpenedInvoice(null); else setOpenedCard(null); }} className="mb-5 rounded-full border border-white/90 bg-white/70 px-4 py-2 text-sm font-medium text-muted backdrop-blur-xl hover:bg-white">← {openedInvoice ? "Voltar às faturas" : "Voltar aos cartões"}</button>
           <h3 className="text-xl font-semibold text-ink">{openedCard}</h3>
           {!openedInvoice ? (
             <>
@@ -375,7 +375,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
               const invoiceDate = valid ? new Date(Date.UTC(year, month + offset - 1, 1)) : null;
               const label = invoiceDate ? String(invoiceDate.getUTCMonth() + 1).padStart(2, "0") + "/" + invoiceDate.getUTCFullYear() : offset === 1 ? "Próxima fatura" : "Fatura posterior";
               return <button key={offset} type="button" aria-pressed={manualInvoiceOffset === offset} onClick={() => setManualInvoiceOffset(offset)}
-                className={`min-h-12 w-44 rounded-2xl border px-4 py-3 text-sm font-semibold backdrop-blur-xl ${manualInvoiceOffset === offset ? "border-sky-400/80 bg-sky-200/75 text-sky-950 shadow-md" : "border-white/80 bg-white/60 text-muted"}`}>{label}{manualInvoiceOffset === offset ? " ✓" : ""}</button>;
+                className={`min-h-12 w-44 rounded-full border px-4 py-3 text-sm font-semibold backdrop-blur-xl ${manualInvoiceOffset === offset ? "border-sky-400/80 bg-sky-200/75 text-sky-950 shadow-md" : "border-white/80 bg-white/60 text-muted"}`}>{label}{manualInvoiceOffset === offset ? " ✓" : ""}</button>;
             })}
           </div>
         </div>
@@ -417,13 +417,13 @@ export default function CardsManager({ entries, onChange, categories, onCategori
         </div>
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar lançamentos por tratamento">
           {([["all", "Todos"], ["treated", "Tratados"], ["untreated", "Não tratados"]] as const).map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={treatmentFilter === value} onClick={() => setTreatmentFilter(value)} className={`rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${treatmentFilter === value ? "border-[#A7BBD6] bg-white/90 text-ink shadow-sm" : "border-white/80 bg-white/45 text-subtle hover:bg-white/70"}`}>{label}</button>
+            <button key={value} type="button" aria-pressed={treatmentFilter === value} onClick={() => setTreatmentFilter(value)} className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${treatmentFilter === value ? "border-[#A7BBD6] bg-white/90 text-ink shadow-sm" : "border-white/80 bg-white/45 text-subtle hover:bg-white/70"}`}>{label}</button>
           ))}
         </div>
         <div className="sticky top-0 z-50 mt-4 rounded-2xl border border-white/85 bg-[#F4F7FC]/95 p-3 shadow-[0_8px_28px_rgba(55,75,110,0.12)] backdrop-blur-2xl">
         <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-2 text-sm font-medium text-muted"><input type="checkbox" checked={visibleEligibleIds.length > 0 && visibleEligibleIds.every(id=>selectedEntryIds.includes(id))} onChange={event=>setSelectedEntryIds(current=>event.target.checked?Array.from(new Set([...current,...visibleEligibleIds])):current.filter(id=>!visibleEligibleIds.includes(id)))} /> Selecionar elegíveis visíveis</label>
-          {selectedEntryIds.length > 0 && <><span className="text-sm text-muted">{selectedEligible.length} selecionado(s)</span><button type="button" onClick={()=>{setBulkOpen(value=>!value);setBulkNotice("");}} className="rounded-xl border border-[#A7BBD6] bg-white/85 px-3 py-2 text-sm font-semibold text-ink">Categorizar em lote</button><button type="button" onClick={()=>{setSelectedEntryIds([]);setBulkOpen(false);}} className="rounded-xl px-3 py-2 text-sm text-muted">Limpar seleção</button></>}
+          {selectedEntryIds.length > 0 && <><span className="text-sm text-muted">{selectedEligible.length} selecionado(s)</span><button type="button" onClick={()=>{setBulkOpen(value=>!value);setBulkNotice("");}} className="rounded-full border border-[#A7BBD6] bg-white/85 px-3 py-2 text-sm font-semibold text-ink">Categorizar em lote</button><button type="button" onClick={()=>{setSelectedEntryIds([]);setBulkOpen(false);}} className="rounded-full px-3 py-2 text-sm text-muted">Limpar seleção</button></>}
         </div>
         {bulkOpen && selectedEligible.length > 0 && <div className="relative mt-3 max-h-[65vh] space-y-3 overflow-y-auto rounded-2xl border border-white/90 bg-white/80 p-4 shadow-sm">
           <p className="text-sm font-semibold text-ink">Categorizar {selectedEligible.length} lançamento(s) em lote</p>
@@ -432,7 +432,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
             <GlassSelect label="Subcategoria" disabled={!bulkCategoryId} value={bulkSubcategoryId} options={[{value:"",label:"Selecionar subcategoria"},...(expenseCategories.find(category=>category.id===bulkCategoryId)?.subcategories??[]).map(item=>({value:item.id,label:item.name}))]} onChange={setBulkSubcategoryId}/>
           </div>
           <p className="text-xs text-muted">Aplica a mesma categoria e subcategoria às compras e estornos de compra selecionados. Pagamentos, cashbacks e ajustes não serão alterados.</p>
-          <div className="flex justify-end gap-2"><button type="button" onClick={()=>setBulkOpen(false)} className="rounded-xl bg-white/70 px-4 py-2 text-sm">Cancelar</button><button type="button" disabled={!bulkSubcategoryId} onClick={applyBulkCategory} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Aplicar classificação</button></div>
+          <div className="flex justify-end gap-2"><button type="button" onClick={()=>setBulkOpen(false)} className="rounded-full bg-white/70 px-4 py-2 text-sm">Cancelar</button><button type="button" disabled={!bulkSubcategoryId} onClick={applyBulkCategory} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Aplicar classificação</button></div>
         </div>}
         {bulkNotice && <p role="status" className="mt-2 text-sm text-emerald-700">{bulkNotice}</p>}
         </div>
@@ -469,7 +469,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
               {editing && <div className="mt-4 space-y-3 border-t border-white/65 pt-4">
                 {suggestion && suggestedCategory && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200/80 bg-sky-50/80 px-3 py-2">
                   <p className="text-xs text-[#395D7A]">Sugestão: <strong>{suggestedCategory.name}{suggestedSubcategory ? " → " + suggestedSubcategory.name : ""}</strong></p>
-                  <button type="button" onClick={() => updateEntry(entry.id, { categoryId: suggestion.categoryId, subcategoryId: suggestion.subcategoryId })} className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-ink shadow-sm ring-1 ring-sky-200">Aplicar sugestão</button>
+                  <button type="button" onClick={() => updateEntry(entry.id, { categoryId: suggestion.categoryId, subcategoryId: suggestion.subcategoryId })} className="rounded-full bg-white px-3 py-2 text-xs font-semibold text-ink shadow-sm ring-1 ring-sky-200">Aplicar sugestão</button>
                 </div>}
                 {kind === "credit" && <div className="space-y-3 rounded-xl border border-white/80 bg-white/45 p-3">
                   <GlassSelect label="Natureza do crédito" value={entry.creditNature ?? ""} options={[{value:"",label:"Selecionar natureza"},{value:"refund",label:"Estorno de compra"},{value:"cashback",label:"Cashback / recompensa"},{value:"adjustment",label:"Ajuste de fatura"}]} onChange={value=>updateEntry(entry.id,{creditNature:value as CardEntry["creditNature"] || undefined,refundedPurchaseId:undefined,categoryId:undefined,subcategoryId:undefined})}/>
@@ -485,7 +485,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
                   <GlassSelect label="Categoria" onCreate={onCategoriesChange ? (name) => { const existing=categories.find(item=>item.type==="expense" && item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){updateEntry(entry.id,{categoryId:existing.id,subcategoryId:undefined});return;} const id="category-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);onCategoriesChange([...categories,{id,name,type:"expense",subcategories:[]}]);updateEntry(entry.id,{categoryId:id,subcategoryId:undefined}); } : undefined} disabled={kind!=="purchase" && !(kind==="credit" && entry.creditNature==="refund")} value={entry.categoryId??""} options={[{value:"",label:"Não classificada"},...expenseCategories.map(item=>({value:item.id,label:item.name}))]} onChange={value=>updateEntry(entry.id,{categoryId:value||undefined,subcategoryId:undefined})}/>
                   <GlassSelect label="Subcategoria" createLabel="subcategoria" onCreate={onCategoriesChange ? (name) => { const target=expenseCategories.find(item=>item.id===entry.categoryId); if(!target){return;} const existing=target.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){updateEntry(entry.id,{subcategoryId:existing.id});return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);onCategoriesChange(categories.map(item=>item.id===target.id?{...item,subcategories:[...item.subcategories,{id,name}]}:item));updateEntry(entry.id,{subcategoryId:id}); } : undefined} disabled={kind!=="purchase" && !(kind==="credit" && entry.creditNature==="refund")} value={entry.subcategoryId??""} options={[{value:"",label:"Não selecionada"},...(category ? category.subcategories.map(item=>({value:item.id,label:item.name})) : expenseCategories.flatMap(cat=>cat.subcategories.map(item=>({value:cat.id+"::"+item.id,label:item.name,detail:cat.name}))))]} onChange={value=>{if(value.includes("::")){const [catId,subId]=value.split("::");updateEntry(entry.id,{categoryId:catId,subcategoryId:subId})}else updateEntry(entry.id,{subcategoryId:value||undefined})}}/>
                 </div>
-                <div className="flex justify-end"><button type="button" onClick={() => setEditingEntryId(null)} className="rounded-lg border border-white/80 bg-white/65 px-4 py-2 text-xs font-semibold text-muted">Concluir edição</button></div>
+                <div className="flex justify-end"><button type="button" onClick={() => setEditingEntryId(null)} className="rounded-full border border-white/80 bg-white/65 px-4 py-2 text-xs font-semibold text-muted">Concluir edição</button></div>
               </div>}
             </div>;
           })}

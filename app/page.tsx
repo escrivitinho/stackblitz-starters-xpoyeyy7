@@ -1603,7 +1603,7 @@ if (amountCents <= 0) {
                     <button
                       key={type}
                       onClick={() => changeTransactionType(type)}
-                      className={`rounded-xl border px-3 py-3 text-sm font-medium transition ${
+                      className={`rounded-full border px-3 py-3 text-sm font-medium transition ${
                         transactionType === type
                           ? "border-subtle bg-white/70 text-ink"
                           : "border-line bg-white/60 text-[#8290A2] hover:bg-white"
@@ -1637,7 +1637,7 @@ if (amountCents <= 0) {
                           sky: selected ? "border-sky-400/80 bg-sky-200/75 text-sky-950 shadow-[0_6px_22px_rgba(14,165,233,0.18)]" : "border-sky-200/80 bg-sky-100/55 text-sky-800",
                           teal: selected ? "border-teal-400/80 bg-teal-200/75 text-teal-950 shadow-[0_6px_22px_rgba(20,184,166,0.18)]" : "border-teal-200/80 bg-teal-100/55 text-teal-800",
                         };
-                        return <button key={account?.id ?? name} type="button" aria-pressed={selected} onClick={() => account ? setTransactionAccount(String(account.id)) : setSelectedCreditCard(name as CardEntry["card"])} className={`flex min-h-12 w-44 items-center justify-center rounded-2xl border px-4 py-3 text-center text-sm font-semibold backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:shadow-lg ${palette[tone]}`}>{name}{selected ? " ✓" : ""}</button>;
+                        return <button key={account?.id ?? name} type="button" aria-pressed={selected} onClick={() => account ? setTransactionAccount(String(account.id)) : setSelectedCreditCard(name as CardEntry["card"])} className={`flex min-h-12 w-44 items-center justify-center rounded-full border px-4 py-3 text-center text-sm font-semibold backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:shadow-lg ${palette[tone]}`}>{name}{selected ? " ✓" : ""}</button>;
                       })}
                     </div>
                   </div>
@@ -1698,7 +1698,7 @@ if (amountCents <= 0) {
                       <span className="block text-xs font-medium text-muted">Parcelado?</span>
                       <div className="flex gap-2">
                         {([false, true] as const).map((choice) => <button type="button" key={String(choice)} onClick={() => { setIsInstallment(choice); setInstallmentCount(choice ? 2 : 1); }} aria-pressed={isInstallment === choice}
-                          className={`flex-1 rounded-xl border px-3 py-3 text-sm backdrop-blur-xl ${isInstallment === choice ? "border-sky-300 bg-sky-100/80 text-sky-900" : "border-white/80 bg-white/60 text-muted"}`}>{choice ? "Sim" : "Não"}</button>)}
+                          className={`flex-1 rounded-full border px-3 py-3 text-sm backdrop-blur-xl ${isInstallment === choice ? "border-sky-300 bg-sky-100/80 text-sky-900" : "border-white/80 bg-white/60 text-muted"}`}>{choice ? "Sim" : "Não"}</button>)}
                       </div>
                       {isInstallment && <label className="block space-y-1"><span className="text-xs text-muted">Quantidade de parcelas</span><input type="number" min={2} max={48} value={installmentCount < 2 ? 2 : installmentCount} onChange={(e) => setInstallmentCount(Number(e.target.value))} className="w-full rounded-xl border border-line bg-white/80 px-3 py-2 text-sm" /></label>}
                     </div>}
@@ -1773,7 +1773,7 @@ if (amountCents <= 0) {
                 <div className="mt-6 flex flex-wrap justify-end gap-3">
                   <button
                     onClick={resetTransactionForm}
-                    className="rounded-xl border border-line bg-white/70 px-5 py-3 text-sm text-muted"
+                    className="rounded-full border border-line bg-white/70 px-5 py-3 text-sm text-muted"
                   >
                     Cancelar
                   </button>
@@ -1787,7 +1787,7 @@ if (amountCents <= 0) {
               </div>
             )}
 
-            <div className="glass flex w-full flex-wrap gap-1 rounded-[16px] p-1 sm:w-fit" role="tablist" aria-label="Visualização dos lançamentos">
+            <div className="glass flex w-full flex-wrap gap-1 rounded-full p-1 sm:w-fit" role="tablist" aria-label="Visualização dos lançamentos">
               {([
                 ["all", `Todos os lançamentos (${transactions.length})`],
                 ["pending", `Pendentes verificação (${pendingTransactions.length})`],
@@ -1839,7 +1839,7 @@ if (amountCents <= 0) {
                         setTransactions((current) => [...current, { ...item, id: Math.max(Date.now(), ...current.map((t) => t.id + 1)) }]);
                         setPendingTransactions((current) => current.filter((t) => t.id !== item.id));
                       }}>Aprovar lançamento</button>
-                      <button type="button" className="rounded-lg border border-line px-4 py-2 text-xs font-semibold" onClick={() => {
+                      <button type="button" className="rounded-full border border-line px-4 py-2 text-xs font-semibold" onClick={() => {
                         if (window.confirm("Descartar somente esta pendência? Nenhum lançamento confirmado será excluído. Ela não voltará nas próximas importações do Drive.")) { dismissImported(item); setPendingTransactions((current) => current.filter((t) => t.id !== item.id)); }
                       }}>Descartar pendência</button>
                     </div>
@@ -1858,8 +1858,8 @@ if (amountCents <= 0) {
                       <p className="mt-2 break-words text-xs text-muted"><span className="font-semibold text-emerald-600">Entrada:</span> {displayDate(incoming.date)} · {accounts.find((account) => account.id === incoming.accountId)?.name || "Conta desconhecida"} · {incoming.description}</p>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
-                      <button type="button" onClick={() => confirmTransferPair(outgoing.id, incoming.id)} className="rounded-xl border border-amber-300/80 bg-amber-300/45 px-4 py-2.5 text-xs font-semibold text-amber-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_16px_rgba(245,158,11,0.12)] backdrop-blur-xl transition-all hover:bg-amber-300/65">Confirmar transferência</button>
-                      <button type="button" onClick={() => rejectTransferPair(outgoing.id, incoming.id)} className="rounded-xl border border-rose-300/80 bg-rose-300/35 px-4 py-2.5 text-xs font-semibold text-rose-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_16px_rgba(244,63,94,0.10)] backdrop-blur-xl transition-all hover:bg-rose-300/55">Não é transferência</button>
+                      <button type="button" onClick={() => confirmTransferPair(outgoing.id, incoming.id)} className="rounded-full border border-amber-300/80 bg-amber-300/45 px-4 py-2.5 text-xs font-semibold text-amber-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_16px_rgba(245,158,11,0.12)] backdrop-blur-xl transition-all hover:bg-amber-300/65">Confirmar transferência</button>
+                      <button type="button" onClick={() => rejectTransferPair(outgoing.id, incoming.id)} className="rounded-full border border-rose-300/80 bg-rose-300/35 px-4 py-2.5 text-xs font-semibold text-rose-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_16px_rgba(244,63,94,0.10)] backdrop-blur-xl transition-all hover:bg-rose-300/55">Não é transferência</button>
                     </div>
                   </div>)}
               </div>
@@ -1873,15 +1873,15 @@ if (amountCents <= 0) {
                   Exibindo {filteredTransactions.length} de {transactions.length} movimentação(ões)
                 </p>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-xl border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A tratar" : "Concluídos"}</button>)}</div>
+                  <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A tratar" : "Concluídos"}</button>)}</div>
                   <div className="flex flex-wrap items-center gap-2">
                     {Object.values(transactionColumnFilters).some(value => value.trim()) && (
-                      <button type="button" onClick={() => setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" })} className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                      <button type="button" onClick={() => setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" })} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                         Limpar filtros de pesquisa
                       </button>
                     )}
                   <button type="button" aria-expanded={showColumnFilters} onClick={() => setShowColumnFilters((visible) => !visible)}
-                    className="rounded-xl border border-white/90 bg-white/70 px-4 py-2 text-xs font-semibold text-muted shadow-sm transition hover:bg-white">
+                    className="rounded-full border border-white/90 bg-white/70 px-4 py-2 text-xs font-semibold text-muted shadow-sm transition hover:bg-white">
                     {showColumnFilters ? "Ocultar filtros avançados" : "Mostrar filtros avançados"}
                   </button>
                   </div>
@@ -1897,7 +1897,7 @@ if (amountCents <= 0) {
                     ] as const).map(([filter, label]) => (
                       <button key={filter} type="button" onClick={() => setTransactionTypeFilter(filter)}
                         aria-pressed={transactionTypeFilter === filter}
-                        className={`rounded-2xl border px-4 py-2.5 text-sm font-semibold backdrop-blur-xl transition-all ${transactionTypeFilter === filter
+                        className={`rounded-full border px-4 py-2.5 text-sm font-semibold backdrop-blur-xl transition-all ${transactionTypeFilter === filter
                           ? filter === "income" ? "border-emerald-300/80 bg-emerald-300/45 text-emerald-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]" : filter === "expense" ? "border-rose-300/80 bg-rose-300/45 text-rose-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]" : "border-slate-300 bg-white/90 text-ink shadow-sm"
                           : "border-white/90 bg-white/55 text-muted hover:bg-white/85"}`}>{label}</button>
                     ))}
@@ -1938,10 +1938,10 @@ if (amountCents <= 0) {
                   <div className="sticky top-0 z-40 mb-3 flex min-h-12 flex-wrap items-center gap-2 rounded-xl border border-white/85 bg-[#F1F3F8]/95 px-3 py-2 text-xs text-muted shadow-[0_6px_20px_rgba(65,85,115,0.10)] backdrop-blur-2xl">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={filteredTransactions.length > 0 && filteredTransactions.every(t => selectedTransactionIds.includes(t.id))} onChange={event => setSelectedTransactionIds(event.target.checked ? filteredTransactions.map(t => t.id) : [])} /> Selecionar visíveis</label>
                     <span>{selectedTransactionIds.length} selecionado(s)</span>
-                    <button type="button" disabled={!selectedTransactionIds.some(id => !lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => !lockedTransactionIds.includes(id)), true)} className="rounded-lg bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Conciliar</button>
-                    <button type="button" disabled={!selectedTransactionIds.some(id => lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => lockedTransactionIds.includes(id)), false)} className="rounded-lg bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Reabrir selecionados</button>
-                <button type="button" disabled={!selectedTransactionIds.length} onClick={() => setBulkCategoryOpen(open => !open)} className="rounded-lg border border-indigo-200 bg-indigo-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Editar categoria em lote</button>
-                <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-lg border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
+                    <button type="button" disabled={!selectedTransactionIds.some(id => !lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => !lockedTransactionIds.includes(id)), true)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Conciliar</button>
+                    <button type="button" disabled={!selectedTransactionIds.some(id => lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => lockedTransactionIds.includes(id)), false)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Reabrir selecionados</button>
+                <button type="button" disabled={!selectedTransactionIds.length} onClick={() => setBulkCategoryOpen(open => !open)} className="rounded-full border border-indigo-200 bg-indigo-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Editar categoria em lote</button>
+                <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-full border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
                   </div>
                   {bulkCategoryOpen && (
                     <div className="relative z-40 mb-3 flex flex-wrap items-end gap-3 rounded-2xl border border-white/90 bg-white/85 p-4 shadow-lg backdrop-blur-2xl">
@@ -1951,7 +1951,7 @@ if (amountCents <= 0) {
                       </div>
                       {bulkCategoryId && <div className="min-w-[160px] rounded-xl border border-line bg-white/65 px-3 py-2 text-sm text-ink"><span className="block text-xs text-subtle">Categoria identificada</span><strong>{categories.find(category => category.id === bulkCategoryId)?.name}</strong></div>}
                       <button type="button" onClick={applyBulkCategory} disabled={!bulkCategoryId || !bulkSubcategoryId} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">Aplicar aos selecionados</button>
-                      <button type="button" onClick={() => setBulkCategoryOpen(false)} className="rounded-xl border border-line bg-white px-4 py-2.5 text-sm">Cancelar</button>
+                      <button type="button" onClick={() => setBulkCategoryOpen(false)} className="rounded-full border border-line bg-white px-4 py-2.5 text-sm">Cancelar</button>
                       <p className="w-full text-xs text-subtle">Lançamentos conciliados, transferências vinculadas e tipos incompatíveis não serão alterados.</p>
                     </div>
                   )}
@@ -2005,7 +2005,7 @@ if (amountCents <= 0) {
                         </div>}
                         <label className="block space-y-1"><span className="text-xs text-muted">Por conta de quem? (opcional)</span><input value={editPaidFor} onChange={(event) => setEditPaidFor(event.target.value)} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm" /></label>
                         <p className="text-xs text-subtle">A edição não altera valor, data, conta nem o texto original do extrato.</p>
-                        <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditId(null)} className="rounded-xl border border-line bg-white px-4 py-2 text-xs font-semibold text-muted">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">{editAsTransfer ? "Confirmar transferência" : "Salvar e conciliar"}</button></div>
+                        <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditId(null)} className="rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-muted">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">{editAsTransfer ? "Confirmar transferência" : "Salvar e conciliar"}</button></div>
                       </div>}
                     </div>
                   ))}               </div>
@@ -2029,7 +2029,7 @@ if (amountCents <= 0) {
           <div className="space-y-6">
             <button
               onClick={() => setSelectedAccountId(null)}
-              className="flex items-center gap-2 rounded-xl border border-white/90 bg-white/60 px-4 py-2.5 text-sm font-medium text-muted shadow-sm backdrop-blur-xl hover:bg-white"
+              className="flex items-center gap-2 rounded-full border border-white/90 bg-white/60 px-4 py-2.5 text-sm font-medium text-muted shadow-sm backdrop-blur-xl hover:bg-white"
             >
               ← Voltar para minhas contas
             </button>
@@ -2046,7 +2046,7 @@ if (amountCents <= 0) {
                 </div>
                 <button
                   onClick={() => editAccount(selectedAccount)}
-                  className="rounded-xl border border-white bg-white/70 px-4 py-2 text-xs font-medium text-muted shadow-sm hover:bg-white"
+                  className="rounded-full border border-white bg-white/70 px-4 py-2 text-xs font-medium text-muted shadow-sm hover:bg-white"
                 >
                   Editar conta
                 </button>
@@ -2089,14 +2089,14 @@ if (amountCents <= 0) {
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted">{accountTransactions.length} movimentação(ões)</span>
-                <button type="button" onClick={() => setSelectedTransactionIds(accountTransactions.filter(item=>!isTransactionLocked(item.id)).map(item=>item.id))} className="rounded-xl border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Selecionar a tratar</button>
-                <button type="button" onClick={() => setSelectedTransactionIds([])} className="rounded-xl border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Limpar seleção</button>
+                <button type="button" onClick={() => setSelectedTransactionIds(accountTransactions.filter(item=>!isTransactionLocked(item.id)).map(item=>item.id))} className="rounded-full border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Selecionar a tratar</button>
+                <button type="button" onClick={() => setSelectedTransactionIds([])} className="rounded-full border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Limpar seleção</button>
               </div>
               <div className="glass sticky top-2 z-40 mt-3 flex items-center gap-2 overflow-x-auto whitespace-nowrap rounded-[14px] px-3 py-2 text-[11px] md:flex-wrap md:text-xs">
                 <span className="text-muted">{accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)).length} selecionado(s)</span>
-                <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id)).map(item=>item.id),true)} className="rounded-lg bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Conciliar</button>
-                <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&isTransactionLocked(item.id)).map(item=>item.id),false)} className="rounded-lg bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Reabrir selecionados</button>
-                <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-lg border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
+                <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id)).map(item=>item.id),true)} className="rounded-full bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Conciliar</button>
+                <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&isTransactionLocked(item.id)).map(item=>item.id),false)} className="rounded-full bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Reabrir selecionados</button>
+                <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-full border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
               </div>
               <div className="sticky top-12 z-30 mt-3 hidden gap-3 rounded-xl border border-white/80 bg-[#F1F3F8]/95 px-3 py-3 text-[10px] font-semibold uppercase tracking-wider text-subtle backdrop-blur-2xl md:grid md:grid-cols-[28px_110px_105px_minmax(0,2fr)_minmax(0,1fr)_105px]">
                 <span>✓</span><span>Situação</span><span>Data</span><span>Descrição</span><span>Categoria</span><span className="text-right">Valor</span>
@@ -2128,7 +2128,7 @@ if (amountCents <= 0) {
                         {transaction.type==="income"&&<div className="flex gap-2">{["Receita","Reembolso"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsReimbursement(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsReimbursement===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
                         {transaction.type!=="transfer"&&<div className="grid gap-3 md:grid-cols-2"><GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={id=>{setEditCategoryId(id);setEditSubcategoryId("");}}/><GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(cat,sub)=>{setEditCategoryId(cat);setEditSubcategoryId(sub);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }}/></div>}
                         <label className="block text-xs text-muted">Por conta de quem? (opcional)<input value={editPaidFor} onChange={event=>setEditPaidFor(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
-                        <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEditId(null)} className="rounded-xl bg-white/70 px-4 py-2 text-xs">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">Salvar e conciliar</button></div>
+                        <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEditId(null)} className="rounded-full bg-white/70 px-4 py-2 text-xs">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">Salvar e conciliar</button></div>
                       </div>}
                     </div>;
                   })}
@@ -2248,7 +2248,7 @@ if (amountCents <= 0) {
                 )}
 
                 <div className="mt-6 flex flex-wrap justify-end gap-3">
-                  <button onClick={closeAccountForm} className="rounded-xl border border-line bg-white/70 px-5 py-3 text-sm text-muted">
+                  <button onClick={closeAccountForm} className="rounded-full border border-line bg-white/70 px-5 py-3 text-sm text-muted">
                     Cancelar
                   </button>
                   <button onClick={saveAccount} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-6 py-3 text-sm font-semibold text-white">
@@ -2270,7 +2270,7 @@ if (amountCents <= 0) {
                         <p className="mt-1 text-xs text-subtle">{account.type}</p>
                       </div>
                     </button>
-                    <button onClick={() => editAccount(account)} className="rounded-lg px-3 py-2 text-xs text-[#71839A] hover:bg-white/80">
+                    <button onClick={() => editAccount(account)} className="rounded-full px-3 py-2 text-xs text-[#71839A] hover:bg-white/80">
                       Editar
                     </button>
                   </div>
@@ -2347,7 +2347,7 @@ if (amountCents <= 0) {
                 )}
 
                 <div className="mt-6 flex flex-wrap justify-end gap-3">
-                  <button onClick={closeAccountForm} className="rounded-xl border border-line bg-white/70 px-5 py-3 text-sm text-muted">
+                  <button onClick={closeAccountForm} className="rounded-full border border-line bg-white/70 px-5 py-3 text-sm text-muted">
                     Cancelar
                   </button>
                   <button onClick={saveAccount} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-6 py-3 text-sm font-semibold text-white">
@@ -2374,7 +2374,7 @@ if (amountCents <= 0) {
                         Excluir conta
                       </button>
                     </div>
-                    <button onClick={() => setSelectedAccountId(account.id)} className="mt-5 w-full rounded-xl border border-line bg-white/60 px-4 py-3 text-xs font-semibold text-muted transition hover:bg-white">
+                    <button onClick={() => setSelectedAccountId(account.id)} className="mt-5 w-full rounded-full border border-line bg-white/60 px-4 py-3 text-xs font-semibold text-muted transition hover:bg-white">
                       Ver detalhes da conta →
                     </button>
                   </div>
@@ -2403,8 +2403,8 @@ if (amountCents <= 0) {
         {active === "Categorias" && (
           <div className="space-y-5">
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={()=>setCategoryScreen("categories")} className={`rounded-xl px-5 py-3 text-sm font-semibold ${categoryScreen==="categories"?"bg-white/90 text-ink shadow-sm":"bg-white/40 text-muted"}`}>Categorias e subcategorias</button>
-              <button type="button" onClick={()=>setCategoryScreen("rules")} className={`rounded-xl px-5 py-3 text-sm font-semibold ${categoryScreen==="rules"?"bg-white/90 text-ink shadow-sm":"bg-white/40 text-muted"}`}>Classificação por descrição</button>
+              <button type="button" onClick={()=>setCategoryScreen("categories")} className={`rounded-full px-5 py-3 text-sm font-semibold ${categoryScreen==="categories"?"bg-white/90 text-ink shadow-sm":"bg-white/40 text-muted"}`}>Categorias e subcategorias</button>
+              <button type="button" onClick={()=>setCategoryScreen("rules")} className={`rounded-full px-5 py-3 text-sm font-semibold ${categoryScreen==="rules"?"bg-white/90 text-ink shadow-sm":"bg-white/40 text-muted"}`}>Classificação por descrição</button>
             </div>
             {categoryScreen==="categories"?<CategoriesManager onDeleteWithTransfer={deleteCategoryWithTransfer} categories={categories} onChange={setCategories} usedCategoryIds={[...transactions,...cardEntries,...descriptionRules].map(t=>t.categoryId).filter((id):id is string=>Boolean(id))} usedSubcategoryIds={[...transactions,...cardEntries,...descriptionRules].map(t=>t.subcategoryId).filter((id):id is string=>Boolean(id))}/>:<DescriptionRules rules={descriptionRules} onChange={setDescriptionRules} categories={categories} onReclassify={reclassifyByDescriptionRules}/>}
           </div>
@@ -2421,7 +2421,7 @@ if (amountCents <= 0) {
                 className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
                 Baixar backup (.json)
               </button>
-              <label className="cursor-pointer rounded-xl border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink">
+              <label className="cursor-pointer rounded-full border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink">
                 Restaurar backup
                 <input type="file" accept=".json,application/json" className="sr-only"
                   onChange={(event) => {
