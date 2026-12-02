@@ -20,7 +20,7 @@ export type CardEntry = {
   kind?: "purchase" | "credit" | "payment";
   creditNature?: "refund" | "cashback" | "adjustment";
   refundedPurchaseId?: string;
-  /** Conferido por você. Só assim a compra deixa de estar "a tratar". */
+  /** Conferido por você. Só assim a compra deixa de estar "a conferir". */
   reviewed?: boolean;
 };
 
@@ -206,7 +206,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
     const category = expenseCategories.find(item => item.id === entry.categoryId);
     switch (column) {
-      case "status": return kind === "payment" ? "Pagamento" : entryIsTreated(entry) ? "Conferido" : "A tratar";
+      case "status": return kind === "payment" ? "Pagamento" : entryIsTreated(entry) ? "Conferido" : entryIsComplete(entry) ? "Conferir" : "Sem categoria";
       case "date": return entry.date;
       case "description": return entry.description;
       case "category": return category?.name ?? "";
@@ -374,7 +374,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
       <div className="flex justify-end"><button type="button" aria-expanded={showManualPurchase} onClick={() => {setShowManualPurchase(current => !current);setManualError("");setManualSuccess("");}} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">{showManualPurchase ? "Fechar novo lançamento" : "+ Novo lançamento"}</button></div>
       {showManualPurchase && <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Registrar compra no cartão</h3>
-        <p className="mt-2 text-sm text-subtle">À vista ou parcelada. Cada parcela aparece no mês de sua fatura, sem alterar o saldo bancário. A conciliação com CSV será implementada depois.</p>
+        <p className="mt-2 text-sm text-subtle">À vista ou parcelada. Cada parcela aparece no mês de sua fatura, sem alterar o saldo bancário.</p>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <label className="text-xs font-medium text-muted">Cartão<select value={manualCard} onChange={(e) => setManualCard(e.target.value as CardEntry["card"])} className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-3 text-sm"><option>Nubank Crédito</option><option>Inter Crédito</option></select></label>
           <label className="text-xs font-medium text-muted">Data da compra<input type="date" value={manualDate} onChange={(e) => setManualDate(e.target.value)} className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-3 text-sm" /></label>
@@ -434,7 +434,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
           <label className="min-w-[220px] flex-1 text-xs text-muted">Pesquisar<input type="search" aria-label="Pesquisar movimentações do cartão" value={cardSearch} onChange={(e) => setCardSearch(e.target.value)} placeholder="Descrição, categoria, data ou valor" className="mt-1 block w-full rounded-full border border-line bg-white px-4 py-2 text-sm outline-none" /></label>
         </div>
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar lançamentos por tratamento">
-          {([["all", "Todos"], ["untreated", "A tratar"], ["treated", "Conferidos"]] as const).map(([value, label]) => (
+          {([["all", "Todos"], ["untreated", "A conferir"], ["treated", "Conferidos"]] as const).map(([value, label]) => (
             <button key={value} type="button" aria-pressed={treatmentFilter === value} onClick={() => setTreatmentFilter(value)} className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${treatmentFilter === value ? "border-[#A7BBD6] bg-white/90 text-ink shadow-sm" : "border-white/80 bg-white/45 text-subtle hover:bg-white/70"}`}>{label}</button>
           ))}
         </div>
@@ -479,7 +479,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
               <div className="grid grid-cols-1 gap-2 lg:grid-cols-[120px_100px_minmax(240px,2fr)_minmax(170px,1.2fr)_130px_130px] lg:gap-3">
                 {kind === "payment" ? <span className="inline-flex h-7 w-fit items-center whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[12px] font-medium text-muted">Pagamento</span>
                   : <button type="button" disabled={!classified && !entryIsComplete(entry)} onClick={(event) => { event.stopPropagation(); updateEntry(entry.id, { reviewed: !classified }); }} title={classified ? "Reabrir" : entryIsComplete(entry) ? "Marcar como conferido" : "Classifique antes de conferir"}
-                    className={`inline-flex h-7 w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${classified ? "bg-[rgba(28,42,66,0.06)] font-medium text-muted" : "bg-amber-100/80 font-semibold text-amber-800"} disabled:cursor-default`}>{!classified && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{classified ? "Conferido" : entryIsComplete(entry) ? "Conferir" : "A tratar"}</button>}
+                    className={`inline-flex h-7 w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${classified ? "bg-[rgba(28,42,66,0.06)] font-medium text-muted" : "bg-amber-100/80 font-semibold text-amber-800"} disabled:cursor-default`}>{!classified && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{classified ? "Conferido" : entryIsComplete(entry) ? "Conferir" : "Sem categoria"}</button>}
                 <span className="text-xs text-muted lg:pt-1">{entry.date.split("-").reverse().join("/")}</span>
                 <button type="button" aria-expanded={editing} aria-label={(editing ? "Fechar edição de " : "Editar ") + entry.description} onClick={() => setEditingEntryId(editing ? null : entry.id)} className="min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink">{entry.description}</button>
                 <span className="min-w-0 whitespace-normal break-words text-xs leading-relaxed text-muted lg:pt-1">{kind === "purchase" ? (category?.name ?? "Não classificada") + (subcategory ? " → " + subcategory.name : "") : kind === "credit" ? (entry.creditNature === "refund" ? "Estorno" + (category ? " · " + category.name + (subcategory ? " → " + subcategory.name : "") : "") : entry.creditNature === "cashback" ? "Cashback / recompensa" : entry.creditNature === "adjustment" ? "Ajuste de fatura" : "Crédito / estorno") : "Pagamento da fatura"}</span>

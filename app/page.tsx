@@ -249,7 +249,7 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "Visão geral": "Seu dinheiro hoje, em um só lugar.",
   "Relatórios": "Receitas e despesas mês a mês, por categoria.",
   "Lançamentos": "Contas e cartões juntos, mês a mês.",
-  "Lançamentos · Extratos": "Editor completo das contas: conciliação e transferências.",
+  "Lançamentos · Extratos": "Editor completo das contas: conferência e transferências.",
   "Lançamentos · Cartões": "Editor completo do cartão: estornos, parcelas e classificação em lote.",
   "Categorias": "Categorias, subcategorias e regras de classificação automática.",
   "Contas": "Suas contas e o dinheiro disponível em cada uma.",
@@ -390,7 +390,7 @@ function Home() {
     if (!outgoing || !incoming || outgoing.type !== "expense" || incoming.type !== "income") { window.alert("A transferência precisa ter uma despesa (saída) e uma receita (entrada)."); return; }
     if (outgoing.accountId === incoming.accountId) { window.alert("Selecione movimentações de duas contas diferentes."); return; }
     if (outgoing.amountCents !== incoming.amountCents) { window.alert("Os valores precisam ser iguais para vincular a transferência."); return; }
-    if (pair.some(item => item && isTransactionLocked(item.id))) { window.alert("Um dos lançamentos está conciliado. Reabra-o antes de vincular uma transferência."); return; }
+    if (pair.some(item => item && isTransactionLocked(item.id))) { window.alert("Um dos lançamentos já foi conferido. Reabra-o antes de vincular uma transferência."); return; }
     const existingOutgoingPair = outgoing.internalTransferPairId;
     const existingIncomingPair = incoming.internalTransferPairId;
     if (existingOutgoingPair || existingIncomingPair) {
@@ -407,7 +407,7 @@ function Home() {
     }
     const from = accounts.find(account => account.id === outgoing.accountId)?.name || "Origem";
     const to = accounts.find(account => account.id === incoming.accountId)?.name || "Destino";
-    if (!window.confirm(`Confirmar transferência de ${money(outgoing.amountCents)} de ${from} para ${to}? Os dois registros serão vinculados e conciliados, sem duplicar movimentações bancárias.`)) return;
+    if (!window.confirm(`Confirmar transferência de ${money(outgoing.amountCents)} de ${from} para ${to}? Os dois registros serão vinculados e marcados como conferidos, sem duplicar movimentações bancárias.`)) return;
     confirmTransferPair(outgoing.id, incoming.id);
     setLockedTransactionIds(current => Array.from(new Set([...current, outgoing.id, incoming.id])));
     setSelectedTransactionIds([]);
@@ -418,7 +418,7 @@ function Home() {
     const subcategory = category?.subcategories.find(item => item.id === bulkSubcategoryId);
     if (!category || !subcategory) { window.alert("Selecione uma categoria e uma subcategoria."); return; }
     const eligible = transactions.filter(item => selectedTransactionIds.includes(item.id) && !lockedTransactionIds.includes(item.id) && !item.internalTransferPairId && item.type === category.type && item.type !== "transfer");
-    if (!eligible.length) { window.alert("Nenhum lançamento selecionado pode receber esta classificação. Confira o tipo e se estão conciliados."); return; }
+    if (!eligible.length) { window.alert("Nenhum lançamento selecionado pode receber esta classificação. Confira o tipo e se já foram conferidos."); return; }
     const excluded = selectedTransactionIds.length - eligible.length;
     if (!window.confirm(`Aplicar "${category.name} → ${subcategory.name}" a ${eligible.length} lançamento(s)?${excluded ? ` ${excluded} lançamento(s) serão ignorados por estarem bloqueados, vinculados ou serem de outro tipo.` : ""}`)) return;
     const ids = new Set(eligible.map(item => item.id));
@@ -857,7 +857,7 @@ const accountsWithBalance = accounts.filter(
     link.remove();
     URL.revokeObjectURL(url);
     setBackupError("");
-    setBackupMessage("Backup gerado com conciliações, regras e investimentos. Guarde o arquivo em um local seguro.");
+    setBackupMessage("Backup gerado com conferências, regras e investimentos. Guarde o arquivo em um local seguro.");
   }
 
   async function importBackup(file: File | undefined) {
@@ -934,13 +934,13 @@ const accountsWithBalance = accounts.filter(
         throw new Error("O backup contém registros inválidos.");
       }
       const missing = [
-        data.lockedTransactionIds === undefined && "conciliações",
+        data.lockedTransactionIds === undefined && "conferências",
         data.descriptionRules === undefined && "regras por descrição",
         data.rejectedTransferPairs === undefined && "transferências recusadas",
       ].filter(Boolean);
       const warning = missing.length ? `\n\nAtenção: este arquivo não contém ${missing.join(", ")}. Esses itens ficarão vazios após a restauração.` : "";
       const investmentsNote = data.investments === undefined ? "\n\nO arquivo não tem investimentos; os investimentos atuais serão mantidos." : "";
-      if (!window.confirm(`Restaurar este backup? Isso substituirá TODOS os dados do MONEO no Supabase (contas, categorias, lançamentos, cartões e conciliações). Baixe um backup atual antes de continuar.${warning}${investmentsNote}`)) return;
+      if (!window.confirm(`Restaurar este backup? Isso substituirá TODOS os dados do MONEO no Supabase (contas, categorias, lançamentos, cartões e conferências). Baixe um backup atual antes de continuar.${warning}${investmentsNote}`)) return;
       const restoredCategories = mergeExcelCategories(normalizeCategories(data.categories as Category[]));
       const restoredTransactions = migrateTransactions(data.transactions as Transaction[], restoredCategories);
       const restored = {
@@ -1918,7 +1918,7 @@ if (amountCents <= 0) {
                 </p>
                 {reportFocus && <ReportFocusChip label={reportFocus.label} onBack={() => { setReportFocus(null); setActive("Relatórios"); }} onClear={() => setReportFocus(null)} />}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A tratar" : "Conferidos"}</button>)}</div>
+                  <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A conferir" : "Conferidos"}</button>)}</div>
                   <input type="search" aria-label="Pesquisar lançamentos" value={transactionSearch} onChange={event => { setTransactionSearch(event.target.value); setSelectedTransactionIds([]); }} placeholder="Descrição, categoria, data ou valor"
                     className="w-full rounded-full border border-line bg-white px-4 py-2 text-sm outline-none sm:w-80" />
                 </div>
@@ -1974,7 +1974,7 @@ if (amountCents <= 0) {
                   <div className="sticky top-0 z-40 mb-3 flex min-h-12 flex-wrap items-center gap-2 rounded-xl border border-white/85 bg-[#F1F3F8]/95 px-3 py-2 text-xs text-muted shadow-[0_6px_20px_rgba(65,85,115,0.10)] backdrop-blur-2xl">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={filteredTransactions.length > 0 && filteredTransactions.every(t => selectedTransactionIds.includes(t.id))} onChange={event => setSelectedTransactionIds(event.target.checked ? filteredTransactions.map(t => t.id) : [])} /> Selecionar visíveis</label>
                     <span>{selectedTransactionIds.length} selecionado(s)</span>
-                    <button type="button" disabled={!selectedTransactionIds.some(id => !lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => !lockedTransactionIds.includes(id)), true)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Conciliar</button>
+                    <button type="button" disabled={!selectedTransactionIds.some(id => !lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => !lockedTransactionIds.includes(id)), true)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Conferir selecionados</button>
                     <button type="button" disabled={!selectedTransactionIds.some(id => lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => lockedTransactionIds.includes(id)), false)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Reabrir selecionados</button>
                 <button type="button" disabled={!selectedTransactionIds.length} onClick={() => setBulkCategoryOpen(open => !open)} className="rounded-full border border-indigo-200 bg-indigo-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Editar categoria em lote</button>
                 <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-full border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
@@ -1988,7 +1988,7 @@ if (amountCents <= 0) {
                       {bulkCategoryId && <div className="min-w-[160px] rounded-xl border border-line bg-white/65 px-3 py-2 text-sm text-ink"><span className="block text-xs text-subtle">Categoria identificada</span><strong>{categories.find(category => category.id === bulkCategoryId)?.name}</strong></div>}
                       <button type="button" onClick={applyBulkCategory} disabled={!bulkCategoryId || !bulkSubcategoryId} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">Aplicar aos selecionados</button>
                       <button type="button" onClick={() => setBulkCategoryOpen(false)} className="rounded-full border border-line bg-white px-4 py-2.5 text-sm">Cancelar</button>
-                      <p className="w-full text-xs text-subtle">Lançamentos conciliados, transferências vinculadas e tipos incompatíveis não serão alterados.</p>
+                      <p className="w-full text-xs text-subtle">Lançamentos conferidos, transferências vinculadas e tipos incompatíveis não serão alterados.</p>
                     </div>
                   )}
                   <div className="sticky top-12 z-30 mb-2 hidden grid-cols-[32px_135px_105px_minmax(230px,2fr)_minmax(160px,1.2fr)_minmax(125px,1fr)_145px] items-start gap-3 rounded-xl border border-white/75 bg-[#F1F3F8]/95 px-4 py-3 shadow-[0_6px_20px_rgba(65,85,115,0.10)] backdrop-blur-2xl lg:grid">
@@ -2012,7 +2012,7 @@ if (amountCents <= 0) {
                       <div className="grid grid-cols-[28px_minmax(0,1fr)] gap-3 lg:grid-cols-[32px_135px_105px_minmax(230px,2fr)_minmax(160px,1.2fr)_minmax(125px,1fr)_145px] lg:items-start">
                         <input type="checkbox" aria-label={`Selecionar lançamento ${transaction.id}`} checked={selectedTransactionIds.includes(transaction.id)} onChange={event => setSelectedTransactionIds(current => event.target.checked ? [...current,transaction.id] : current.filter(id => id !== transaction.id))} className="mt-1" />
                         <div className="col-start-2 flex flex-wrap items-center gap-2 lg:col-start-2">
-                          {isTransactionLocked(transaction.id) ? <button type="button" title="Clique para reabrir este lançamento" onClick={() => setTransactionLock([transaction.id], false)} className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[12px] font-medium text-muted hover:bg-[rgba(28,42,66,0.1)]"><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3"><path d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>Conciliado</button> : <span className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-100/80 px-2.5 text-[12px] font-semibold text-amber-800"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />A tratar</span>}
+                          {isTransactionLocked(transaction.id) ? <button type="button" title="Clique para reabrir este lançamento" onClick={() => setTransactionLock([transaction.id], false)} className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[12px] font-medium text-muted hover:bg-[rgba(28,42,66,0.1)]"><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3"><path d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>Conferido</button> : <span className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-100/80 px-2.5 text-[12px] font-semibold text-amber-800"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />{(transaction.categoryId && transaction.subcategoryId ? "Conferir" : "Sem categoria")}</span>}
                           {!isTransactionLocked(transaction.id) && <button type="button" onClick={() => deleteTransaction(transaction.id)} className="text-xs font-medium text-muted transition-colors hover:text-rose-700" title="Excluir lançamento">Excluir</button>}
                         </div>
                         <span className="col-start-2 text-xs text-muted lg:col-start-3 lg:pt-1">{displayDate(transaction.date)}</span>
@@ -2041,7 +2041,7 @@ if (amountCents <= 0) {
                         </div>}
                         <label className="block space-y-1"><span className="text-xs text-muted">Por conta de quem? (opcional)</span><input value={editPaidFor} onChange={(event) => setEditPaidFor(event.target.value)} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm" /></label>
                         <p className="text-xs text-subtle">A edição não altera valor, data, conta nem o texto original do extrato.</p>
-                        <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditId(null)} className="rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-muted">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">{editAsTransfer ? "Confirmar transferência" : "Salvar e conciliar"}</button></div>
+                        <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditId(null)} className="rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-muted">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">{editAsTransfer ? "Confirmar transferência" : "Salvar e conferir"}</button></div>
                       </div>}
                     </div>
                   ))}               </div>
@@ -2125,12 +2125,12 @@ if (amountCents <= 0) {
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted">{accountTransactions.length} movimentação(ões)</span>
-                <button type="button" onClick={() => setSelectedTransactionIds(accountTransactions.filter(item=>!isTransactionLocked(item.id)).map(item=>item.id))} className="rounded-full border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Selecionar a tratar</button>
+                <button type="button" onClick={() => setSelectedTransactionIds(accountTransactions.filter(item=>!isTransactionLocked(item.id)).map(item=>item.id))} className="rounded-full border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Selecionar a conferir</button>
                 <button type="button" onClick={() => setSelectedTransactionIds([])} className="rounded-full border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Limpar seleção</button>
               </div>
               <div className="glass sticky top-2 z-40 mt-3 flex items-center gap-2 overflow-x-auto whitespace-nowrap rounded-[14px] px-3 py-2 text-[11px] md:flex-wrap md:text-xs">
                 <span className="text-muted">{accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)).length} selecionado(s)</span>
-                <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id)).map(item=>item.id),true)} className="rounded-full bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Conciliar</button>
+                <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id)).map(item=>item.id),true)} className="rounded-full bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Conferir</button>
                 <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&isTransactionLocked(item.id)).map(item=>item.id),false)} className="rounded-full bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Reabrir selecionados</button>
                 <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-full border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
               </div>
@@ -2147,7 +2147,7 @@ if (amountCents <= 0) {
                       {/* Celular: descrição em largura total, com data, categoria e situação abaixo. Computador: colunas. */}
                       <div className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 md:grid-cols-[28px_110px_105px_minmax(0,2fr)_minmax(0,1fr)_105px] md:gap-3">
                         <input aria-label="Selecionar lançamento" type="checkbox" checked={selectedTransactionIds.includes(transaction.id)} onChange={event=>setSelectedTransactionIds(current=>event.target.checked?[...current,transaction.id]:current.filter(id=>id!==transaction.id))} className="mt-1" />
-                        <div className="hidden md:block"><button type="button" onClick={()=>locked?setTransactionLock([transaction.id],false):setTransactionLock([transaction.id],true)} title={locked?"Clique para reabrir":"Clique para conciliar"} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${locked?"bg-[rgba(28,42,66,0.06)] font-medium text-muted":"bg-amber-100/80 font-semibold text-amber-800"}`}>{!locked&&<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{locked?"Conciliado":"A tratar"}</button></div>
+                        <div className="hidden md:block"><button type="button" onClick={()=>locked?setTransactionLock([transaction.id],false):setTransactionLock([transaction.id],true)} title={locked?"Clique para reabrir":"Clique para conferir"} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${locked?"bg-[rgba(28,42,66,0.06)] font-medium text-muted":"bg-amber-100/80 font-semibold text-amber-800"}`}>{!locked&&<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{locked?"Conferido":(transaction.categoryId && transaction.subcategoryId ? "Conferir" : "Sem categoria")}</button></div>
                         <span className="hidden pt-1 text-xs text-muted md:block">{displayDate(transaction.date)}</span>
                         <button type="button" onClick={()=>{if(locked)return;editId===transaction.id?setEditId(null):startEdit(transaction)}} className="min-w-0 break-words text-left text-[14px] font-medium leading-snug text-ink">{transaction.displayDescription||transaction.description}
                           <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-normal text-muted md:hidden">
@@ -2156,7 +2156,7 @@ if (amountCents <= 0) {
                         </button>
                         <span className="hidden break-words text-xs leading-5 text-muted md:block">{names.group} {names.subcategory?"→ "+names.subcategory:""}</span>
                         <div className="flex flex-col items-end whitespace-nowrap text-right"><div><span className={`text-[14px] font-semibold tabular-nums ${incoming?"text-income":"text-expense"}`}>{incoming?"+":"−"}{money(transaction.amountCents)}</span>{!locked&&<button type="button" onClick={()=>editId===transaction.id?setEditId(null):startEdit(transaction)} className="ml-1 text-xs text-muted" aria-label="Editar lançamento">⌄</button>}</div>
-                          <button type="button" onClick={()=>locked?setTransactionLock([transaction.id],false):setTransactionLock([transaction.id],true)} className={`mt-1.5 inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] md:hidden ${locked?"bg-[rgba(28,42,66,0.06)] text-muted":"bg-amber-100/80 font-semibold text-amber-800"}`}>{locked?"Conciliado":"A tratar"}</button>
+                          <button type="button" onClick={()=>locked?setTransactionLock([transaction.id],false):setTransactionLock([transaction.id],true)} className={`mt-1.5 inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] md:hidden ${locked?"bg-[rgba(28,42,66,0.06)] text-muted":"bg-amber-100/80 font-semibold text-amber-800"}`}>{locked?"Conferido":(transaction.categoryId && transaction.subcategoryId ? "Conferir" : "Sem categoria")}</button>
                         </div>
                       </div>
                       {editId===transaction.id&&!locked&&<div className="mt-4 space-y-4 border-t border-white/60 pt-4">
@@ -2164,7 +2164,7 @@ if (amountCents <= 0) {
                         {transaction.type==="income"&&<div className="flex gap-2">{["Receita","Reembolso"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsReimbursement(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsReimbursement===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
                         {transaction.type!=="transfer"&&<div className="grid gap-3 md:grid-cols-2"><GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={id=>{setEditCategoryId(id);setEditSubcategoryId("");}}/><GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(cat,sub)=>{setEditCategoryId(cat);setEditSubcategoryId(sub);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }}/></div>}
                         <label className="block text-xs text-muted">Por conta de quem? (opcional)<input value={editPaidFor} onChange={event=>setEditPaidFor(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
-                        <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEditId(null)} className="rounded-full bg-white/70 px-4 py-2 text-xs">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">Salvar e conciliar</button></div>
+                        <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEditId(null)} className="rounded-full bg-white/70 px-4 py-2 text-xs">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">Salvar e conferir</button></div>
                       </div>}
                     </div>;
                   })}
