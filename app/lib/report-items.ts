@@ -41,3 +41,21 @@ export function familyMember(categoryName: string | undefined): string | undefin
   if (!categoryName) return undefined;
   return FAMILY_CATEGORIES.find((name) => normalize(name) === normalize(categoryName));
 }
+
+/** Valores que você decidiu assumir como despesa sua, por pessoa e mês: { "Painho": { "2026-09": 28000 } }. */
+export type FamilyAssumptions = Record<string, Record<string, number>>;
+export const ASSUMED_SUBCATEGORY = "Despesas assumidas";
+
+export function sanitizeFamilyAssumptions(value: unknown): FamilyAssumptions {
+  const result: FamilyAssumptions = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return result;
+  for (const [person, months] of Object.entries(value as Record<string, unknown>)) {
+    if (!familyMember(person) || !months || typeof months !== "object" || Array.isArray(months)) continue;
+    for (const [month, cents] of Object.entries(months as Record<string, unknown>)) {
+      if (/^\d{4}-\d{2}$/.test(month) && typeof cents === "number" && Number.isSafeInteger(cents) && cents > 0) {
+        (result[person] ??= {})[month] = cents;
+      }
+    }
+  }
+  return result;
+}

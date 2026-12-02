@@ -4,12 +4,12 @@ import type {Transaction} from "./transactions";
 import type {Category} from "./categories-manager";
 import {excelRules} from "./classification-preview";
 import {formatCents} from "./lib/money";
-import {familyMember} from "./lib/report-items";
+import {familyMember,ASSUMED_SUBCATEGORY,type FamilyAssumptions} from "./lib/report-items";
 
 const normalize=(value:string)=>value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR");
 type Period="month"|"year"|"average";
 type Level="category"|"subcategory";
-export default function TopExpenses({transactions,categories}:{transactions:Transaction[];categories:Category[]}){
+export default function TopExpenses({transactions,categories,familyAssumptions={}}:{transactions:Transaction[];categories:Category[];familyAssumptions?:FamilyAssumptions}){
  const [period,setPeriod]=useState<Period>("month");
  const [level,setLevel]=useState<Level>("category");
  const now=new Date();
@@ -40,9 +40,20 @@ export default function TopExpenses({transactions,categories}:{transactions:Tran
    if(t.date.startsWith(year+"-"+month))existing.current+=signed;
    sums.set(key,existing);
   }
+  // O que você assumiu de Mainha e Painho conta como gasto seu.
+  for(const [person,months] of Object.entries(familyAssumptions)){
+   const key=level==="category"?person:person+" / "+ASSUMED_SUBCATEGORY;
+   for(const [monthKey,cents] of Object.entries(months)){
+    if(!monthKey.startsWith(String(year)+"-"))continue;
+    const existing=sums.get(key)||{current:0,annual:0};
+    existing.annual+=cents;
+    if(monthKey===year+"-"+month)existing.current+=cents;
+    sums.set(key,existing);
+   }
+  }
   const elapsedMonths=now.getMonth()+1;
   return Array.from(sums.entries()).map(([name,values])=>({name,amount:period==="month"?values.current:period==="year"?values.annual:Math.round(values.annual/elapsedMonths),average:Math.round(values.annual/elapsedMonths)})).filter(item=>item.amount>0).sort((a,b)=>b.amount-a.amount).slice(0,5);
- },[transactions,categories,period,level,year,month,expenseNames]);
+ },[transactions,categories,familyAssumptions,period,level,year,month,expenseNames]);
  const maximum=Math.max(1,...ranked.map(x=>x.amount));
  const periodNames:{[key in Period]:string}={month:"Mês atual",year:"Ano",average:"Média mensal do ano"};
  return <section className="rounded-3xl border border-white/80 bg-white/45 p-5 shadow-[0_12px_38px_rgba(55,75,103,0.09),inset_0_1px_1px_rgba(255,255,255,0.9)] backdrop-blur-2xl sm:p-6">
@@ -57,6 +68,6 @@ export default function TopExpenses({transactions,categories}:{transactions:Tran
    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-sm"><span className="min-w-0 font-semibold text-[#455A64]" title={item.name}><span className="mr-2 text-xs text-[#94A3B8]">{index+1}.</span>{item.name}</span><div className="flex flex-wrap items-center gap-x-4 gap-y-1"><span className="font-semibold tabular-nums text-[#B45360]">{formatCents(item.amount)} <span className="text-xs font-normal text-[#718096]">{period==="month"?"neste mês":period==="year"?"no ano":"por mês"}</span></span><span className="text-xs tabular-nums text-[#64748B]">Média mensal: <strong className="text-[#455A64]">{formatCents(item.average)}</strong></span></div></div>
    <div className="h-2.5 overflow-hidden rounded-full bg-white/60 shadow-inner"><div className="h-full rounded-full bg-gradient-to-r from-rose-300/85 via-rose-400/80 to-red-400/80 transition-all duration-300" style={{width:`${item.amount/maximum*100}%`}}/></div>
   </div>):<p className="rounded-xl border border-white/70 bg-white/40 p-5 text-sm text-[#718096]">Nenhuma despesa encontrada neste período.</p>}</div>
-  <p className="mt-4 text-xs text-[#718096]">Média mensal calculada sobre os meses decorridos do ano ({now.getMonth()+1} {now.getMonth()===0?"mês":"meses"}), incluindo meses sem gastos. Inclui compras no cartão. Transferências, pagamentos de fatura e contas com Mainha e Painho não entram no cálculo.</p>
+  <p className="mt-4 text-xs text-[#718096]">Média mensal calculada sobre os meses decorridos do ano ({now.getMonth()+1} {now.getMonth()===0?"mês":"meses"}), incluindo meses sem gastos. Inclui compras no cartão. Transferências e pagamentos de fatura não entram; de Mainha e Painho, só o que você assumiu.</p>
  </section>;
 }

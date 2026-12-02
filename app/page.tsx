@@ -61,7 +61,7 @@ import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey } from "./drive-settings";
 import { byName, sortCategories } from "./lib/sort-categories";
-import { cardEntriesForReports } from "./lib/report-items";
+import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumptions } from "./lib/report-items";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
@@ -434,6 +434,7 @@ function Home() {
   const legacyInvestmentsPending = useRef(false);
   // Itens de extrato excluídos ou descartados por você: a importação do Drive não os traz de volta.
   const [dismissedImportKeys, setDismissedImportKeys] = useState<string[]>([]);
+  const [familyAssumptions, setFamilyAssumptions] = useState<FamilyAssumptions>({});
   function dismissImported(item: Transaction) {
     if (item.type === "transfer" || item.source !== "ofx") return;
     const key = item.externalId ? ofxImportKey(item.accountId, item.externalId) : item.importHash?.startsWith("ofx-sem-id:") ? item.importHash : undefined;
@@ -607,6 +608,7 @@ function Home() {
         setCardEntries(Array.isArray(stored.cardEntries) ? stored.cardEntries as CardEntry[] : []);
         setPendingTransactions(Array.isArray(stored.pendingTransactions) ? stored.pendingTransactions as Transaction[] : []);
         setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
+        setFamilyAssumptions(sanitizeFamilyAssumptions(stored.familyAssumptions));
         setDismissedImportKeys(Array.isArray(stored.dismissedImportKeys) ? (stored.dismissedImportKeys as unknown[]).filter((key): key is string => typeof key === "string") : []);
         const cloudInvestments = Array.isArray(stored.investments) ? stored.investments as Investment[] : [];
         const legacyInvestments = readLegacyInvestments();
@@ -630,7 +632,7 @@ function Home() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[cloudToken]);
 
-  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys});
+  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions});
   const lastPayload = useRef<string | null>(null);
   useEffect(()=>{
     if (!storageLoaded || cloudBlocked.current || !cloudUrl || !cloudKey || cloudRevision.current===null) return;
@@ -753,6 +755,7 @@ const accountsWithBalance = accounts.filter(
       lockedTransactionIds,
       investments,
       dismissedImportKeys,
+      familyAssumptions,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -860,6 +863,7 @@ const accountsWithBalance = accounts.filter(
         lockedTransactionIds: (data.lockedTransactionIds ?? []) as number[],
         investments: (Array.isArray(data.investments) ? data.investments : investments) as Investment[],
         dismissedImportKeys: (Array.isArray(data.dismissedImportKeys) ? data.dismissedImportKeys.filter((key: unknown): key is string => typeof key === "string") : []) as string[],
+        familyAssumptions: sanitizeFamilyAssumptions(data.familyAssumptions),
       };
       const restoredPayload = JSON.stringify(restored);
       // Grava no Supabase primeiro; a tela só muda depois da confirmação do banco.
@@ -891,6 +895,7 @@ const accountsWithBalance = accounts.filter(
       setLockedTransactionIds(restored.lockedTransactionIds);
       setInvestments(restored.investments);
       setDismissedImportKeys(restored.dismissedImportKeys);
+      setFamilyAssumptions(restored.familyAssumptions);
       setSelectedTransactionIds([]);
       setSelectedAccountId(null);
       setEditId(null);
@@ -1487,7 +1492,7 @@ if (amountCents <= 0) {
 
             </div>
             <div className="min-w-0 xl:sticky xl:top-5">
-              <TopExpenses transactions={reportTransactions} categories={categories} />
+              <TopExpenses transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} />
             </div>
           </div>
         )}
@@ -2367,7 +2372,7 @@ if (amountCents <= 0) {
           </div>
         )}
 
-        {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} />}
+        {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} />}
 
         {active === "Configurações" && (
           <div className="rounded-3xl border border-white/90 bg-white/65 p-6 shadow-sm backdrop-blur-2xl">
