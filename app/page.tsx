@@ -59,7 +59,7 @@ function GlassSubcategoryPicker({ categories, categoryId, subcategoryId, onPick,
 
 import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
-import DriveSettings, { ofxImportKey } from "./drive-settings";
+import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./drive-settings";
 import { byName, sortCategories } from "./lib/sort-categories";
 import MonthInput from "./lib/month-input";
 import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumptions } from "./lib/report-items";
@@ -485,7 +485,9 @@ function Home() {
   const [familyAssumptions, setFamilyAssumptions] = useState<FamilyAssumptions>({});
   function dismissImported(item: Transaction) {
     if (item.type === "transfer" || item.source !== "ofx") return;
-    const key = item.externalId ? ofxImportKey(item.accountId, item.externalId) : item.importHash?.startsWith("ofx-sem-id:") ? item.importHash : undefined;
+    const isCaixa = accounts.find((account) => account.id === item.accountId)?.name.toLocaleUpperCase("pt-BR") === "CAIXA";
+    const externalId = isCaixa && isLegacyCaixaId(item.externalId) ? caixaImportId(item.date, item.externalId!, item.amountCents, 1) : item.externalId;
+    const key = externalId ? ofxImportKey(item.accountId, externalId) : item.importHash?.startsWith("ofx-sem-id:") ? item.importHash : undefined;
     if (key) setDismissedImportKeys((current) => current.includes(key) ? current : [...current, key]);
   }
   function classifyImported(item: Transaction): Transaction {

@@ -24,6 +24,17 @@ const BANKS = ["CAIXA", "INTER", "NUBANK"];
 /** Chave estável de um lançamento de extrato. Usada para não importar de novo nem ressuscitar o que foi descartado. */
 export function ofxImportKey(accountId: number, fitid: string) { return "ofx:" + accountId + "|" + fitid; }
 
+/**
+ * A Caixa manda como identificador (FITID) só a hora da transação, que se repete entre dias,
+ * e usa 000000 para todos os lançamentos automáticos (juros, correção, tarifas, abono).
+ * O identificador passa a juntar data, número, valor e a ordem de repetição no arquivo.
+ */
+export function caixaImportId(date: string, fitid: string, amountCents: number, occurrence: number) {
+  return date.replace(/-/g, "") + "-" + fitid + "-" + amountCents + "-" + occurrence;
+}
+/** Lançamentos da Caixa importados antes da mudança guardam só o número de 6 dígitos. */
+export const isLegacyCaixaId = (externalId: string | undefined) => Boolean(externalId && /^\d{6}$/.test(externalId));
+
 type DriveItem = { id: string; name: string; mimeType?: string; size?: string; modifiedTime?: string };
 type SourceFolder = { id: string; path: string; kind: "ofx" | "csv"; bank?: string };
 type DriveFile = { id: string; name: string; size?: string; modifiedTime?: string; path: string; kind: "ofx" | "csv"; bank?: string };
@@ -256,6 +267,7 @@ export default function DriveSettings(props: Props) {
 
       // O que já existe no MONEO: lançamentos, pendências e itens descartados ou excluídos por você.
       const dismissed = new Set(data.dismissedImportKeys);
+      const caixaAccountId = data.accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === "CAIXA")?.id;
       const knownIds = new Set<string>();
       const knownDetails = new Set<string>();
       const detailKey = (accountId: number, date: string, type: string, cents: number, description: string) => [accountId, date, type, cents, normalizeText(description)].join("|");
@@ -264,9 +276,11 @@ export default function DriveSettings(props: Props) {
         // Lançamentos convertidos em transferência mantêm o identificador do banco: não podem voltar como novos.
         if (item.type === "transfer") {
           if (item.externalId) { knownIds.add(ofxImportKey(item.fromAccountId, item.externalId)); knownIds.add(ofxImportKey(item.toAccountId, item.externalId)); }
+          if (isLegacyCaixaId(item.externalId)) for (const side of [item.fromAccountId, item.toAccountId]) if (side === caixaAccountId) knownIds.add(ofxImportKey(side, caixaImportId(item.date, item.externalId!, item.amountCents, 1)));
           continue;
         }
         if (item.externalId) knownIds.add(ofxImportKey(item.accountId, item.externalId));
+        if (item.accountId === caixaAccountId && isLegacyCaixaId(item.externalId)) knownIds.add(ofxImportKey(item.accountId, caixaImportId(item.date, item.externalId!, item.amountCents, 1)));
         if (item.importHash) knownIds.add(item.importHash);
         knownDetails.add(detailKey(item.accountId, item.date, item.type, item.amountCents, item.description));
       }
@@ -290,9 +304,17 @@ export default function DriveSettings(props: Props) {
           // Arquivo lido pela metade não entra: melhor nada do que um extrato incompleto.
           if (entries.length !== blockCount) throw new Error("leitura incompleta (" + entries.length + " de " + blockCount + " movimentações)");
           const occurrences = new Map<string, number>();
-          for (const entry of entries) {
-            const type = entry.amount >= 0 ? "income" : "expense";
-            const amountCents = Math.round(Math.abs(entry.amount) * 100);
+          const caixaOccurrences = new Map<string, number>();
+          for (const original of entries) {
+            const type = original.amount >= 0 ? "income" : "expense";
+            const amountCents = Math.round(Math.abs(original.amount) * 100);
+            let entry = original;
+            if (file.bank === "CAIXA" && original.fitid) {
+              const base = original.date + "|" + original.fitid + "|" + amountCents;
+              const occurrence = (caixaOccurrences.get(base) ?? 0) + 1;
+              caixaOccurrences.set(base, occurrence);
+              entry = { ...original, fitid: caixaImportId(original.date, original.fitid, amountCents, occurrence) };
+            }
             const details = detailKey(account.id, entry.date, type, amountCents, entry.description);
             let key: string;
             if (entry.fitid) key = ofxImportKey(account.id, entry.fitid);
