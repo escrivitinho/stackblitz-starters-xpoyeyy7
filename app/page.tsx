@@ -240,6 +240,20 @@ function readLegacyInvestments(): Investment[] {
   }
 }
 
+const PAGE_SLUGS: Record<string, string> = {
+  "Visão geral": "inicio",
+  "Contas": "contas",
+  "Lançamentos": "lancamentos",
+  "Lançamentos · Extratos": "extratos",
+  "Lançamentos · Cartões": "lancamentos-cartoes",
+  "Cartões": "cartoes",
+  "Categorias": "categorias",
+  "Configurações": "configuracoes",
+  "Central de Importações": "importacoes",
+  "Investimentos": "investimentos",
+  "Relatórios": "relatorios",
+};
+
 function todayISO() {
   const now = new Date();
   const localDate = new Date(
@@ -272,6 +286,26 @@ function Home() {
   const cloudQueued = useRef<string | null>(null);
   const cloudBlocked = useRef(false);
   const [active, setActive] = useState("Visão geral");
+  // A tela atual fica no endereço (ex.: #extratos): F5, favoritos e o botão voltar do navegador mantêm a tela.
+  useEffect(() => {
+    const fromHash = () => {
+      const slug = decodeURIComponent(window.location.hash.slice(1));
+      const page = Object.keys(PAGE_SLUGS).find((name) => PAGE_SLUGS[name] === slug);
+      setActive(page ?? "Visão geral");
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+  const pageFromHashRead = useRef(false);
+  useEffect(() => {
+    // Na primeira execução a tela ainda não foi lida do endereço; não sobrescrever o # nesse momento.
+    if (!pageFromHashRead.current) { pageFromHashRead.current = true; return; }
+    const slug = PAGE_SLUGS[active];
+    if (!slug) return;
+    const hash = slug === PAGE_SLUGS["Visão geral"] ? "" : "#" + slug;
+    if (window.location.hash !== hash) window.history.pushState(null, "", window.location.pathname + window.location.search + hash);
+  }, [active]);
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
   const [showColumnFilters, setShowColumnFilters] = useState(false);
 
