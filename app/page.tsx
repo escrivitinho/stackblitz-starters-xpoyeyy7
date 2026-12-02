@@ -404,7 +404,7 @@ function Home() {
   function reclassifyByDescriptionRules(){
     const candidates=transactions.filter(t=>t.type!=="transfer"&&!t.internalTransferPairId&&t.source!=="manual");
     const updates=candidates.map(t=>{
-      const rule=matchDescriptionRule(t.description,descriptionRules,categories);
+      const rule=matchDescriptionRule(t.description,descriptionRules,categories,t.date);
       const category=categories.find(c=>c.id===rule?.categoryId);
       const subcategory=category?.subcategories.find(x=>x.id===rule?.subcategoryId);
       // Preserve the transaction type and its account linkage.
@@ -449,7 +449,7 @@ function Home() {
   }
   function classifyImported(item: Transaction): Transaction {
     if (item.type === "transfer") return item;
-    const rule = matchDescriptionRule(item.description, descriptionRules, categories);
+    const rule = matchDescriptionRule(item.description, descriptionRules, categories, item.date);
     const category = categories.find((c) => c.id === rule?.categoryId);
     const subcategory = category?.subcategories.find((x) => x.id === rule?.subcategoryId);
     if (category && subcategory && category.type === item.type) return { ...item, categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name };
@@ -1643,7 +1643,7 @@ if (amountCents <= 0) {
                       onChange={(e) => {
                         const description=e.target.value;
                         setTransactionDescription(description);
-                        const rule=matchDescriptionRule(description,descriptionRules,categories);
+                        const rule=matchDescriptionRule(description,descriptionRules,categories,transactionDate);
                         const category=categories.find(c=>c.id===rule?.categoryId);
                         const subcategory=category?.subcategories.find(sub=>sub.id===rule?.subcategoryId);
                         if(category&&subcategory){
