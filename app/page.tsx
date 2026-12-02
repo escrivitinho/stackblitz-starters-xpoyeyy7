@@ -59,7 +59,7 @@ function GlassSubcategoryPicker({ categories, categoryId, subcategoryId, onPick,
 
 import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
-import DriveSettings from "./drive-settings";
+import DriveSettings, { ofxImportKey } from "./drive-settings";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
@@ -396,6 +396,21 @@ function Home() {
   const [rejectedTransferPairs, setRejectedTransferPairs] = useState<string[]>([]);
   const [investments, setInvestments] = useState<Investment[]>([]);
   const legacyInvestmentsPending = useRef(false);
+  // Itens de extrato excluídos ou descartados por você: a importação do Drive não os traz de volta.
+  const [dismissedImportKeys, setDismissedImportKeys] = useState<string[]>([]);
+  function dismissImported(item: Transaction) {
+    if (item.type === "transfer" || item.source !== "ofx") return;
+    const key = item.externalId ? ofxImportKey(item.accountId, item.externalId) : item.importHash?.startsWith("ofx-sem-id:") ? item.importHash : undefined;
+    if (key) setDismissedImportKeys((current) => current.includes(key) ? current : [...current, key]);
+  }
+  function classifyImported(item: Transaction): Transaction {
+    if (item.type === "transfer") return item;
+    const rule = matchDescriptionRule(item.description, descriptionRules, categories);
+    const category = categories.find((c) => c.id === rule?.categoryId);
+    const subcategory = category?.subcategories.find((x) => x.id === rule?.subcategoryId);
+    if (category && subcategory && category.type === item.type) return { ...item, categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name };
+    return classifyExcelTransaction(item, categories);
+  }
   const transferPairKey = (a: number, b: number) => [a, b].sort((x, y) => x - y).join(":");
   function confirmTransferPair(outgoingId: number, incomingId: number) {
     const pairId = "internal:" + transferPairKey(outgoingId, incomingId);
@@ -556,6 +571,7 @@ function Home() {
         setCardEntries(Array.isArray(stored.cardEntries) ? stored.cardEntries as CardEntry[] : []);
         setPendingTransactions(Array.isArray(stored.pendingTransactions) ? stored.pendingTransactions as Transaction[] : []);
         setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
+        setDismissedImportKeys(Array.isArray(stored.dismissedImportKeys) ? (stored.dismissedImportKeys as unknown[]).filter((key): key is string => typeof key === "string") : []);
         const cloudInvestments = Array.isArray(stored.investments) ? stored.investments as Investment[] : [];
         const legacyInvestments = readLegacyInvestments();
         if (!cloudInvestments.length && legacyInvestments.length) {
@@ -578,7 +594,7 @@ function Home() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[cloudToken]);
 
-  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments});
+  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys});
   const lastPayload = useRef<string | null>(null);
   useEffect(()=>{
     if (!storageLoaded || cloudBlocked.current || !cloudUrl || !cloudKey || cloudRevision.current===null) return;
@@ -698,6 +714,7 @@ const accountsWithBalance = accounts.filter(
       rejectedTransferPairs,
       lockedTransactionIds,
       investments,
+      dismissedImportKeys,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -804,6 +821,7 @@ const accountsWithBalance = accounts.filter(
         rejectedTransferPairs: (data.rejectedTransferPairs ?? []) as string[],
         lockedTransactionIds: (data.lockedTransactionIds ?? []) as number[],
         investments: (Array.isArray(data.investments) ? data.investments : investments) as Investment[],
+        dismissedImportKeys: (Array.isArray(data.dismissedImportKeys) ? data.dismissedImportKeys.filter((key: unknown): key is string => typeof key === "string") : []) as string[],
       };
       const restoredPayload = JSON.stringify(restored);
       // Grava no Supabase primeiro; a tela só muda depois da confirmação do banco.
@@ -834,6 +852,7 @@ const accountsWithBalance = accounts.filter(
       setRejectedTransferPairs(restored.rejectedTransferPairs);
       setLockedTransactionIds(restored.lockedTransactionIds);
       setInvestments(restored.investments);
+      setDismissedImportKeys(restored.dismissedImportKeys);
       setSelectedTransactionIds([]);
       setSelectedAccountId(null);
       setEditId(null);
@@ -1185,6 +1204,8 @@ if (amountCents <= 0) {
   function deleteTransaction(id: number) {
     if (isTransactionLocked(id)) return;
     if (confirm("Deseja excluir este lançamento?")) {
+      const removed = transactions.find((transaction) => transaction.id === id);
+      if (removed) dismissImported(removed);
       setTransactions((current) =>
         current.filter((transaction) => transaction.id !== id)
       );
@@ -1741,7 +1762,7 @@ if (amountCents <= 0) {
                         setPendingTransactions((current) => current.filter((t) => t.id !== item.id));
                       }}>Aprovar lançamento</button>
                       <button type="button" className="rounded-lg border border-[#DCE5EF] px-4 py-2 text-xs font-semibold" onClick={() => {
-                        if (window.confirm("Descartar somente esta pendência? Nenhum lançamento confirmado será excluído.")) setPendingTransactions((current) => current.filter((t) => t.id !== item.id));
+                        if (window.confirm("Descartar somente esta pendência? Nenhum lançamento confirmado será excluído. Ela não voltará nas próximas importações do Drive.")) { dismissImported(item); setPendingTransactions((current) => current.filter((t) => t.id !== item.id)); }
                       }}>Descartar pendência</button>
                     </div>
                   </div>;
@@ -2293,7 +2314,10 @@ if (amountCents <= 0) {
             <p className="mt-2 text-sm text-[#64748B]">Gerencie extratos bancários e faturas de cartão em um único lugar. Google Drive é a fonte principal; o envio manual é uma alternativa.</p>
           </div>
         </div>}
-        {active === "Central de Importações" && <DriveSettings transactions={transactions} accounts={accounts} categories={categories} onImport={(items) => setTransactions((current) => [...current, ...items.map(item => classifyExcelTransaction(item, categories))])} onCardCsv={setDriveCardFile} cardEntries={cardEntries} onCardImport={(items)=>setCardEntries(current=>[...current,...items.filter(item=>!current.some(entry=>entry.importKey===item.importKey)).map(item=>classifyCardByDescription(item,descriptionRules,categories))])} onPending={(items) => setPendingTransactions((current) => { const known = new Set(current.map((t) => t.importHash)); return [...current, ...items.filter((item) => !known.has(item.importHash))]; })} />}
+        {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries}
+          onImport={(items) => setTransactions((current) => { const known = new Set(current.map((t) => t.importHash).filter(Boolean)); return [...current, ...items.filter((item) => !known.has(item.importHash)).map(classifyImported)]; })}
+          onCardImport={(items)=>setCardEntries(current=>[...current,...items.filter(item=>!current.some(entry=>entry.importKey===item.importKey)).map(item=>classifyCardByDescription(item,descriptionRules,categories))])}
+          onPending={(items) => setPendingTransactions((current) => { const known = new Set(current.map((t) => t.importHash)); return [...current, ...items.filter((item) => !known.has(item.importHash))]; })} />}
         {active === "Central de Importações" && <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories} descriptionRules={descriptionRules} importOnly driveFile={driveCardFile} />}
         {active === "Categorias" && (
           <div className="space-y-5">
