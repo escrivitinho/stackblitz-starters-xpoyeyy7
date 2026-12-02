@@ -20,6 +20,8 @@ export type CardEntry = {
   kind?: "purchase" | "credit" | "payment";
   creditNature?: "refund" | "cashback" | "adjustment";
   refundedPurchaseId?: string;
+  /** Conferido por você. Só assim a compra deixa de estar "a tratar". */
+  reviewed?: boolean;
 };
 
 type Draft = Omit<CardEntry, "id">;
@@ -185,7 +187,11 @@ export default function CardsManager({ entries, onChange, categories, onCategori
     (entry.creditNature === "refund" && hasCompleteClassification(entry));
   const entryIsTreated = (entry: CardEntry) => {
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
-    return kind === "payment" || (kind === "credit" ? creditIsTreated(entry) : hasCompleteClassification(entry));
+    return kind === "payment" || (entry.reviewed === true && (kind === "credit" ? creditIsTreated(entry) : hasCompleteClassification(entry)));
+  };
+  const entryIsComplete = (entry: CardEntry) => {
+    const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
+    return kind === "credit" ? creditIsTreated(entry) : hasCompleteClassification(entry);
   };
   const months = Array.from(new Set(entries.map((entry) => entry.date.slice(0, 7)))).sort().reverse();
   type CardSortColumn = "status" | "date" | "description" | "category" | "card" | "amount";
@@ -199,7 +205,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
     const category = expenseCategories.find(item => item.id === entry.categoryId);
     switch (column) {
-      case "status": return kind === "payment" ? "Pagamento" : entryIsTreated(entry) ? "Classificado" : "A tratar";
+      case "status": return kind === "payment" ? "Pagamento" : entryIsTreated(entry) ? "Conferido" : "A tratar";
       case "date": return entry.date;
       case "description": return entry.description;
       case "category": return category?.name ?? "";
@@ -229,8 +235,8 @@ export default function CardsManager({ entries, onChange, categories, onCategori
     const category = expenseCategories.find(item => item.id === bulkCategoryId);
     if (!category || !category.subcategories.some(item => item.id === bulkSubcategoryId) || selectedEligible.length === 0) return;
     const ids = new Set(selectedEligible.map(entry => entry.id));
-    onChange(entries.map(entry => ids.has(entry.id) ? {...entry,categoryId:bulkCategoryId,subcategoryId:bulkSubcategoryId,refundedPurchaseId:undefined} : entry));
-    setBulkNotice(selectedEligible.length + " lançamento(s) categorizado(s).");
+    onChange(entries.map(entry => ids.has(entry.id) ? {...entry,categoryId:bulkCategoryId,subcategoryId:bulkSubcategoryId,refundedPurchaseId:undefined,reviewed:true} : entry));
+    setBulkNotice(selectedEligible.length + " lançamento(s) categorizado(s) e conferido(s).");
     setSelectedEntryIds([]);
     setBulkOpen(false);
     setBulkCategoryId("");
@@ -418,7 +424,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
           <label className="text-xs text-muted">Mês<select aria-label="Filtrar mês" className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option>Todos</option>{months.map((month) => <option key={month} value={month}>{month.slice(5)}/{month.slice(0, 4)}</option>)}</select></label>
         </div>
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar lançamentos por tratamento">
-          {([["all", "Todos"], ["treated", "Tratados"], ["untreated", "Não tratados"]] as const).map(([value, label]) => (
+          {([["all", "Todos"], ["untreated", "A tratar"], ["treated", "Conferidos"]] as const).map(([value, label]) => (
             <button key={value} type="button" aria-pressed={treatmentFilter === value} onClick={() => setTreatmentFilter(value)} className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${treatmentFilter === value ? "border-[#A7BBD6] bg-white/90 text-ink shadow-sm" : "border-white/80 bg-white/45 text-subtle hover:bg-white/70"}`}>{label}</button>
           ))}
         </div>
@@ -461,7 +467,9 @@ export default function CardsManager({ entries, onChange, categories, onCategori
             return <div key={entry.id} onClick={(event) => { if ((event.target as HTMLElement).closest("button, input, select, textarea, label, a, [role=combobox], [role=listbox]")) return; setEditingEntryId(current => current === entry.id ? null : entry.id); }} style={rowStyle} className={`relative cursor-pointer overflow-visible rounded-[16px] border py-3 pl-5 pr-4 transition-shadow hover:shadow-[0_6px_20px_rgba(28,42,66,0.08)] ${editing ? "z-40 ring-1 ring-[#A7BBD6]" : "z-0"}`}>
               {eligibleForBulk(entry) && <label className="mb-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted" onClick={event=>event.stopPropagation()}><input type="checkbox" checked={selectedEntryIds.includes(entry.id)} onChange={event=>{setBulkNotice("");setSelectedEntryIds(current=>event.target.checked?[...current.filter(id=>id!==entry.id),entry.id]:current.filter(id=>id!==entry.id));}} /> Selecionar</label>}
               <div className="grid grid-cols-1 gap-2 lg:grid-cols-[120px_100px_minmax(240px,2fr)_minmax(170px,1.2fr)_130px_130px] lg:gap-3">
-                <span className={`inline-flex h-7 w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${kind === "payment" || classified ? "bg-[rgba(28,42,66,0.06)] font-medium text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{kind !== "payment" && !classified && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{kind === "payment" ? "Pagamento" : classified ? "Classificado" : "A tratar"}</span>
+                {kind === "payment" ? <span className="inline-flex h-7 w-fit items-center whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[12px] font-medium text-muted">Pagamento</span>
+                  : <button type="button" disabled={!classified && !entryIsComplete(entry)} onClick={(event) => { event.stopPropagation(); updateEntry(entry.id, { reviewed: !classified }); }} title={classified ? "Reabrir" : entryIsComplete(entry) ? "Marcar como conferido" : "Classifique antes de conferir"}
+                    className={`inline-flex h-7 w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${classified ? "bg-[rgba(28,42,66,0.06)] font-medium text-muted" : "bg-amber-100/80 font-semibold text-amber-800"} disabled:cursor-default`}>{!classified && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{classified ? "Conferido" : entryIsComplete(entry) ? "Conferir" : "A tratar"}</button>}
                 <span className="text-xs text-muted lg:pt-1">{entry.date.split("-").reverse().join("/")}</span>
                 <button type="button" aria-expanded={editing} aria-label={(editing ? "Fechar edição de " : "Editar ") + entry.description} onClick={() => setEditingEntryId(editing ? null : entry.id)} className="min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink">{entry.description}</button>
                 <span className="min-w-0 whitespace-normal break-words text-xs leading-relaxed text-muted lg:pt-1">{kind === "purchase" ? (category?.name ?? "Não classificada") + (subcategory ? " → " + subcategory.name : "") : kind === "credit" ? (entry.creditNature === "refund" ? "Estorno" + (category ? " · " + category.name + (subcategory ? " → " + subcategory.name : "") : "") : entry.creditNature === "cashback" ? "Cashback / recompensa" : entry.creditNature === "adjustment" ? "Ajuste de fatura" : "Crédito / estorno") : "Pagamento da fatura"}</span>

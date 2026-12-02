@@ -462,7 +462,7 @@ function Home() {
   }
 
   function reclassifyByDescriptionRules(){
-    const candidates=transactions.filter(t=>t.type!=="transfer"&&!t.internalTransferPairId&&t.source!=="manual");
+    const candidates=transactions.filter(t=>t.type!=="transfer"&&!t.internalTransferPairId&&t.source!=="manual"&&!lockedTransactionIds.includes(t.id));
     const updates=candidates.map(t=>{
       const rule=matchDescriptionRule(t.description,descriptionRules,categories,t.date);
       const category=categories.find(c=>c.id===rule?.categoryId);
@@ -472,7 +472,7 @@ function Home() {
       if(t.categoryId===category.id&&t.subcategoryId===subcategory.id)return null;
       return {id:t.id,categoryId:category.id,subcategoryId:subcategory.id,group:category.name,subcategory:subcategory.name};
     }).filter((x):x is NonNullable<typeof x>=>x!==null);
-    const cardUpdates=cardEntries.map(entry=>{
+    const cardUpdates=cardEntries.filter(entry=>!entry.reviewed).map(entry=>{
       const classified=classifyCardByDescription(entry,descriptionRules,categories);
       return classified.categoryId!==entry.categoryId || classified.subcategoryId!==entry.subcategoryId ? classified : null;
     }).filter((entry):entry is CardEntry=>entry!==null);
@@ -1915,7 +1915,7 @@ if (amountCents <= 0) {
                 </p>
                 {reportFocus && <ReportFocusChip label={reportFocus.label} onBack={() => { setReportFocus(null); setActive("Relatórios"); }} onClear={() => setReportFocus(null)} />}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A tratar" : "Concluídos"}</button>)}</div>
+                  <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A tratar" : "Conferidos"}</button>)}</div>
                   <div className="flex flex-wrap items-center gap-2">
                     {Object.values(transactionColumnFilters).some(value => value.trim()) && (
                       <button type="button" onClick={() => setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" })} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
@@ -2443,7 +2443,8 @@ if (amountCents <= 0) {
               setLockedTransactionIds((current) => Array.from(new Set([...current, id])));
             }}
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
-            onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId } : entry))}
+            onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, reviewed: true } : entry))}
+            onToggleCardReview={(id, reviewed) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, reviewed } : entry))}
             onOpenFull={(kind, id) => openFromReport(kind === "conta" ? "transactions" : "cards", "lançamento selecionado", kind === "conta" ? [id as number] : [], kind === "cartao" ? [id as string] : [])}
           />
         )}

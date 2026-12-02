@@ -27,6 +27,8 @@ type Row = {
   subcategory: string;
   status: "a-tratar" | "concluido" | "neutro";
   statusLabel: string;
+  /** Já tem categoria (ou natureza do crédito) e só falta você conferir. */
+  complete?: boolean;
   editable: boolean;
   /** Fora dos totais do mês: transferência entre contas ou pagamento de fatura. */
   internal: boolean;
@@ -55,6 +57,7 @@ type Props = {
   onClassifyTransaction: (id: number, categoryId: string, subcategoryId: string, isReimbursement: boolean) => void;
   onToggleLock: (id: number, locked: boolean) => void;
   onClassifyCard: (id: string, categoryId: string, subcategoryId: string) => void;
+  onToggleCardReview: (id: string, reviewed: boolean) => void;
   onOpenFull: (kind: "conta" | "cartao", id: number | string) => void;
 };
 
@@ -80,7 +83,7 @@ export default function UnifiedTransactions(props: Props) {
       const paired = Boolean(t.internalTransferPairId);
       out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
         signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
-        status: paired ? "neutro" : locked ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : locked ? "Conciliado" : "A tratar",
+        status: paired ? "neutro" : locked ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : locked ? "Conciliado" : subOk(t.categoryId, t.subcategoryId) ? "Conferir" : "A tratar",
         editable: !locked && !paired, internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true });
     }
     for (const entry of cardEntries) {
@@ -88,10 +91,12 @@ export default function UnifiedTransactions(props: Props) {
       const category = categories.find((c) => c.id === entry.categoryId);
       const sub = category?.subcategories.find((s) => s.id === entry.subcategoryId);
       const classified = subOk(entry.categoryId, entry.subcategoryId);
+      const complete = kind === "credit" ? entry.creditNature === "cashback" || entry.creditNature === "adjustment" || (entry.creditNature === "refund" && classified) : classified;
+      const done = entry.reviewed === true && complete;
       out.push({ key: "c" + entry.id, kind: "cartao", id: entry.id, date: entry.date, description: entry.description, bank: bankOfCard(entry.card), origin: entry.card,
         signedCents: -entry.amountCents, categoryId: entry.categoryId, subcategoryId: entry.subcategoryId, group: category?.name ?? "", subcategory: sub?.name ?? "",
-        status: kind === "payment" ? "neutro" : classified ? "concluido" : "a-tratar",
-        statusLabel: kind === "payment" ? "Pagamento" : kind === "credit" ? (classified ? "Estorno" : "Estorno a tratar") : classified ? "Classificado" : "A tratar",
+        status: kind === "payment" ? "neutro" : done ? "concluido" : "a-tratar", complete,
+        statusLabel: kind === "payment" ? "Pagamento" : done ? "Conferido" : complete ? "Conferir" : "A tratar",
         editable: kind === "purchase", internal: kind === "payment", isIncome: entry.amountCents < 0, isReimbursement: false });
     }
     return out.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
@@ -173,12 +178,12 @@ export default function UnifiedTransactions(props: Props) {
               {([["todos", "Conta e cartão"], ["conta", "Conta"], ["cartao", "Cartão"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={origin === value} onClick={() => setOrigin(value)} className={chip(origin === value)}>{label}</button>)}
             </div>
             <div className="glass hidden gap-0.5 rounded-full p-1 md:flex" role="group" aria-label="Filtrar por situação">
-              {([["todos", "Todos"], ["a-tratar", "A tratar"], ["concluido", "Concluídos"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className={chip(status === value)}>{label}</button>)}
+              {([["todos", "Todos"], ["a-tratar", "A tratar"], ["concluido", "Conferidos"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className={chip(status === value)}>{label}</button>)}
             </div>
             {/* Celular: origem e status recolhidos em dois botões */}
             {([
               ["origem", "Origem", origin, [["todos", "Todos"], ["conta", "Conta"], ["cartao", "Cartão"]], (value: string) => setOrigin(value as typeof origin)],
-              ["status", "Status", status, [["todos", "Todos"], ["a-tratar", "A tratar"], ["concluido", "Concluídos"]], (value: string) => setStatus(value as typeof status)],
+              ["status", "Status", status, [["todos", "Todos"], ["a-tratar", "A tratar"], ["concluido", "Conferidos"]], (value: string) => setStatus(value as typeof status)],
             ] as const).map(([key, title, current, options, pick]) => {
               const active = current !== "todos";
               const label = options.find(([value]) => value === current)?.[1];
@@ -245,6 +250,9 @@ export default function UnifiedTransactions(props: Props) {
                       {row.kind === "conta" && !row.internal ? (
                         <button type="button" onClick={(event) => { event.stopPropagation(); props.onToggleLock(row.id as number, row.status !== "concluido"); }} title={row.status === "concluido" ? "Reabrir" : "Conciliar sem mudar a categoria"}
                           className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
+                      ) : row.kind === "cartao" && !row.internal && (row.complete || row.status === "concluido") ? (
+                        <button type="button" onClick={(event) => { event.stopPropagation(); props.onToggleCardReview(row.id as string, row.status !== "concluido"); }} title={row.status === "concluido" ? "Reabrir" : "Conferir sem mudar a categoria"}
+                          className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
                       ) : (
                         <span className={`inline-flex h-6 items-center rounded-full px-2 text-[11px] ${row.status === "a-tratar" ? "bg-amber-100/80 font-semibold text-amber-800" : "bg-[rgba(28,42,66,0.06)] text-muted"}`}>{row.statusLabel}</span>
                       )}
@@ -267,7 +275,7 @@ export default function UnifiedTransactions(props: Props) {
                         <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-[12px] font-medium text-muted hover:text-ink">Editor completo ›</button>
                         <div className="flex gap-2">
                           <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-line bg-white px-4 py-2 text-[13px] font-medium">Cancelar</button>
-                          <button type="button" disabled={!draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{row.kind === "conta" ? "Salvar e conciliar" : "Salvar"}</button>
+                          <button type="button" disabled={!draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{row.kind === "conta" ? "Salvar e conciliar" : "Salvar e conferir"}</button>
                         </div>
                       </div>
                     </div>
