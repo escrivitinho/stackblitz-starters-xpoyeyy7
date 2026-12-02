@@ -1,0 +1,270 @@
+"use client";
+import { useMemo, useState } from "react";
+import type { Transaction } from "./transactions";
+import type { Category } from "./categories-manager";
+import { GlassSelect, type CardEntry } from "./cards-manager";
+import { formatCents } from "./lib/money";
+import { sortCategories } from "./lib/sort-categories";
+
+/**
+ * Conciliação: de um lado o que você lançou à mão durante o mês, do outro o que veio dos arquivos do banco.
+ * Pares óbvios (mesma conta ou cartão, mesmo valor, data próxima, um único candidato de cada lado) são
+ * sugeridos; os outros você junta escolhendo um de cada lado. O valor final é sempre o do banco, para o
+ * saldo bater. Ao conciliar, o lançamento do banco recebe as informações escolhidas e o seu é removido.
+ */
+
+type Account = { id: number; name: string };
+type Kind = "conta" | "cartao";
+export type ReconcileItem = {
+  kind: Kind; id: number | string; key: string;
+  date: string; description: string; amountCents: number; type: "income" | "expense";
+  side: string; sideLabel: string;
+  categoryId?: string; subcategoryId?: string; paidFor?: string;
+};
+export type ReconcileResult = {
+  manual: { kind: Kind; id: number | string };
+  imported: { kind: Kind; id: number | string };
+  date: string; description: string; categoryId?: string; subcategoryId?: string; paidFor?: string;
+};
+
+const DAY = 86400000;
+const dayDiff = (a: string, b: string) => Math.abs(Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / DAY;
+const shortDate = (date: string) => date.slice(8, 10) + "/" + date.slice(5, 7);
+const monthLabel = (month: string) => month.slice(5) + "/" + month.slice(0, 4);
+const shiftMonth = (month: string, delta: number) => { const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + delta, 1)); return d.toISOString().slice(0, 7); };
+const bankOfCard = (card: string) => card.replace(/\s*Cr[ée]dito$/i, "");
+const installment = (text: string) => text.match(/(\d{1,2})\s*\/\s*(\d{1,2})\s*$/)?.slice(1).join("/") ?? null;
+
+/** Candidatos automáticos: mesma conta ou cartão, mesmo tipo e valor exato, data próxima (ou a mesma parcela). */
+function isCandidate(manual: ReconcileItem, imported: ReconcileItem) {
+  if (manual.side !== imported.side || manual.type !== imported.type || manual.amountCents !== imported.amountCents) return false;
+  if (dayDiff(manual.date, imported.date) <= (manual.kind === "conta" ? 3 : 5)) return true;
+  const part = installment(manual.description);
+  return Boolean(part && part !== "1/" + part.split("/")[1] && installment(imported.description) === part && dayDiff(manual.date, imported.date) <= 45);
+}
+
+export default function Reconcile(props: {
+  transactions: Transaction[]; cardEntries: CardEntry[]; accounts: Account[]; categories: Category[]; lockedTransactionIds: number[];
+  onReconcile: (results: ReconcileResult[]) => void;
+}) {
+  const { transactions, cardEntries, accounts, categories, lockedTransactionIds } = props;
+  const sorted = useMemo(() => sortCategories(categories), [categories]);
+  const catName = (categoryId?: string, subcategoryId?: string) => {
+    const category = categories.find((item) => item.id === categoryId);
+    const sub = category?.subcategories.find((item) => item.id === subcategoryId);
+    return category && sub ? category.name + " › " + sub.name : "";
+  };
+
+  const { manual, imported } = useMemo(() => {
+    const manualItems: ReconcileItem[] = [], importedItems: ReconcileItem[] = [];
+    for (const t of transactions) {
+      if (t.type === "transfer" || t.internalTransferPairId) continue;
+      const account = accounts.find((item) => item.id === t.accountId)?.name ?? "Conta";
+      const item: ReconcileItem = { kind: "conta", id: t.id, key: "t" + t.id, date: t.date, description: t.displayDescription || t.description, amountCents: t.amountCents, type: t.type,
+        side: "a:" + t.accountId, sideLabel: "Conta " + account, categoryId: t.categoryId, subcategoryId: t.subcategoryId, paidFor: t.paidFor };
+      if (t.source === "manual") manualItems.push(item);
+      else if (!lockedTransactionIds.includes(t.id)) importedItems.push(item);
+    }
+    for (const e of cardEntries) {
+      const kind = e.kind ?? (e.amountCents < 0 ? "credit" : "purchase");
+      if (kind === "payment") continue;
+      const isManual = e.importKey.startsWith("manual-card:");
+      if (!isManual && e.reviewed) continue;
+      const item: ReconcileItem = { kind: "cartao", id: e.id, key: "c" + e.id, date: isManual ? e.purchaseDate || e.date : e.date, description: e.description,
+        amountCents: Math.abs(e.amountCents), type: e.amountCents < 0 ? "income" : "expense", side: "c:" + e.card, sideLabel: e.card,
+        categoryId: e.categoryId, subcategoryId: e.subcategoryId, paidFor: e.paidFor };
+      (isManual ? manualItems : importedItems).push(item);
+    }
+    const byDate = (a: ReconcileItem, b: ReconcileItem) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key);
+    return { manual: manualItems.sort(byDate), imported: importedItems.sort(byDate) };
+  }, [transactions, cardEntries, accounts, lockedTransactionIds]);
+
+  // Pares automáticos: só quando há um único candidato de cada lado, para não juntar compras iguais por engano.
+  const pairs = useMemo(() => {
+    const out: { manual: ReconcileItem; imported: ReconcileItem }[] = [];
+    for (const m of manual) {
+      const candidates = imported.filter((i) => isCandidate(m, i));
+      if (candidates.length !== 1) continue;
+      if (manual.filter((other) => isCandidate(other, candidates[0])).length !== 1) continue;
+      out.push({ manual: m, imported: candidates[0] });
+    }
+    return out;
+  }, [manual, imported]);
+  const paired = new Set(pairs.flatMap((pair) => [pair.manual.key, pair.imported.key]));
+
+  const latest = [...manual, ...imported].map((item) => item.date.slice(0, 7)).filter((month) => month <= new Date().toISOString().slice(0, 7)).sort().pop() ?? new Date().toISOString().slice(0, 7);
+  const [month, setMonth] = useState<string | null>(null);
+  const currentMonth = month ?? latest;
+  const [bank, setBank] = useState("Todos");
+  const banks = Array.from(new Set([...manual, ...imported].map((item) => item.kind === "cartao" ? bankOfCard(item.sideLabel) : item.sideLabel.replace(/^Conta /, "")))).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const bankOf = (item: ReconcileItem) => item.kind === "cartao" ? bankOfCard(item.sideLabel) : item.sideLabel.replace(/^Conta /, "");
+  const shown = (item: ReconcileItem) => item.date.startsWith(currentMonth) && (bank === "Todos" || bankOf(item) === bank);
+
+  const monthPairs = pairs.filter((pair) => shown(pair.manual) || shown(pair.imported));
+  const left = manual.filter((item) => shown(item) && !paired.has(item.key));
+  const right = imported.filter((item) => shown(item) && !paired.has(item.key));
+
+  // Seleção manual de um par e as informações finais.
+  const [pickLeft, setPickLeft] = useState<string | null>(null);
+  const [pickRight, setPickRight] = useState<string | null>(null);
+  const [final, setFinal] = useState<{ date: "manual" | "banco"; description: "manual" | "banco"; categoryKey: string; paidFor: "manual" | "banco" | "nenhum" }>({ date: "banco", description: "manual", categoryKey: "", paidFor: "manual" });
+  const selectedManual = [...manual].find((item) => item.key === pickLeft);
+  const selectedImported = [...imported].find((item) => item.key === pickRight);
+  const sameType = selectedManual && selectedImported && selectedManual.type === selectedImported.type;
+
+  function openPair(m: ReconcileItem | undefined, i: ReconcileItem | undefined) {
+    const source = m && m.categoryId && m.subcategoryId ? m : i;
+    setFinal({ date: "banco", description: "manual", categoryKey: source?.categoryId && source.subcategoryId ? source.categoryId + "::" + source.subcategoryId : "", paidFor: m?.paidFor ? "manual" : i?.paidFor ? "banco" : "nenhum" });
+  }
+  function pick(side: "left" | "right", item: ReconcileItem) {
+    const nextLeft = side === "left" ? (pickLeft === item.key ? null : item.key) : pickLeft;
+    const nextRight = side === "right" ? (pickRight === item.key ? null : item.key) : pickRight;
+    setPickLeft(nextLeft); setPickRight(nextRight);
+    if (nextLeft && nextRight) setTimeout(() => document.getElementById("painel-conciliacao")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    openPair(manual.find((x) => x.key === nextLeft), imported.find((x) => x.key === nextRight));
+  }
+  /** Resultado padrão de um par sugerido: data e valor do banco, sua descrição, sua categoria (ou a do banco). */
+  function defaultResult(m: ReconcileItem, i: ReconcileItem): ReconcileResult {
+    const source = m.categoryId && m.subcategoryId ? m : i;
+    return { manual: { kind: m.kind, id: m.id }, imported: { kind: i.kind, id: i.id }, date: i.date, description: m.description, categoryId: source.categoryId, subcategoryId: source.subcategoryId, paidFor: m.paidFor || i.paidFor };
+  }
+  function confirmManualPair() {
+    if (!selectedManual || !selectedImported || !sameType) return;
+    const [categoryId, subcategoryId] = final.categoryKey ? final.categoryKey.split("::") : [undefined, undefined];
+    props.onReconcile([{
+      manual: { kind: selectedManual.kind, id: selectedManual.id }, imported: { kind: selectedImported.kind, id: selectedImported.id },
+      date: final.date === "manual" ? selectedManual.date : selectedImported.date,
+      description: final.description === "manual" ? selectedManual.description : selectedImported.description,
+      categoryId, subcategoryId,
+      paidFor: final.paidFor === "manual" ? selectedManual.paidFor : final.paidFor === "banco" ? selectedImported.paidFor : undefined,
+    }]);
+    setPickLeft(null); setPickRight(null);
+  }
+
+  const chip = (active: boolean) => `whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium ${active ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`;
+  const money = (item: ReconcileItem) => <span className={`whitespace-nowrap font-semibold tabular-nums ${item.type === "income" ? "text-income" : "text-expense"}`}>{item.type === "income" ? "+" : "−"}{formatCents(item.amountCents)}</span>;
+  const Line = ({ item, compact = false }: { item: ReconcileItem; compact?: boolean }) => (
+    <div className="flex min-w-0 items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className={`truncate text-ink ${compact ? "text-[13px]" : "text-[14px]"}`}>{item.description}</p>
+        <p className="mt-0.5 text-[12px] text-muted md:truncate">{shortDate(item.date)} · {item.sideLabel}{catName(item.categoryId, item.subcategoryId) ? " · " + catName(item.categoryId, item.subcategoryId) : ""}{item.paidFor ? " · pago para " + item.paidFor : ""}</p>
+      </div>
+      <span className="shrink-0 text-[13px]">{money(item)}</span>
+    </div>
+  );
+  const pool = sorted.filter((c) => c.type === (selectedImported?.type ?? "expense"));
+  const choice = (active: boolean) => `max-w-full truncate rounded-full border px-3 py-1.5 text-left text-[12px] ${active ? "border-primary bg-primary text-white" : "border-line bg-white text-muted hover:text-ink"}`;
+
+  return (
+    <div className="space-y-4 md:space-y-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="glass flex items-center gap-1 rounded-full p-1">
+          <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, -1))} aria-label="Mês anterior" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">‹</button>
+          <span className="min-w-[78px] text-center text-[15px] font-semibold tabular-nums text-ink">{monthLabel(currentMonth)}</span>
+          <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, 1))} aria-label="Próximo mês" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">›</button>
+        </div>
+        <div className="glass flex max-w-full gap-0.5 overflow-x-auto rounded-full p-1" role="group" aria-label="Filtrar por banco">
+          {["Todos", ...banks].map((name) => <button key={name} type="button" aria-pressed={bank === name} onClick={() => setBank(name)} className={chip(bank === name)}>{name}</button>)}
+        </div>
+      </div>
+
+      {/* Pares encontrados */}
+      <section className="surface p-4 md:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[16px] font-semibold text-ink">Pares encontrados</h3>
+            <p className="mt-0.5 text-[12px] text-muted">Mesma conta ou cartão, mesmo valor e data próxima. Ao conciliar, ficam a data e o valor do banco, e a sua descrição e categoria.</p>
+          </div>
+          {monthPairs.length > 1 && <button type="button" onClick={() => props.onReconcile(monthPairs.map((pair) => defaultResult(pair.manual, pair.imported)))} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conciliar todos ({monthPairs.length})</button>}
+        </div>
+        {monthPairs.length === 0 ? <p className="mt-3 text-[13px] text-subtle">Nenhum par encontrado neste mês.</p> : (
+          <ul className="mt-3 divide-y divide-line/60">
+            {monthPairs.map((pair) => (
+              <li key={pair.manual.key} className="grid grid-cols-1 items-center gap-2 py-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] md:gap-4">
+                <div className="min-w-0 rounded-[14px] bg-white/70 px-3 py-2"><p className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-subtle">Seu lançamento</p><Line item={pair.manual} compact /></div>
+                <span aria-hidden className="hidden text-subtle md:block">⇄</span>
+                <div className="min-w-0 rounded-[14px] bg-white/70 px-3 py-2"><p className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-subtle">Do banco</p><Line item={pair.imported} compact /></div>
+                <div className="flex gap-2 md:flex-col">
+                  <button type="button" onClick={() => props.onReconcile([defaultResult(pair.manual, pair.imported)])} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white">Conciliar</button>
+                  <button type="button" onClick={() => { setPickLeft(pair.manual.key); setPickRight(pair.imported.key); openPair(pair.manual, pair.imported); setTimeout(() => document.getElementById("painel-conciliacao")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }} className="rounded-full border border-line bg-white px-4 py-2 text-[13px] font-medium text-muted">Ajustar</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Painel do par escolhido */}
+      {selectedManual && selectedImported && (
+        <section id="painel-conciliacao" className="surface scroll-mt-4 space-y-4 border-primary/30 p-4 md:p-5" aria-label="Conciliar par escolhido">
+          <div className="flex items-start justify-between gap-3">
+            <h3 className="text-[16px] font-semibold text-ink">Como fica o lançamento</h3>
+            <button type="button" onClick={() => { setPickLeft(null); setPickRight(null); }} className="rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-medium">Cancelar</button>
+          </div>
+          {!sameType ? <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-[13px] text-amber-800">Um é entrada e o outro é saída. Escolha um par do mesmo tipo.</p> : <>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div><p className="mb-1 text-[12px] text-muted">Valor (sempre o do banco)</p><p className="text-[15px]">{money(selectedImported)}</p>
+                {selectedManual.amountCents !== selectedImported.amountCents && <p className="mt-1 text-[12px] text-amber-700">Você lançou {formatCents(selectedManual.amountCents)}. Vai ficar o valor do banco.</p>}
+                {selectedManual.side !== selectedImported.side && <p className="mt-1 text-[12px] text-amber-700">Você lançou em {selectedManual.sideLabel}; vai ficar em {selectedImported.sideLabel}, onde o banco registrou.</p>}
+              </div>
+              <div><p className="mb-1 text-[12px] text-muted">{selectedImported.kind === "cartao" ? "Data da compra" : "Data"}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => setFinal((f) => ({ ...f, date: "manual" }))} className={choice(final.date === "manual")}>A sua · {shortDate(selectedManual.date)}</button>
+                  <button type="button" onClick={() => setFinal((f) => ({ ...f, date: "banco" }))} className={choice(final.date === "banco")}>Do banco · {shortDate(selectedImported.date)}</button>
+                </div>
+              </div>
+            </div>
+            <div><p className="mb-1 text-[12px] text-muted">Descrição</p>
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" onClick={() => setFinal((f) => ({ ...f, description: "manual" }))} className={choice(final.description === "manual")}>A sua · {selectedManual.description}</button>
+                <button type="button" onClick={() => setFinal((f) => ({ ...f, description: "banco" }))} className={choice(final.description === "banco")}>Do banco · {selectedImported.description}</button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div>
+                <GlassSelect label="Categoria e subcategoria" value={final.categoryKey}
+                  options={[{ value: "", label: "Sem categoria" }, ...pool.flatMap((c) => c.subcategories.map((s) => ({ value: c.id + "::" + s.id, label: s.name, detail: c.name }))).sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))]}
+                  onChange={(value) => setFinal((f) => ({ ...f, categoryKey: value }))} />
+              </div>
+              {(selectedManual.paidFor || selectedImported.paidFor) && <div><p className="mb-1 text-[12px] text-muted">Pago para</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedManual.paidFor && <button type="button" onClick={() => setFinal((f) => ({ ...f, paidFor: "manual" }))} className={choice(final.paidFor === "manual")}>{selectedManual.paidFor}</button>}
+                  {selectedImported.paidFor && selectedImported.paidFor !== selectedManual.paidFor && <button type="button" onClick={() => setFinal((f) => ({ ...f, paidFor: "banco" }))} className={choice(final.paidFor === "banco")}>{selectedImported.paidFor}</button>}
+                  <button type="button" onClick={() => setFinal((f) => ({ ...f, paidFor: "nenhum" }))} className={choice(final.paidFor === "nenhum")}>Ninguém</button>
+                </div>
+              </div>}
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={confirmManualPair} className="rounded-full bg-primary px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conciliar</button>
+            </div>
+          </>}
+        </section>
+      )}
+
+      {/* Sem par: escolha um de cada lado */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {([["left", "Seus lançamentos", "Lançados por você e ainda sem par no extrato ou na fatura.", left, pickLeft], ["right", "Dos arquivos do banco", "Importados e ainda não conferidos.", right, pickRight]] as const).map(([side, title, hint, items, picked]) => (
+          <section key={side} className="surface min-w-0 p-3 md:p-4">
+            <div className="px-1 pb-2">
+              <h3 className="text-[15px] font-semibold text-ink">{title} <span className="text-[13px] font-normal text-muted">({items.length})</span></h3>
+              <p className="text-[12px] text-muted">{hint}</p>
+            </div>
+            {items.length === 0 ? <p className="px-1 py-6 text-center text-[13px] text-subtle">Nada aqui neste mês.</p> : (
+              <ul className="space-y-1.5">
+                {items.map((item) => (
+                  <li key={item.key}>
+                    <button type="button" aria-pressed={picked === item.key} onClick={() => pick(side, item)}
+                      className={`w-full rounded-[14px] border px-3 py-2.5 text-left ${picked === item.key ? "border-primary bg-sky-50/80 shadow-[0_0_0_2px_rgba(36,56,87,0.18)]" : "border-transparent bg-white/60 hover:bg-white/90"}`}>
+                      <Line item={item} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+      </div>
+      <p className="px-1 text-[12px] text-subtle">Para juntar um par que o Moneo não achou, toque em um lançamento de cada lado. O que fica só do lado do banco pode ser conferido direto na tela Lançamentos.</p>
+    </div>
+  );
+}

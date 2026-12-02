@@ -62,6 +62,7 @@ import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./drive-settings";
 import { byName, sortCategories } from "./lib/sort-categories";
 import MonthInput from "./lib/month-input";
+import Reconcile, { type ReconcileResult } from "./reconcile";
 import UnifiedTransactions from "./unified-transactions";
 import MobilePreview from "./lib/mobile-preview";
 import { isMobilePreview } from "./lib/preview";
@@ -251,6 +252,7 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "Lançamentos": "Contas e cartões juntos, mês a mês.",
   "Lançamentos · Extratos": "Editor completo das contas: conferência e transferências.",
   "Lançamentos · Cartões": "Editor completo do cartão: estornos, parcelas e classificação em lote.",
+  "Lançamentos · Conciliação": "O que você lançou de um lado, o que veio do banco do outro.",
   "Categorias": "Categorias, subcategorias e regras de classificação automática.",
   "Contas": "Suas contas e o dinheiro disponível em cada uma.",
   "Cartões": "Histórico das faturas de cada cartão.",
@@ -266,6 +268,7 @@ const PAGE_SLUGS: Record<string, string> = {
   "Lançamentos": "lancamentos",
   "Lançamentos · Extratos": "extratos",
   "Lançamentos · Cartões": "lancamentos-cartoes",
+  "Lançamentos · Conciliação": "conciliacao",
   "Cartões": "cartoes",
   "Categorias": "categorias",
   "Configurações": "configuracoes",
@@ -427,6 +430,33 @@ function Home() {
     setBulkCategoryOpen(false);
     setBulkCategoryId("");
     setBulkSubcategoryId("");
+  }
+  /**
+   * Junta cada lançamento feito à mão com o do arquivo do banco: o do banco fica (com data e valor dele,
+   * ou a data que você escolheu) e recebe sua descrição, categoria e "pago para"; o seu é removido.
+   */
+  function reconcile(results: ReconcileResult[]) {
+    const names = (categoryId?: string, subcategoryId?: string) => {
+      const category = categories.find((item) => item.id === categoryId);
+      const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
+      return category && subcategory ? { categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name } : null;
+    };
+    const txUpdates = new Map(results.filter((r) => r.imported.kind === "conta").map((r) => [r.imported.id as number, r]));
+    const cardUpdates = new Map(results.filter((r) => r.imported.kind === "cartao").map((r) => [r.imported.id as string, r]));
+    const removeTx = new Set(results.filter((r) => r.manual.kind === "conta").map((r) => r.manual.id as number));
+    const removeCards = new Set(results.filter((r) => r.manual.kind === "cartao").map((r) => r.manual.id as string));
+    setTransactions((current) => current.filter((item) => !removeTx.has(item.id)).map((item) => {
+      const r = txUpdates.get(item.id);
+      if (!r || item.type === "transfer") return item;
+      const category = names(r.categoryId, r.subcategoryId);
+      return { ...item, date: r.date, ...(category ?? {}), displayDescription: r.description !== item.description ? r.description : item.displayDescription, paidFor: r.paidFor || undefined };
+    }));
+    setCardEntries((current) => current.filter((entry) => !removeCards.has(entry.id)).map((entry) => {
+      const r = cardUpdates.get(entry.id);
+      if (!r) return entry;
+      return { ...entry, purchaseDate: r.date !== entry.date ? r.date : entry.purchaseDate, description: r.description, categoryId: r.categoryId ?? entry.categoryId, subcategoryId: r.subcategoryId ?? entry.subcategoryId, paidFor: r.paidFor || undefined, reviewed: true };
+    }));
+    setLockedTransactionIds((current) => Array.from(new Set([...current.filter((id) => !removeTx.has(id)), ...Array.from(txUpdates.keys())])));
   }
   function setTransactionLock(ids: number[], locked: boolean) {
     setLockedTransactionIds(current => locked ? Array.from(new Set([...current, ...ids])) : current.filter(id => !ids.includes(id)));
@@ -1450,7 +1480,7 @@ if (amountCents <= 0) {
               </button>
               {item.name === "Lançamentos" && launchMenuOpen && (
                 <div className="ml-[22px] mt-0.5 flex flex-col gap-0.5 border-l border-line/80 pl-2">
-                  {[{ name: "Todos", page: "Lançamentos" }, { name: "Extratos (editor)", page: "Lançamentos · Extratos" }, { name: "Cartões (editor)", page: "Lançamentos · Cartões" }].map((subitem) => (
+                  {[{ name: "Todos", page: "Lançamentos" }, { name: "Conciliação", page: "Lançamentos · Conciliação" }, { name: "Extratos (editor)", page: "Lançamentos · Extratos" }, { name: "Cartões (editor)", page: "Lançamentos · Cartões" }].map((subitem) => (
                     <button key={subitem.page} type="button" onClick={() => goToPage(subitem.page)} aria-current={active === subitem.page ? "page" : undefined}
                       className={`w-full rounded-[10px] px-3 py-2 text-left text-[13px] ${active === subitem.page ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
                       {subitem.name}
@@ -1497,10 +1527,10 @@ if (amountCents <= 0) {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
           <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
-            {["Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
+            {["Lançamentos · Conciliação","Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
                 className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
-                <NavIcon name={page === "Lançamentos · Extratos" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
+                <NavIcon name={page === "Lançamentos · Extratos" || page === "Lançamentos · Conciliação" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
               </button>
             ))}
             <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-muted"><NavIcon name="Sair" /> Sair da conta</button>
@@ -2447,6 +2477,10 @@ if (amountCents <= 0) {
           />
         )}
 
+        {active === "Lançamentos · Conciliação" && (
+          <Reconcile transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} onReconcile={reconcile} />
+        )}
+
         {active === "Lançamentos · Cartões" && (
           <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories}
             focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} onBack={() => { setReportFocus(null); setActive("Relatórios"); }} onClear={() => setReportFocus(null)} />} />
@@ -2496,7 +2530,7 @@ if (amountCents <= 0) {
         )}
 
 
-        {!["Visão geral", "Contas", "Lançamentos", "Lançamentos · Extratos", "Lançamentos · Cartões", "Cartões", "Categorias", "Configurações", "Central de Importações", "Investimentos", "Relatórios"].includes(active) && (
+        {!["Visão geral", "Contas", "Lançamentos", "Lançamentos · Extratos", "Lançamentos · Cartões", "Lançamentos · Conciliação", "Cartões", "Categorias", "Configurações", "Central de Importações", "Investimentos", "Relatórios"].includes(active) && (
           <div className="flex min-h-[420px] flex-col items-center justify-center surface p-8 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E7EEF7] text-3xl text-muted">✧</div>
             <h3 className="mt-5 text-xl font-semibold text-ink">{active}</h3>
