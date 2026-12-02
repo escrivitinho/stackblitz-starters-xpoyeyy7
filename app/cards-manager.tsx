@@ -505,13 +505,18 @@ export default function CardsManager({ entries, onChange, categories, onCategori
                   <GlassSelect label="Categoria" onCreate={onCategoriesChange ? (name) => { const existing=categories.find(item=>item.type==="expense" && item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){updateEntry(entry.id,{categoryId:existing.id,subcategoryId:undefined});return;} const id="category-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);onCategoriesChange([...categories,{id,name,type:"expense",subcategories:[]}]);updateEntry(entry.id,{categoryId:id,subcategoryId:undefined}); } : undefined} disabled={kind!=="purchase" && !(kind==="credit" && entry.creditNature==="refund")} value={entry.categoryId??""} options={[{value:"",label:"Não classificada"},...expenseCategories.map(item=>({value:item.id,label:item.name}))]} onChange={value=>updateEntry(entry.id,{categoryId:value||undefined,subcategoryId:undefined})}/>
                   <GlassSelect label="Subcategoria" createLabel="subcategoria" onCreate={onCategoriesChange ? (name) => { const target=expenseCategories.find(item=>item.id===entry.categoryId); if(!target){return;} const existing=target.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){updateEntry(entry.id,{subcategoryId:existing.id});return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);onCategoriesChange(categories.map(item=>item.id===target.id?{...item,subcategories:[...item.subcategories,{id,name}]}:item));updateEntry(entry.id,{subcategoryId:id}); } : undefined} disabled={kind!=="purchase" && !(kind==="credit" && entry.creditNature==="refund")} value={entry.subcategoryId??""} options={[{value:"",label:"Não selecionada"},...(category ? category.subcategories.map(item=>({value:item.id,label:item.name})) : expenseCategories.flatMap(cat=>cat.subcategories.map(item=>({value:cat.id+"::"+item.id,label:item.name,detail:cat.name}))))]} onChange={value=>{if(value.includes("::")){const [catId,subId]=value.split("::");updateEntry(entry.id,{categoryId:catId,subcategoryId:subId})}else updateEntry(entry.id,{subcategoryId:value||undefined})}}/>
                 </div>
-                <div className="flex justify-end"><button type="button" onClick={() => setEditingEntryId(null)} className="rounded-full border border-white/80 bg-white/65 px-4 py-2 text-xs font-semibold text-muted">Concluir edição</button></div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {/* As alterações já são salvas ao mudar cada campo; aqui você só fecha, ou fecha e marca como conferido. */}
+                  {kind !== "payment" && !entry.importKey.startsWith("manual-card:") && !entry.reviewed && !entryIsComplete(entry) && <span className="text-xs text-subtle">Classifique para poder conferir.</span>}
+                  <button type="button" onClick={() => setEditingEntryId(null)} className="rounded-full border border-white/80 bg-white/65 px-4 py-2 text-xs font-semibold text-muted">Concluir</button>
+                  {kind !== "payment" && !entry.importKey.startsWith("manual-card:") && !entry.reviewed && <button type="button" disabled={!entryIsComplete(entry)} onClick={() => { updateEntry(entry.id, { reviewed: true }); setEditingEntryId(null); }} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">Concluir e conferir</button>}
+                </div>
               </div>}
             </div>;
           })}
           {filtered.length === 0 && <p className="py-5 text-sm text-subtle">Nenhuma movimentação neste filtro.</p>}
         </div>
-        <p className="mt-4 text-xs text-subtle">Os totais acima são informativos e ainda não alimentam a Visão geral. Os registros originais e seus identificadores de importação são preservados.</p>
+        <p className="mt-4 text-xs text-subtle">Os registros originais e seus identificadores de importação são preservados.</p>
       </section>}
     </div>
   );
