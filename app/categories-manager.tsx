@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 
+// Ordem alfabética só na exibição; a ordem salva nos dados não muda.
+const byName = (a: string, b: string) => a.localeCompare(b, "pt-BR", { sensitivity: "base" });
+
 export type CategoryType = "income" | "expense" | "transfer";
 
 export type Category = {
@@ -281,7 +284,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
             {error && <p role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
             {categories.filter((category) => category.type === type).length === 0 ? <p className="py-6 text-center text-sm text-[#94A0AF]">Nenhuma categoria cadastrada nesta aba.</p> : (
               <div className="space-y-2">
-                {categories.filter((category) => category.type === type).map((category) => (
+                {categories.filter((category) => category.type === type).sort((a, b) => byName(a.name, b.name)).map((category) => (
                   <div key={category.id} className="rounded-2xl border border-[#E9EEF4] bg-white/55 p-3">
                     <div className="flex items-center gap-2">
                       {editingCategoryId === category.id ? (
@@ -313,7 +316,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                       )}
                     </div>
                     <div className="ml-2 mt-3 space-y-2 border-l-2 border-[#DCE5EF] pl-3">
-                      {category.subcategories.length > 0 ? category.subcategories.map((item, index) => (
+                      {category.subcategories.length > 0 ? [...category.subcategories].sort((a, b) => byName(a.name, b.name)).map((item, index) => (
                         <div key={item.id} className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 transition-colors ${index % 2 === 0 ? "border-white/80 bg-white/75" : "border-[#D9E5F3]/75 bg-[#E3ECF7]/75"} hover:border-[#B6CBE4] hover:bg-[#D6E6F7]/90` }>
                           <span className="text-xs text-[#A4B3C5]">↳</span>
                           {editingSubcategory?.categoryId === category.id && editingSubcategory.subcategoryId === item.id ? (
