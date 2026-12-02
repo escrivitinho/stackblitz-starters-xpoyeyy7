@@ -15,6 +15,8 @@ type TransactionBase = {
   subcategoryId?: string;
   paidFor?: string;
   isReimbursement?: boolean;
+  /** Despesa que este reembolso paga: "t:<id>" (conta) ou "c:<id>" (cartão). */
+  reimbursesId?: string;
   internalTransferPairId?: string;
   source: TransactionSource;
   externalId?: string;
