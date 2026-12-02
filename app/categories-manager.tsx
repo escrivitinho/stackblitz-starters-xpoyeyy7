@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 
-// Ordem alfabética só na exibição; a ordem salva nos dados não muda.
-const byName = (a: string, b: string) => a.localeCompare(b, "pt-BR", { sensitivity: "base" });
+import { byName, sortCategories } from "./lib/sort-categories";
 
 export type CategoryType = "income" | "expense" | "transfer";
 
@@ -210,8 +209,8 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
   }
 
   const sourceCategory=categories.find(c=>c.id===moving?.categoryId);
-  const availableTargets=categories.filter(c=>c.type===sourceCategory?.type&&(!moving||moving.subcategoryId!==null||c.id!==moving.categoryId));
-  const selectedTarget=categories.find(c=>c.id===targetCategoryId);
+  const availableTargets=sortCategories(categories).filter(c=>c.type===sourceCategory?.type&&(!moving||moving.subcategoryId!==null||c.id!==moving.categoryId));
+  const selectedTarget=availableTargets.find(c=>c.id===targetCategoryId);
   function confirmTransfer(){
     if(!moving||!targetCategoryId||!targetSubcategoryId){setError("Escolha a categoria e a subcategoria de destino.");return;}
     if(moving.categoryId===targetCategoryId&&moving.subcategoryId===targetSubcategoryId){setError("Selecione um destino diferente.");return;}

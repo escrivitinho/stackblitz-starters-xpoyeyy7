@@ -1,6 +1,7 @@
 "use client";
 import {useMemo,useState} from "react";
 import type {Category} from "./categories-manager";
+import { sortCategories } from "./lib/sort-categories";
 export type DescriptionRule={id:string;term:string;categoryId:string;subcategoryId:string};
 export const normalizeRuleText=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 export function matchDescriptionRule(description:string,rules:DescriptionRule[],categories:Category[]){
@@ -28,7 +29,8 @@ function parseBulk(text:string):Array<{line:number;term:string;category:string;s
   return [{line:index+1,term:parts[0]||"",category:parts[1]||"",subcategory:parts[2]||""}];
  });
 }
-export default function DescriptionRules({rules,onChange,categories,onReclassify}:{rules:DescriptionRule[];onChange:(rules:DescriptionRule[])=>void;categories:Category[];onReclassify:()=>void}){
+export default function DescriptionRules({rules,onChange,categories:savedCategories,onReclassify}:{rules:DescriptionRule[];onChange:(rules:DescriptionRule[])=>void;categories:Category[];onReclassify:()=>void}){
+ const categories=sortCategories(savedCategories);
  const [editingId,setEditingId]=useState<string|null>(null);
  const [editCategoryId,setEditCategoryId]=useState("");
  const [editSubcategoryId,setEditSubcategoryId]=useState("");

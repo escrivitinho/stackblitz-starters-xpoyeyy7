@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { sortCategories } from "./lib/sort-categories";
 import { formatCents } from "./lib/money";
 import type { Category } from "./categories-manager";
 import { classifyCardByDescription, type DescriptionRule } from "./description-rules";
@@ -173,7 +174,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkNotice, setBulkNotice] = useState("");
   const [treatmentFilter, setTreatmentFilter] = useState<"all" | "treated" | "untreated">("all");
-  const expenseCategories = categories.filter((category) => category.type === "expense");
+  const expenseCategories = sortCategories(categories.filter((category) => category.type === "expense"));
   const hasCompleteClassification = (entry: CardEntry) => {
     const category = expenseCategories.find(item => item.id === entry.categoryId);
     return Boolean(category && category.subcategories.some(subcategory => subcategory.id === entry.subcategoryId));

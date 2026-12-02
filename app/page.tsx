@@ -14,7 +14,7 @@ function GlassCategoryPicker({ categories, categoryId, onPick }: { categories: C
   const pickerId = useId();
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
   const selected = categories.find(item => item.id === categoryId);
-  const filtered = categories.filter(item => normalize(item.name).includes(normalize(query)));
+  const filtered = sortCategories(categories).filter(item => normalize(item.name).includes(normalize(query)));
   const choose = (id: string) => { onPick(id); setQuery(""); setOpen(false); setFocused(0); };
   useEffect(() => { if (!open) return; const listener = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) { setOpen(false); setQuery(""); } }; document.addEventListener("mousedown", listener); return () => document.removeEventListener("mousedown", listener); }, [open]);
   return <div ref={root} className="relative min-w-0 space-y-1">
@@ -38,7 +38,7 @@ function GlassSubcategoryPicker({ categories, categoryId, subcategoryId, onPick,
   const root = useRef<HTMLDivElement>(null);
   const pickerId = useId();
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
-  const options = categories.flatMap(category => category.subcategories.map(subcategory => ({ category, subcategory })));
+  const options = sortCategories(categories).flatMap(category => category.subcategories.map(subcategory => ({ category, subcategory })));
   const selected = options.find(item => item.category.id === categoryId && item.subcategory.id === subcategoryId);
   const filtered = options.filter(item => (!query || normalize(item.subcategory.name + " " + item.category.name).includes(normalize(query))) && (query || !categoryId || item.category.id === categoryId));
   const choose = (item: typeof options[number]) => { onPick(item.category.id, item.subcategory.id); setQuery(""); setOpen(false); setFocused(0); };
@@ -60,6 +60,7 @@ function GlassSubcategoryPicker({ categories, categoryId, subcategoryId, onPick,
 import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey } from "./drive-settings";
+import { byName, sortCategories } from "./lib/sort-categories";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
@@ -1654,13 +1655,13 @@ if (amountCents <= 0) {
                       <label className="space-y-2">
                         <span className="text-xs font-medium text-[#64748B]">Categoria</span>
                         <input list="moneo-category-options" value={transactionGroup} onChange={e=>{setTransactionGroup(e.target.value);setTransactionSubcategory("");}} placeholder="Selecione ou digite uma nova categoria" className="w-full rounded-xl border border-[#E2E8F0] bg-white/80 px-4 py-3 text-sm outline-none" />
-                        <datalist id="moneo-category-options">{Object.keys(availableGroups).map(group=><option key={group} value={group}/>)}</datalist>
+                        <datalist id="moneo-category-options">{Object.keys(availableGroups).sort(byName).map(group=><option key={group} value={group}/>)}</datalist>
                       </label>
 
                       <label className="space-y-2">
                         <span className="text-xs font-medium text-[#64748B]">Subcategoria</span>
                         <input list="moneo-subcategory-options" value={transactionSubcategory} onChange={e=>setTransactionSubcategory(e.target.value)} placeholder="Selecione ou digite uma nova subcategoria" className="w-full rounded-xl border border-[#E2E8F0] bg-white/80 px-4 py-3 text-sm outline-none" />
-                        <datalist id="moneo-subcategory-options">{availableSubcategories.map(sub=><option key={sub} value={sub}/>)}</datalist>
+                        <datalist id="moneo-subcategory-options">{[...availableSubcategories].sort(byName).map(sub=><option key={sub} value={sub}/>)}</datalist>
                       </label>
 
                       <label className="space-y-2 md:col-span-2">
