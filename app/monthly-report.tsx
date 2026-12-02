@@ -22,7 +22,7 @@ function AssumedInput({value,onCommit}:{value:number;onCommit:(cents:number)=>vo
  return <input inputMode="decimal" aria-label="Valor assumido" placeholder="0,00" value={text} onChange={e=>setText(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==="Enter")(e.target as HTMLInputElement).blur();}} className={`w-24 rounded-lg border px-2 py-1 text-right text-xs ${invalid?"border-rose-400 bg-rose-50":"border-line bg-white"}`}/>;
 }
 
-export default function MonthlyReport({transactions,categories,familyAssumptions={},onFamilyAssumptionsChange}:{transactions:Transaction[];categories:Category[];familyAssumptions?:FamilyAssumptions;onFamilyAssumptionsChange?:(value:FamilyAssumptions)=>void}){
+export default function MonthlyReport({transactions,categories,familyAssumptions={},onFamilyAssumptionsChange,onOpenItems}:{transactions:Transaction[];categories:Category[];familyAssumptions?:FamilyAssumptions;onFamilyAssumptionsChange?:(value:FamilyAssumptions)=>void;onOpenItems?:(target:"transactions"|"cards",label:string,transactionIds:number[],cardIds:string[])=>void}){
  const years=useMemo(()=>Array.from(new Set(transactions.filter(t=>/^\d{4}-\d{2}-\d{2}$/.test(t.date)).map(t=>Number(t.date.slice(0,4))))).sort((a,b)=>b-a),[transactions]);
  const [selectedYear,setSelectedYear]=useState<number|null>(null);
  const [reportTab,setReportTab]=useState<"charts"|"analytic"|"monthly"|"family">("analytic");
@@ -129,6 +129,20 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
   if(Object.keys(months).length)next[person]=months;else delete next[person];
   onFamilyAssumptionsChange(next);
  };
+ // Detalhe de um valor do analítico: os lançamentos que somam aquele número (conta e cartão).
+ type Drill={title:string;items:typeof classified;assumedCents:number;total:number};
+ const [drill,setDrill]=useState<Drill|null>(null);
+ const openDrill=(type:"income"|"expense",category:string,sub:string|null,month:number|null,shown:number)=>{
+  const inPeriod=(date:string)=>month===null?date.startsWith(year+"-"):date.startsWith(year+"-"+String(month+1).padStart(2,"0"));
+  const items=classified.filter(item=>inPeriod(item.transaction.date)&&!item.transaction.internalTransferPairId&&item.transaction.type!=="transfer"&&item.type!=="transfer"&&!item.family&&item.type===type
+   &&((item.group||"Sem categoria").trim()||"Sem categoria")===category&&(sub===null||((item.subcategory||"Sem subcategoria").trim()||"Sem subcategoria")===sub))
+   .sort((a,b)=>a.transaction.date.localeCompare(b.transaction.date)||b.signedAmount-a.signedAmount);
+  const person=type==="expense"&&FAMILY_CATEGORIES.includes(category)&&(sub===null||sub===ASSUMED_SUBCATEGORY)?category:null;
+  const assumedCents=person?Object.entries(familyAssumptions[person]??{}).filter(([key])=>inPeriod(key+"-01")).reduce((n,[,v])=>n+v,0):0;
+  const period=month===null?String(year):String(month+1).padStart(2,"0")+"/"+year;
+  setDrill({title:category+(sub?" › "+sub:"")+" · "+period,items,assumedCents,total:shown});
+ };
+ const cell=(value:number,open:()=>void,bold=false)=>value?<button type="button" onClick={open} title="Ver os lançamentos deste valor" className={`rounded-md px-1 tabular-nums underline-offset-4 hover:bg-white/80 hover:underline ${bold?"font-semibold":""}`}>{money(value)}</button>:"—";
  const [collapsedCategories,setCollapsedCategories]=useState<string[]>([]);
  const allCategoryKeys=categoryRows.flatMap(section=>section.rows.map(row=>section.type+"-"+row.name));
  const allCollapsed=allCategoryKeys.length>0&&allCategoryKeys.every(key=>collapsedCategories.includes(key));
@@ -170,7 +184,7 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-subtle">Categorias e subcategorias por mês, separadas por tipo de movimentação.</p><button type="button" onClick={()=>setCollapsedCategories(allCollapsed?[]:allCategoryKeys)} className="rounded-full border border-white/90 bg-white/75 px-4 py-2 text-xs font-semibold text-muted shadow-sm backdrop-blur-xl transition hover:bg-white">{allCollapsed?"Expandir todas as subcategorias":"Recolher todas as subcategorias"}</button></div>
    {categoryRows.map(section=>{ const totalFill=section.type==="income"?"#DEEEE6":"#F4E1E3"; return <section key={section.type} className="surface p-4 md:p-5">
     <h3 className={`mb-1 text-lg font-semibold ${section.type==="income"?"text-income":"text-expense"}`}>{section.type==="income"?"Receitas":"Despesas"}</h3>
-    <p className="mb-4 text-xs text-subtle">Subcategorias abertas por padrão. Clique em cada categoria para recolher ou expandir.</p>
+    <p className="mb-4 text-xs text-subtle">Clique no nome da categoria para recolher ou expandir, e em um valor para ver os lançamentos que o compõem.</p>
    {/* Só a tabela rola para o lado; título e texto do cartão ficam parados. */}
    <div className="overflow-x-auto">
    <table className="w-full min-w-[1100px] border-collapse text-xs md:min-w-[1250px]">
@@ -186,9 +200,9 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
       const totalFill=section.type==="income"?"#DEEEE6":"#F4E1E3";
       return <Fragment key={key}><tr key={key} className="border-b border-line/70 font-semibold text-ink">
        <td className="sticky left-0 z-[1] w-[118px] min-w-[118px] max-w-[118px] break-words py-2 pr-3 shadow-[6px_0_8px_-6px_rgba(28,42,66,0.18)] md:w-auto md:min-w-[210px] md:max-w-none md:pr-4" style={{backgroundColor:categoryFill}}><button type="button" className="text-left hover:text-blue-700" onClick={()=>setCollapsedCategories(current=>expanded?[...current,key]:current.filter(k=>k!==key))}>{expanded?"▾":"▸"} {row.name}</button></td>
-       {row.months.map((v,i)=><td key={i} className="px-2 py-2 text-right" style={{backgroundColor:categoryFill}}>{v?money(v):"—"}</td>)}<td className="px-2 py-2 text-right" style={{backgroundColor:categoryFill}}>{money(totalFor(row.months))}</td><td className="px-2 py-2 text-right" style={{backgroundColor:categoryFill}}>{money(Math.round(totalFor(row.months)/monthsWithEntries))}</td>
+       {row.months.map((v,i)=><td key={i} className="px-2 py-2 text-right" style={{backgroundColor:categoryFill}}>{cell(v,()=>openDrill(section.type,row.name,null,i,v),true)}</td>)}<td className="px-2 py-2 text-right" style={{backgroundColor:categoryFill}}>{cell(totalFor(row.months),()=>openDrill(section.type,row.name,null,null,totalFor(row.months)),true)}</td><td className="px-2 py-2 text-right" style={{backgroundColor:categoryFill}}>{money(Math.round(totalFor(row.months)/monthsWithEntries))}</td>
       </tr>
-      {expanded&&Array.from(row.subs.entries()).sort((a,b)=>a[0].localeCompare(b[0],"pt-BR")).map(([name,values])=><tr key={key+"-"+name} className="border-b border-line/50 text-muted"><td className="sticky left-0 z-[1] w-[118px] min-w-[118px] max-w-[118px] break-words py-2 pl-3 pr-3 shadow-[6px_0_8px_-6px_rgba(28,42,66,0.18)] md:w-auto md:min-w-[210px] md:max-w-none md:pl-5 md:pr-4" style={{backgroundColor:subcategoryFill}}>{name}</td>{values.map((v,i)=><td key={i} className="px-2 py-2 text-right" style={{backgroundColor:subcategoryFill}}>{v?money(v):"—"}</td>)}<td className="px-2 py-2 text-right" style={{backgroundColor:subcategoryFill}}>{money(totalFor(values))}</td><td className="px-2 py-2 text-right" style={{backgroundColor:subcategoryFill}}>{money(Math.round(totalFor(values)/monthsWithEntries))}</td></tr>)}</Fragment>;
+      {expanded&&Array.from(row.subs.entries()).sort((a,b)=>a[0].localeCompare(b[0],"pt-BR")).map(([name,values])=><tr key={key+"-"+name} className="border-b border-line/50 text-muted"><td className="sticky left-0 z-[1] w-[118px] min-w-[118px] max-w-[118px] break-words py-2 pl-3 pr-3 shadow-[6px_0_8px_-6px_rgba(28,42,66,0.18)] md:w-auto md:min-w-[210px] md:max-w-none md:pl-5 md:pr-4" style={{backgroundColor:subcategoryFill}}>{name}</td>{values.map((v,i)=><td key={i} className="px-2 py-2 text-right" style={{backgroundColor:subcategoryFill}}>{cell(v,()=>openDrill(section.type,row.name,name,i,v))}</td>)}<td className="px-2 py-2 text-right" style={{backgroundColor:subcategoryFill}}>{cell(totalFor(values),()=>openDrill(section.type,row.name,name,null,totalFor(values)))}</td><td className="px-2 py-2 text-right" style={{backgroundColor:subcategoryFill}}>{money(Math.round(totalFor(values)/monthsWithEntries))}</td></tr>)}</Fragment>;
      })}
      <tr key={section.type+"-total"} className={`font-bold ${section.type==="income"?"text-income":"text-expense"}`}><td className="sticky left-0 z-[1] w-[118px] min-w-[118px] max-w-[118px] rounded-l-[10px] py-3 pl-3 shadow-[6px_0_8px_-6px_rgba(28,42,66,0.18)] md:w-auto md:min-w-[210px] md:max-w-none" style={{backgroundColor:totalFill}}><span className="md:hidden">TOTAL</span><span className="hidden md:inline">{section.type==="income"?"TOTAL RECEITAS":"TOTAL DESPESAS"}</span></td>{monthly.map((m,i)=><td key={i} className="px-2 py-3 text-right" style={{backgroundColor:totalFill}}>{money(section.type==="income"?m.income:m.expense)}</td>)}<td className="px-2 py-3 text-right" style={{backgroundColor:totalFill}}>{money(section.type==="income"?totalIncome:totalExpense)}</td><td className="px-2 py-3 text-right" style={{backgroundColor:totalFill}}>{money(Math.round((section.type==="income"?totalIncome:totalExpense)/monthsWithEntries))}</td></tr>
 
@@ -196,6 +210,29 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
    </table>
    </div>
    </section>})}
+  </div>}
+  {drill&&<div className="fixed inset-0 z-[75] flex items-end justify-center bg-[rgba(20,30,48,0.28)] backdrop-blur-[3px] md:items-center" onClick={()=>setDrill(null)} role="dialog" aria-modal="true" aria-label={"Lançamentos de "+drill.title}>
+   <div className="glass-strong flex max-h-[85vh] w-full max-w-2xl flex-col rounded-t-[28px] !bg-[rgba(250,251,253,0.95)] p-5 md:rounded-[28px]" onClick={event=>event.stopPropagation()}>
+    <div className="flex items-start justify-between gap-3"><div><h3 className="text-[17px] font-semibold text-ink">{drill.title}</h3><p className="mt-0.5 text-xs text-muted">{drill.items.length} lançamento(s){drill.assumedCents?" · inclui valor assumido por você":""}</p></div><button type="button" onClick={()=>setDrill(null)} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium">Fechar</button></div>
+    <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
+     <table className="w-full text-xs"><tbody>
+      {drill.items.map(item=>{const card=item.transaction.source==="csv";return <tr key={(card?"c":"t")+(item.transaction.externalId??item.transaction.id)} className="border-b border-line/60">
+       <td className="whitespace-nowrap py-2 pr-2 text-muted">{item.transaction.date.split("-").reverse().join("/")}</td>
+       <td className="py-2 pr-2"><span className="block text-[13px] text-ink">{item.transaction.displayDescription||item.transaction.description}</span><span className="text-[11px] text-subtle">{card?"Cartão":"Conta"}{item.subcategory?" · "+item.subcategory:""}</span></td>
+       <td className={`whitespace-nowrap py-2 text-right text-[13px] font-semibold tabular-nums ${item.signedAmount<0?"text-income":"text-ink"}`}>{money(item.signedAmount)}</td>
+       {onOpenItems&&<td className="py-2 pl-2 text-right"><button type="button" onClick={()=>{setDrill(null);onOpenItems(card?"cards":"transactions",drill.title,card?[]:[item.transaction.id],card?[String(item.transaction.externalId)]:[]);}} className="rounded-full px-2 py-1 text-[11px] font-medium text-muted hover:bg-white hover:text-ink" title={card?"Abrir em Cartões":"Abrir em Extratos"}>Abrir ›</button></td>}
+      </tr>;})}
+      {drill.assumedCents>0&&<tr className="border-b border-line/60"><td className="py-2 pr-2 text-muted">—</td><td className="py-2 pr-2 text-[13px] text-ink">Assumido por você (aba Família)</td><td className="whitespace-nowrap py-2 text-right text-[13px] font-semibold tabular-nums">{money(drill.assumedCents)}</td>{onOpenItems&&<td />}</tr>}
+     </tbody><tfoot><tr><td className="pt-3 text-[13px] font-semibold text-ink" colSpan={2}>Total</td><td className="pt-3 text-right text-[13px] font-bold tabular-nums text-ink">{money(drill.items.reduce((n,item)=>n+item.signedAmount,0)+drill.assumedCents)}</td>{onOpenItems&&<td />}</tr></tfoot></table>
+     {drill.items.some(item=>item.signedAmount<0)&&<p className="mt-2 text-[11px] text-subtle">Valores em verde são reembolsos ou estornos, que abatem do total.</p>}
+    </div>
+    {onOpenItems&&<div className="mt-4 flex flex-wrap gap-2 border-t border-line/60 pt-4">
+     {(()=>{const bank=drill.items.filter(item=>item.transaction.source!=="csv").map(item=>item.transaction.id);const cards=drill.items.filter(item=>item.transaction.source==="csv").map(item=>String(item.transaction.externalId));return <>
+      {bank.length>0&&<button type="button" onClick={()=>{setDrill(null);onOpenItems("transactions",drill.title,bank,[]);}} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Ver em Extratos ({bank.length})</button>}
+      {cards.length>0&&<button type="button" onClick={()=>{setDrill(null);onOpenItems("cards",drill.title,[],cards);}} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Ver em Cartões ({cards.length})</button>}
+     </>;})()}
+    </div>}
+   </div>
   </div>}
  </div>;
 }

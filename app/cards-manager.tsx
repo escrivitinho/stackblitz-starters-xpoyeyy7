@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { sortCategories } from "./lib/sort-categories";
 import { formatCents } from "./lib/money";
 import type { Category } from "./categories-manager";
@@ -123,7 +123,7 @@ export function parseNubankCsv(text: string): Draft[] {
   });
 }
 
-export default function CardsManager({ entries, onChange, categories, onCategoriesChange, descriptionRules = [], importOnly = false, driveFile }: { entries: CardEntry[]; onChange: (entries: CardEntry[]) => void; categories: Category[]; onCategoriesChange?: (categories: Category[]) => void; descriptionRules?: DescriptionRule[]; importOnly?: boolean; driveFile?: File | null }) {
+export default function CardsManager({ entries, onChange, categories, onCategoriesChange, descriptionRules = [], importOnly = false, driveFile, focusIds, focusNotice }: { focusIds?: string[]; focusNotice?: ReactNode;  entries: CardEntry[]; onChange: (entries: CardEntry[]) => void; categories: Category[]; onCategoriesChange?: (categories: Category[]) => void; descriptionRules?: DescriptionRule[]; importOnly?: boolean; driveFile?: File | null }) {
   const [openedCard, setOpenedCard] = useState<CardEntry["card"] | null>(null);
   const [openedInvoice, setOpenedInvoice] = useState<string | null>(null);
   const [showManualPurchase, setShowManualPurchase] = useState(false);
@@ -208,6 +208,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
     }
   };
   const filtered = entries.filter((entry) => {
+    if (focusIds && !focusIds.includes(entry.id)) return false;
     if (cardFilter !== "Todos" && entry.card !== cardFilter) return false;
     if (monthFilter !== "Todos" && !entry.date.startsWith(monthFilter)) return false;
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
@@ -410,6 +411,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
       </>}
       {entries.length > 0 && <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Movimentações dos cartões</h3>
+        {focusNotice}
         <p className="mt-2 text-sm text-subtle">Consulte as movimentações e suas classificações. Clique em um lançamento para editar tipo, categoria e subcategoria. Pagamentos e estornos não recebem sugestões. As alterações são salvas automaticamente.</p>
         <div className="mt-5 flex flex-wrap gap-3">
           <label className="text-xs text-muted">Cartão<select aria-label="Filtrar cartão" className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm" value={cardFilter} onChange={(e) => setCardFilter(e.target.value)}><option>Todos</option><option>Nubank Crédito</option><option>Inter Crédito</option></select></label>

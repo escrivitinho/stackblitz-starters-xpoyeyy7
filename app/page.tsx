@@ -320,6 +320,17 @@ function transactionRowStyle(type: TransactionType, locked: boolean): React.CSSP
   };
 }
 
+/** Aviso de filtro vindo do relatório, com volta ao relatório e opção de ver tudo. */
+function ReportFocusChip({ label, onBack, onClear }: { label: string; onBack: () => void; onClear: () => void }) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-[13px] text-ink">
+      <span className="min-w-0 flex-1">Do relatório: <b>{label}</b></span>
+      <button type="button" onClick={onBack} className="rounded-full border border-line bg-white px-3 py-1 text-[12px] font-medium">‹ Voltar ao relatório</button>
+      <button type="button" onClick={onClear} className="rounded-full px-3 py-1 text-[12px] font-medium text-muted hover:text-ink">Ver todos</button>
+    </div>
+  );
+}
+
 function Home() {
   const cloudToken = useMoneoToken();
   const signOut = useMoneoSignOut();
@@ -534,6 +545,16 @@ function Home() {
     ).length === 1);
 
   const [transactionColumnFilters, setTransactionColumnFilters] = useState({ date: "", description: "", category: "", amount: "" });
+  // Vindo do relatório: mostra exatamente os lançamentos que compõem um valor.
+  const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[] } | null>(null);
+  function openFromReport(target: "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[]) {
+    setReportFocus({ label, transactionIds, cardIds });
+    setReconciliationFilter("all"); setTransactionTypeFilter("all"); setTransactionMonthFilter("");
+    setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" });
+    setTransactionTab("all"); setSelectedTransactionIds([]); setSelectedAccountId(null);
+    setActive(target === "transactions" ? "Lançamentos · Extratos" : "Lançamentos · Cartões");
+    window.scrollTo({ top: 0 });
+  }
   const [transactionSort, setTransactionSort] = useState<"date" | "description" | "category" | "amount">("date");
   const [transactionSortDirection, setTransactionSortDirection] = useState<"asc" | "desc">("desc");
   function changeTransactionSort(column: "date" | "description" | "category" | "amount") {
@@ -541,6 +562,7 @@ function Home() {
     else { setTransactionSort(column); setTransactionSortDirection(column === "date" ? "desc" : "asc"); }
   }
   const filteredTransactions = transactions.filter((item) =>
+    (!reportFocus || reportFocus.transactionIds.includes(item.id)) &&
     (reconciliationFilter === "all" || (reconciliationFilter === "locked" ? lockedTransactionIds.includes(item.id) : !lockedTransactionIds.includes(item.id))) &&
     (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!item.categoryId || !item.subcategoryId || normalizedExcelText(item.group) === "outros" || normalizedExcelText(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
     (!transactionMonthFilter || item.date.startsWith(transactionMonthFilter)) &&
@@ -988,6 +1010,7 @@ const accountsWithBalance = accounts.filter(
   }
 
   function goToPage(page: string) {
+    setReportFocus(null);
     setActive(page);
     setSelectedAccountId(null);
     setShowAccountForm(false);
@@ -1888,6 +1911,7 @@ if (amountCents <= 0) {
                 <p className="mt-1 text-xs text-subtle">
                   Exibindo {filteredTransactions.length} de {transactions.length} movimentação(ões)
                 </p>
+                {reportFocus && <ReportFocusChip label={reportFocus.label} onBack={() => { setReportFocus(null); setActive("Relatórios"); }} onClear={() => setReportFocus(null)} />}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A tratar" : "Concluídos"}</button>)}</div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -2407,7 +2431,8 @@ if (amountCents <= 0) {
         {active === "Investimentos" && <InvestmentsManager accounts={accounts.map(({ id, name }) => ({ id, name }))} items={investments} onChange={setInvestments} />}
 
         {active === "Lançamentos · Cartões" && (
-          <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories} />
+          <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories}
+            focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} onBack={() => { setReportFocus(null); setActive("Relatórios"); }} onClear={() => setReportFocus(null)} />} />
         )}
         {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} />}
 
@@ -2426,7 +2451,7 @@ if (amountCents <= 0) {
           </div>
         )}
 
-        {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} />}
+        {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} onOpenItems={openFromReport} />}
 
         {active === "Configurações" && (
           <div className="surface p-6">
