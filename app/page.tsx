@@ -61,6 +61,7 @@ import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey } from "./drive-settings";
 import { byName, sortCategories } from "./lib/sort-categories";
+import MonthInput from "./lib/month-input";
 import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumptions } from "./lib/report-items";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport from "./monthly-report";
@@ -1898,8 +1899,8 @@ if (amountCents <= 0) {
                   </div>
                   <label className="flex items-center gap-2 rounded-2xl border border-white/90 bg-white/65 px-3 py-2 backdrop-blur-xl">
                     <span className="text-xs font-medium text-muted">Mês</span>
-                    <input type="month" value={transactionMonthFilter} onChange={(event) => setTransactionMonthFilter(event.target.value)}
-                      aria-label="Filtrar lançamentos por mês" className="min-w-0 bg-transparent text-sm text-ink outline-none" />
+                    <MonthInput value={transactionMonthFilter} onChange={setTransactionMonthFilter}
+                      aria-label="Filtrar lançamentos por mês (MM/AAAA)" className="w-[76px] min-w-0 bg-transparent text-sm text-ink outline-none" />
                     {transactionMonthFilter && <button type="button" onClick={() => setTransactionMonthFilter("")} className="text-xs font-medium text-subtle hover:text-ink">Limpar</button>}
                   </label>
                 </div>

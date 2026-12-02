@@ -372,7 +372,8 @@ export default function CardsManager({ entries, onChange, categories, onCategori
             {([1, 2] as const).map((offset) => {
               const [year, month] = manualDate.split("-").map(Number);
               const valid = Number.isInteger(year) && Number.isInteger(month) && month >= 1 && month <= 12;
-              const label = valid ? new Date(Date.UTC(year, month + offset - 1, 1)).toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }) : offset === 1 ? "Próxima fatura" : "Fatura posterior";
+              const invoiceDate = valid ? new Date(Date.UTC(year, month + offset - 1, 1)) : null;
+              const label = invoiceDate ? String(invoiceDate.getUTCMonth() + 1).padStart(2, "0") + "/" + invoiceDate.getUTCFullYear() : offset === 1 ? "Próxima fatura" : "Fatura posterior";
               return <button key={offset} type="button" aria-pressed={manualInvoiceOffset === offset} onClick={() => setManualInvoiceOffset(offset)}
                 className={`min-h-12 w-44 rounded-2xl border px-4 py-3 text-sm font-semibold backdrop-blur-xl ${manualInvoiceOffset === offset ? "border-sky-400/80 bg-sky-200/75 text-sky-950 shadow-md" : "border-white/80 bg-white/60 text-muted"}`}>{label}{manualInvoiceOffset === offset ? " ✓" : ""}</button>;
             })}
