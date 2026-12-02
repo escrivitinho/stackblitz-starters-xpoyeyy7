@@ -1,5 +1,6 @@
 import './globals.css';
 import type { Metadata } from 'next';
+import UpdateNotice from './lib/update-notice';
 
 export const metadata: Metadata = {
   title: 'MONEO',
@@ -28,7 +29,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt-BR">
-      <body>{children}</body>
+      <body>{children}<UpdateNotice /></body>
     </html>
   );
 }
