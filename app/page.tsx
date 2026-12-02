@@ -65,6 +65,7 @@ import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./d
 import { byName, sortCategories } from "./lib/sort-categories";
 import MonthInput from "./lib/month-input";
 import Reconcile, { type ReconcileResult } from "./reconcile";
+import { saveState } from "./lib/save-state";
 import UnifiedTransactions from "./unified-transactions";
 import MobilePreview from "./lib/mobile-preview";
 import { isMobilePreview } from "./lib/preview";
@@ -765,6 +766,7 @@ function Home() {
     if(lastPayload.current===cloudPayload)return;
     lastPayload.current=cloudPayload;
     cloudQueued.current=cloudPayload;
+    saveState.pending=true;
     const timer=window.setTimeout(()=>{void flush();},600);
     return ()=>window.clearTimeout(timer);
     async function flush(){
@@ -791,8 +793,10 @@ function Home() {
           }
           setCloudStatus("Salvo no Supabase");
         }
+        if(!cloudQueued.current)saveState.pending=false;
       }catch(e){
         cloudBlocked.current=true;
+        saveState.error=true;
         setCloudStatus("Erro ao salvar");
         setCloudError((e instanceof Error?e.message:"Falha ao salvar")+". Não continue editando; preserve esta aba e recarregue somente após conferir os dados.");
       }finally{cloudSaving.current=false;}
