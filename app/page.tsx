@@ -62,6 +62,8 @@ import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./drive-settings";
 import { byName, sortCategories } from "./lib/sort-categories";
 import MonthInput from "./lib/month-input";
+import MobilePreview from "./lib/mobile-preview";
+import { isMobilePreview } from "./lib/preview";
 import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumptions } from "./lib/report-items";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport from "./monthly-report";
@@ -299,6 +301,7 @@ function NavIcon({ name }: { name: string }) {
     "Configurações": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 12l1.8-1-1.6-2.8-2 .5a6.5 6.5 0 0 0-1.6-.9L15 5.8h-3.2l-.6 2a6.5 6.5 0 0 0-1.6.9l-2-.5L6 11l1.6 1-1.6 1 1.6 2.8 2-.5c.5.4 1 .7 1.6.9l.6 2H15l.6-2c.6-.2 1.1-.5 1.6-.9l2 .5L20.8 13z",
     "Sair": "M14 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h9",
     "Mais": "M6 12h.01M12 12h.01M18 12h.01",
+    "Celular": "M8 3.5h8A1.5 1.5 0 0 1 17.5 5v14a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 19V5A1.5 1.5 0 0 1 8 3.5zM11 17.5h2",
   };
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[19px] w-[19px] shrink-0" fill="none" stroke="currentColor" strokeWidth={name === "Mais" ? 3 : 1.7} strokeLinecap="round" strokeLinejoin="round">
@@ -349,6 +352,9 @@ function Home() {
   }, [active]);
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
+  useEffect(() => { setPreviewMode(isMobilePreview()); }, []);
   const [showColumnFilters, setShowColumnFilters] = useState(false);
 
   const [accounts, setAccounts] = useState<Account[]>(initialAccounts);
@@ -689,7 +695,8 @@ function Home() {
   const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions});
   const lastPayload = useRef<string | null>(null);
   useEffect(()=>{
-    if (!storageLoaded || cloudBlocked.current || !cloudUrl || !cloudKey || cloudRevision.current===null) return;
+    // Na pré-visualização do celular nada é gravado: quem salva é a janela principal.
+    if (!storageLoaded || cloudBlocked.current || !cloudUrl || !cloudKey || cloudRevision.current===null || isMobilePreview()) return;
     // A carga inicial não deve disparar gravação.
     if(lastPayload.current===null){lastPayload.current=cloudPayload;return;}
     if(lastPayload.current===cloudPayload)return;
@@ -832,6 +839,7 @@ const accountsWithBalance = accounts.filter(
     setBackupMessage("");
     let savingStarted = false;
     try {
+      if (isMobilePreview()) throw new Error("Na pré-visualização do celular nada é salvo. Restaure o backup na janela principal.");
       if (!cloudUrl || !cloudKey || cloudRevision.current === null) throw new Error("Banco online não carregado. Recarregue a página antes de restaurar.");
       if (cloudBlocked.current) throw new Error("O salvamento online está interrompido por um erro anterior. Recarregue a página e confira os dados antes de restaurar.");
       if (cloudSaving.current || cloudQueued.current || lastPayload.current !== cloudPayload) throw new Error("Há alterações sendo salvas no Supabase. Aguarde a mensagem \"Salvo no Supabase\" e tente de novo.");
@@ -1431,14 +1439,20 @@ if (amountCents <= 0) {
             className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${active === "Configurações" ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
             <NavIcon name="Configurações" /> Configurações
           </button>
+          <button type="button" onClick={() => setMobilePreviewOpen(true)} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
+            <NavIcon name="Celular" /> Ver como celular
+          </button>
           <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
             <NavIcon name="Sair" /> Sair da conta
           </button>
         </div>
       </aside>
 
+      {mobilePreviewOpen && <MobilePreview onClose={() => setMobilePreviewOpen(false)} />}
+      {previewMode && <div role="status" className="glass-strong pointer-events-none fixed left-1/2 top-2 z-[70] -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold text-muted">Pré-visualização · nada é salvo</div>}
+
       {/* BARRA DE ABAS (celular): vidro flutuante na base da tela */}
-      <nav aria-label="Menu principal" className="glass-strong fixed inset-x-3 bottom-3 z-40 flex items-stretch justify-around rounded-[24px] px-1.5 py-1.5 md:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
+      <nav aria-label="Menu principal" className="glass-strong fixed inset-x-3 bottom-3 z-[55] flex items-stretch justify-around rounded-[24px] px-1.5 py-1.5 md:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
         {([["Visão geral","Início"],["Lançamentos · Extratos","Extratos"],["Lançamentos · Cartões","Cartões"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
           <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
             className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
@@ -1453,7 +1467,7 @@ if (amountCents <= 0) {
         </button>
       </nav>
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-30 bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
+        <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
           <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
             {["Categorias","Contas","Cartões","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}

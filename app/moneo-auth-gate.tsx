@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { isMobilePreview } from "./lib/preview";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -82,6 +83,21 @@ export default function MoneoAuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!url || !key) { setState("unconfigured"); return; }
+    // Pré-visualização do celular: usa a sessão da janela principal sem renovar nem gravar nada.
+    if (isMobilePreview()) {
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(sessionKey) || "null") as Session | null;
+        if (saved?.access_token && saved.expires_at > Date.now() / 1000 + 60) {
+          sessionRef.current = saved;
+          setAccessToken(saved.access_token);
+          setState("authorized");
+          return;
+        }
+      } catch { /* cai no aviso abaixo */ }
+      setError("A sessão da janela principal expirou. Feche a pré-visualização, recarregue o MONEO e abra de novo.");
+      setState("signed-out");
+      return;
+    }
     let cancelled = false;
     async function restore() {
       const hash = new URLSearchParams(window.location.hash.slice(1));
@@ -145,6 +161,7 @@ export default function MoneoAuthGate({ children }: { children: ReactNode }) {
   }, [state, sessionExpiry]);
 
   async function signOut() {
+    if (isMobilePreview()) return; // sair na pré-visualização encerraria a sessão da janela principal
     const token = sessionRef.current?.access_token;
     clearSession();
     setError("");
