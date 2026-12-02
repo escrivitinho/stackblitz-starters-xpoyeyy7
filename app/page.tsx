@@ -575,6 +575,10 @@ function Home() {
   }
   function saveEdit() {
     if (editId === null || isTransactionLocked(editId)) { setEditId(null); return; }
+    if ((editItem?.type === "income" || editItem?.type === "expense") && editAsTransfer && editItem.internalTransferPairId) {
+      setEditTransferError("Este lançamento já está vinculado a outro como transferência. Desfaça o vínculo antes de convertê-lo, para não descontar o valor duas vezes.");
+      return;
+    }
     if (editItem?.type === "income" && editAsTransfer) {
       const origin = Number(editTransferDestination);
       if (!accounts.some(account => account.id === origin) || origin === editItem.accountId) { setEditTransferError("Selecione uma conta de origem diferente da conta de entrada."); return; }

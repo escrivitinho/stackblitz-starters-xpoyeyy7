@@ -260,7 +260,12 @@ export default function DriveSettings(props: Props) {
       const knownDetails = new Set<string>();
       const detailKey = (accountId: number, date: string, type: string, cents: number, description: string) => [accountId, date, type, cents, normalizeText(description)].join("|");
       for (const item of [...data.transactions, ...data.pendingTransactions]) {
-        if (item.type === "transfer") continue;
+        if (item.importHash) knownIds.add(item.importHash);
+        // Lançamentos convertidos em transferência mantêm o identificador do banco: não podem voltar como novos.
+        if (item.type === "transfer") {
+          if (item.externalId) { knownIds.add(ofxImportKey(item.fromAccountId, item.externalId)); knownIds.add(ofxImportKey(item.toAccountId, item.externalId)); }
+          continue;
+        }
         if (item.externalId) knownIds.add(ofxImportKey(item.accountId, item.externalId));
         if (item.importHash) knownIds.add(item.importHash);
         knownDetails.add(detailKey(item.accountId, item.date, item.type, item.amountCents, item.description));
