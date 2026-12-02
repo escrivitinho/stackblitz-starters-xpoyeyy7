@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Category } from "./categories-manager";
 import type { Transaction } from "./transactions";
 import { parseNubankCsv, type CardEntry } from "./cards-manager";
+import { extractPdfItems, parseCaixaAppPdf, caixaPdfKey, type CaixaPdfResult } from "./lib/caixa-pdf";
 
 const CLIENT_ID = "268082285521-ibocgv8kmj8rsgvthd8svjlvp6cg8knm.apps.googleusercontent.com";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
@@ -37,7 +38,8 @@ export const isLegacyCaixaId = (externalId: string | undefined) => Boolean(exter
 
 type DriveItem = { id: string; name: string; mimeType?: string; size?: string; modifiedTime?: string };
 type SourceFolder = { id: string; path: string; kind: "ofx" | "csv"; bank?: string };
-type DriveFile = { id: string; name: string; size?: string; modifiedTime?: string; path: string; kind: "ofx" | "csv"; bank?: string };
+type FileKind = "ofx" | "csv" | "pdf";
+type DriveFile = { id: string; name: string; size?: string; modifiedTime?: string; path: string; kind: FileKind; bank?: string };
 type Summary = {
   dryRun: boolean;
   years: string[];
@@ -74,6 +76,16 @@ async function driveList(token: string, query: string): Promise<DriveItem[]> {
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const childFolders = (token: string, parent: string) =>
   driveList(token, "'" + parent + "' in parents and mimeType = '" + FOLDER_MIME + "' and trashed = false");
+
+async function downloadBytes(token: string, file: DriveFile): Promise<ArrayBuffer> {
+  if (file.size && Number(file.size) > MAX_FILE_BYTES) throw new Error("arquivo acima de 5 MB");
+  const response = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(file.id) + "?alt=media", { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+  if (response.status === 401) throw new DriveAuthError("A autorização do Google Drive expirou.");
+  if (!response.ok) throw new Error("falha na leitura (HTTP " + response.status + ")");
+  const buffer = await response.arrayBuffer();
+  if (buffer.byteLength > MAX_FILE_BYTES) throw new Error("arquivo acima de 5 MB");
+  return buffer;
+}
 
 async function downloadText(token: string, file: DriveFile): Promise<string> {
   if (file.size && Number(file.size) > MAX_FILE_BYTES) throw new Error("arquivo acima de 5 MB");
@@ -245,14 +257,99 @@ export default function DriveSettings(props: Props) {
             if (depth === 0 && /^20\d{2}$/.test(item.name)) await collect(item.id, path + " / " + item.name, 1);
             continue;
           }
-          if (!item.name.toLowerCase().endsWith("." + source.kind)) continue;
-          files.push({ id: item.id, name: item.name, size: item.size, modifiedTime: item.modifiedTime, path, kind: source.kind, bank: source.bank });
+          // Na pasta da Caixa também vale o extrato em PDF do aplicativo, que traz o nome das pessoas nos Pix.
+          const extension = item.name.toLowerCase().split(".").pop();
+          const isCaixaPdf = source.bank === "CAIXA" && extension === "pdf";
+          if (!isCaixaPdf && extension !== source.kind) continue;
+          files.push({ id: item.id, name: item.name, size: item.size, modifiedTime: item.modifiedTime, path, kind: isCaixaPdf ? "pdf" : source.kind, bank: source.bank });
         }
       };
       await collect(source.id, source.path, 0);
     }
     files.sort((a, b) => a.path.localeCompare(b.path) || a.name.localeCompare(b.name));
     return { years: yearFolders.map((item) => item.name.replace("FINANCEIRO ", "")), missing, files };
+  }
+
+  // O que já existe no MONEO: lançamentos, pendências e itens descartados ou excluídos por você.
+  function buildKnown(data: Props) {
+    const dismissed = new Set(data.dismissedImportKeys);
+    const caixaAccountId = data.accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === "CAIXA")?.id;
+    const knownIds = new Set<string>();
+    const knownDetails = new Set<string>();
+    // A descrição do PDF da Caixa traz "Tipo · Nome"; para comparar com o OFX vale só o tipo.
+    const detailKey = (accountId: number, date: string, type: string, cents: number, description: string) => [accountId, date, type, cents, normalizeText(description.split(" · ")[0])].join("|");
+    for (const item of [...data.transactions, ...data.pendingTransactions]) {
+      if (item.importHash) knownIds.add(item.importHash);
+      // Lançamentos convertidos em transferência mantêm o identificador do banco: não podem voltar como novos.
+      if (item.type === "transfer") {
+        if (item.externalId) { knownIds.add(ofxImportKey(item.fromAccountId, item.externalId)); knownIds.add(ofxImportKey(item.toAccountId, item.externalId)); }
+        if (isLegacyCaixaId(item.externalId)) for (const side of [item.fromAccountId, item.toAccountId]) if (side === caixaAccountId) knownIds.add(ofxImportKey(side, caixaImportId(item.date, item.externalId!, item.amountCents, 1)));
+        continue;
+      }
+      if (item.externalId) knownIds.add(ofxImportKey(item.accountId, item.externalId));
+      if (item.accountId === caixaAccountId && isLegacyCaixaId(item.externalId)) knownIds.add(ofxImportKey(item.accountId, caixaImportId(item.date, item.externalId!, item.amountCents, 1)));
+      knownDetails.add(detailKey(item.accountId, item.date, item.type, item.amountCents, item.description));
+    }
+    return { dismissed, caixaAccountId, knownIds, knownDetails, detailKey };
+  }
+
+  /** Lançamentos de um extrato em PDF da Caixa: sem identificador do banco, a chave é data, valor, descrição e ordem. */
+  function stageCaixaPdf(parsed: CaixaPdfResult, accountId: number, known: ReturnType<typeof buildKnown>, categories: Category[], result: Summary, staged: Transaction[], pending: Transaction[]) {
+    const occurrences = new Map<string, number>();
+    for (const entry of parsed.entries) {
+      const type = entry.amountCents >= 0 ? "income" : "expense";
+      const amountCents = Math.abs(entry.amountCents);
+      const base = entry.date + "|" + entry.amountCents + "|" + normalizeText(entry.description);
+      const occurrence = (occurrences.get(base) ?? 0) + 1;
+      occurrences.set(base, occurrence);
+      const key = caixaPdfKey(accountId, entry, occurrence);
+      if (known.dismissed.has(key)) { result.ofxDismissed++; continue; }
+      if (known.knownIds.has(key)) { result.ofxExisting++; continue; }
+      const details = known.detailKey(accountId, entry.date, type, amountCents, entry.description);
+      const category = categories.find((item) => item.type === type && item.name === "Outros") || categories.find((item) => item.type === type);
+      const draft: Transaction = {
+        id: 0, date: entry.date, type, accountId, amountCents, description: entry.description,
+        group: category?.name || "Outros", subcategory: category?.subcategories[0]?.name || "Outros",
+        categoryId: category?.id, subcategoryId: category?.subcategories[0]?.id,
+        source: "ofx", importHash: key,
+      };
+      // Igual a algo já lançado (por exemplo, vindo do OFX do mesmo mês): vai para Pendentes verificação.
+      if (known.knownDetails.has(details)) { pending.push(draft); result.ofxPending++; }
+      else { staged.push(draft); result.ofxNew++; }
+      known.knownIds.add(key);
+      known.knownDetails.add(details);
+    }
+  }
+
+  function applyImport(staged: Transaction[], pending: Transaction[], cardAdditions: CardEntry[]) {
+    // Tudo é aplicado só no fim, de uma vez: uma falha no meio não deixa importação pela metade.
+    const current = latest.current;
+    const baseId = Math.max(Date.now(), ...current.transactions.map((item) => item.id + 1), ...current.pendingTransactions.map((item) => item.id + 1));
+    if (staged.length) current.onImport(staged.map((item, index) => ({ ...item, id: baseId + index })));
+    if (pending.length) current.onPending(pending.map((item, index) => ({ ...item, id: baseId + staged.length + index })));
+    if (cardAdditions.length) current.onCardImport(cardAdditions);
+  }
+
+  /** Envio manual do PDF da Caixa (útil quando o extrato foi salvo pelo celular). */
+  async function importCaixaPdfFile(file: File | undefined) {
+    if (!file || running) return;
+    setRunning(true); setSummary(null); setError(""); setProgress("Lendo " + file.name + "…");
+    try {
+      if (file.size > MAX_FILE_BYTES) throw new Error("O arquivo excede 5 MB.");
+      const data = latest.current;
+      const known = buildKnown(data);
+      if (known.caixaAccountId === undefined) throw new Error("Nenhuma conta chamada Caixa no MONEO.");
+      const parsed = parseCaixaAppPdf(await extractPdfItems(await file.arrayBuffer()));
+      const result: Summary = { dryRun: false, years: [], missingFolders: [], files: [], ofxNew: 0, ofxExisting: 0, ofxPending: 0, ofxDismissed: 0, emptyFiles: [], cardNew: 0, cardExisting: 0, problems: [] };
+      const staged: Transaction[] = [], pending: Transaction[] = [];
+      stageCaixaPdf(parsed, known.caixaAccountId, known, data.categories, result, staged, pending);
+      applyImport(staged, pending, []);
+      setSummary(result);
+    } catch (cause) {
+      setError("Não foi possível importar o PDF: " + (cause instanceof Error ? cause.message : "erro de leitura") + ". Nada foi importado.");
+    } finally {
+      setRunning(false); setProgress("");
+    }
   }
 
   async function run(accessToken: string, dryRun: boolean) {
@@ -265,25 +362,7 @@ export default function DriveSettings(props: Props) {
       const data = latest.current;
       const result: Summary = { dryRun, years: found.years, missingFolders: found.missing, files: found.files, ofxNew: 0, ofxExisting: 0, ofxPending: 0, ofxDismissed: 0, emptyFiles: [], cardNew: 0, cardExisting: 0, problems: [] };
 
-      // O que já existe no MONEO: lançamentos, pendências e itens descartados ou excluídos por você.
-      const dismissed = new Set(data.dismissedImportKeys);
-      const caixaAccountId = data.accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === "CAIXA")?.id;
-      const knownIds = new Set<string>();
-      const knownDetails = new Set<string>();
-      const detailKey = (accountId: number, date: string, type: string, cents: number, description: string) => [accountId, date, type, cents, normalizeText(description)].join("|");
-      for (const item of [...data.transactions, ...data.pendingTransactions]) {
-        if (item.importHash) knownIds.add(item.importHash);
-        // Lançamentos convertidos em transferência mantêm o identificador do banco: não podem voltar como novos.
-        if (item.type === "transfer") {
-          if (item.externalId) { knownIds.add(ofxImportKey(item.fromAccountId, item.externalId)); knownIds.add(ofxImportKey(item.toAccountId, item.externalId)); }
-          if (isLegacyCaixaId(item.externalId)) for (const side of [item.fromAccountId, item.toAccountId]) if (side === caixaAccountId) knownIds.add(ofxImportKey(side, caixaImportId(item.date, item.externalId!, item.amountCents, 1)));
-          continue;
-        }
-        if (item.externalId) knownIds.add(ofxImportKey(item.accountId, item.externalId));
-        if (item.accountId === caixaAccountId && isLegacyCaixaId(item.externalId)) knownIds.add(ofxImportKey(item.accountId, caixaImportId(item.date, item.externalId!, item.amountCents, 1)));
-        if (item.importHash) knownIds.add(item.importHash);
-        knownDetails.add(detailKey(item.accountId, item.date, item.type, item.amountCents, item.description));
-      }
+      const { dismissed, caixaAccountId, knownIds, knownDetails, detailKey } = buildKnown(data);
       const { accounts, categories } = data;
       const fallbackCategory = (type: "income" | "expense") => categories.find((item) => item.type === type && item.name === "Outros") || categories.find((item) => item.type === type);
       const staged: Transaction[] = [];
@@ -344,6 +423,21 @@ export default function DriveSettings(props: Props) {
         }
       }
 
+      const pdfFiles = found.files.filter((file) => file.kind === "pdf");
+      for (let index = 0; index < pdfFiles.length; index++) {
+        const file = pdfFiles[index];
+        setProgress("Lendo extrato em PDF " + (index + 1) + " de " + pdfFiles.length + ": " + file.name);
+        const account = accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === file.bank);
+        if (!account) { result.problems.push(file.path + " / " + file.name + ": nenhuma conta chamada " + file.bank + " no MONEO"); continue; }
+        try {
+          const parsed = parseCaixaAppPdf(await extractPdfItems(await downloadBytes(accessToken, file)));
+          stageCaixaPdf(parsed, account.id, { dismissed, caixaAccountId, knownIds, knownDetails, detailKey }, categories, result, staged, pending);
+        } catch (cause) {
+          if (cause instanceof DriveAuthError) throw cause;
+          result.problems.push(file.path + " / " + file.name + ": " + (cause instanceof Error ? cause.message : "erro de leitura"));
+        }
+      }
+
       const knownCards = new Set(data.cardEntries.map((entry) => entry.importKey));
       const cardAdditions: CardEntry[] = [];
       const csvFiles = found.files.filter((file) => file.kind === "csv");
@@ -364,14 +458,7 @@ export default function DriveSettings(props: Props) {
         }
       }
 
-      if (!dryRun) {
-        // Tudo é aplicado só no fim, de uma vez: uma falha no meio não deixa importação pela metade.
-        const current = latest.current;
-        const baseId = Math.max(Date.now(), ...current.transactions.map((item) => item.id + 1), ...current.pendingTransactions.map((item) => item.id + 1));
-        if (staged.length) current.onImport(staged.map((item, index) => ({ ...item, id: baseId + index })));
-        if (pending.length) current.onPending(pending.map((item, index) => ({ ...item, id: baseId + staged.length + index })));
-        if (cardAdditions.length) current.onCardImport(cardAdditions);
-      }
+      if (!dryRun) applyImport(staged, pending, cardAdditions);
       setSummary(result);
     } catch (cause) {
       if (cause instanceof DriveAuthError) { saveToken(null); setError("A autorização do Google Drive expirou. Clique de novo no botão para reautorizar. Nada foi importado."); }
@@ -396,8 +483,12 @@ export default function DriveSettings(props: Props) {
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="button" disabled={!sdkReady || running} onClick={() => start(false)} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{running ? "Importando…" : "Importar do Drive"}</button>
         <button type="button" disabled={!sdkReady || running} onClick={() => start(true)} className="rounded-xl border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink disabled:opacity-50">Só verificar, sem importar</button>
+        <label className={`rounded-xl border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink ${running ? "pointer-events-none opacity-50" : "cursor-pointer"}`}>
+          Enviar PDF da Caixa
+          <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={running} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void importCaixaPdfFile(file); }} />
+        </label>
       </div>
-      <p className="mt-2 text-xs text-subtle">A permissão do Google é só de leitura. Movimentações sem identificador do banco ou iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>
+      <p className="mt-2 text-xs text-subtle">Na pasta da Caixa, além do OFX, vale o extrato em PDF do aplicativo (Extrato por Período), que traz o nome das pessoas nos Pix. A permissão do Google é só de leitura. Movimentações sem identificador do banco ou iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>
       {progress && <p role="status" className="mt-3 text-sm text-muted">{progress}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-rose-600">{error}</p>}
       {s && <div className="mt-4 rounded-2xl border border-line bg-white/90 p-4 text-sm text-ink">

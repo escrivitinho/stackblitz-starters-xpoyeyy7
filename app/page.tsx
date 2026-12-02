@@ -487,7 +487,7 @@ function Home() {
     if (item.type === "transfer" || item.source !== "ofx") return;
     const isCaixa = accounts.find((account) => account.id === item.accountId)?.name.toLocaleUpperCase("pt-BR") === "CAIXA";
     const externalId = isCaixa && isLegacyCaixaId(item.externalId) ? caixaImportId(item.date, item.externalId!, item.amountCents, 1) : item.externalId;
-    const key = externalId ? ofxImportKey(item.accountId, externalId) : item.importHash?.startsWith("ofx-sem-id:") ? item.importHash : undefined;
+    const key = externalId ? ofxImportKey(item.accountId, externalId) : item.importHash?.startsWith("ofx-sem-id:") || item.importHash?.startsWith("caixa-pdf:") ? item.importHash : undefined;
     if (key) setDismissedImportKeys((current) => current.includes(key) ? current : [...current, key]);
   }
   function classifyImported(item: Transaction): Transaction {
@@ -1794,7 +1794,6 @@ if (amountCents <= 0) {
                 ["transfers", `Possíveis transferências (${transferSuggestions.length})`],
               ] as const).map(([tab, label]) => (
                 <button key={tab} type="button" onClick={() => setTransactionTab(tab)}
-                  aria-pressed={transactionTab === tab}
                   role="tab" aria-selected={transactionTab === tab}
                   className={`flex-1 rounded-[12px] px-4 py-2 text-[13px] font-semibold sm:flex-none ${transactionTab === tab ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`}>
                   {label}
