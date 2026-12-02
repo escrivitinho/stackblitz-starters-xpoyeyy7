@@ -2,49 +2,110 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * MONEO · linguagem visual
+ * Vidro só na camada de navegação e controles (barra lateral, barras de abas, barras de ação, avisos).
+ * O conteúdo fica em superfícies claras e calmas, para os números lerem bem.
+ */
 :root {
   color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+  --ink: 29 41 61;
+  --muted: 88 102 122;
+  --subtle: 130 142 160;
+  --line: 222 228 237;
+  --primary: 36 56 87;
+  --income: 26 127 86;
+  --expense: 186 70 82;
+  --radius-card: 22px;
+  --radius-control: 12px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
 }
 
 body {
   margin: 0;
-  color: #30343b;
-  background: #f5f5f7;
+  color: rgb(var(--ink));
+  background: #eef1f6;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 1;
 }
 
+/* Fundo com cor suficiente para o vidro ter o que refratar. */
 .moneo-app {
-  background:
-    radial-gradient(ellipse at 15% 8%, rgba(214, 223, 238, .58), transparent 45%),
-    radial-gradient(ellipse at 85% 82%, rgba(230, 221, 241, .42), transparent 48%),
-    #f5f5f7;
+  background-color: #eef1f6;
+  background-image:
+    radial-gradient(60rem 40rem at 8% -10%, rgba(132, 168, 230, .55), transparent 60%),
+    radial-gradient(50rem 36rem at 100% 0%, rgba(190, 170, 238, .42), transparent 62%),
+    radial-gradient(56rem 40rem at 70% 110%, rgba(248, 196, 172, .36), transparent 60%),
+    radial-gradient(40rem 30rem at 0% 100%, rgba(146, 212, 198, .32), transparent 60%);
+  background-attachment: fixed;
 }
 
-.moneo-sidebar {
-  border-right: 1px solid rgba(255, 255, 255, .8);
-  box-shadow: 8px 0 38px rgba(60, 67, 86, .035);
-  -webkit-backdrop-filter: blur(30px) saturate(155%);
-  backdrop-filter: blur(30px) saturate(155%);
+@layer components {
+  /* Vidro: translúcido, desfoque com saturação, borda clara e brilho na aresta superior. */
+  .glass {
+    background: rgba(255, 255, 255, .52);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    backdrop-filter: blur(28px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, .72);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .95),
+      inset 0 -1px 0 rgba(255, 255, 255, .25),
+      0 0 0 .5px rgba(28, 42, 66, .05),
+      0 10px 34px rgba(28, 42, 66, .08);
+  }
+  .glass-strong {
+    background: rgba(250, 251, 253, .74);
+    -webkit-backdrop-filter: blur(32px) saturate(190%);
+    backdrop-filter: blur(32px) saturate(190%);
+    border: 1px solid rgba(255, 255, 255, .8);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 1),
+      0 0 0 .5px rgba(28, 42, 66, .06),
+      0 16px 44px rgba(28, 42, 66, .12);
+  }
+  /* Superfície de conteúdo: quase opaca, sombra curta. */
+  .surface {
+    background: rgba(255, 255, 255, .82);
+    border: 1px solid rgba(255, 255, 255, .9);
+    border-radius: var(--radius-card);
+    box-shadow: 0 0 0 .5px rgba(28, 42, 66, .05), 0 6px 22px rgba(28, 42, 66, .05);
+  }
+  .nav-item-active {
+    background: rgba(255, 255, 255, .86);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 0 0 .5px rgba(28, 42, 66, .06), 0 4px 14px rgba(28, 42, 66, .08);
+  }
 }
 
 .moneo-app button,
 .moneo-app input,
 .moneo-app select {
-  transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease, color .2s ease;
+  transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease, color .2s ease, transform .2s ease;
+}
+
+.moneo-app button:active:not(:disabled) {
+  transform: scale(.985);
 }
 
 .moneo-app button:focus-visible,
 .moneo-app input:focus-visible,
 .moneo-app select:focus-visible {
-  outline: 2px solid rgba(105, 119, 145, .65);
+  outline: 2px solid rgba(36, 56, 87, .45);
   outline-offset: 2px;
 }
 
 .moneo-categories [role="tablist"] {
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
-  backdrop-filter: blur(20px) saturate(145%);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.85);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+
+/* Navegadores sem desfoque: vidro vira superfície opaca, sem perder legibilidade. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass, .glass-strong { background: rgba(250, 251, 253, .96); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .glass-strong { background: rgba(250, 251, 253, .97); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -53,4 +114,5 @@ body {
   .moneo-app select {
     transition: none;
   }
+  .moneo-app button:active:not(:disabled) { transform: none; }
 }

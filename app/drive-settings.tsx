@@ -358,34 +358,34 @@ export default function DriveSettings(props: Props) {
   const s = summary;
   const nothingNew = s && s.ofxNew + s.ofxPending + s.cardNew === 0;
   return (
-    <section className="mt-5 rounded-3xl border border-white/90 bg-white/65 p-6 shadow-sm backdrop-blur-2xl">
+    <section className="mt-5 surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-[#26364D]">Importar do Google Drive</h2>
-          <p className="mt-2 max-w-2xl text-sm text-[#707780]">Varre as pastas {ROOT_FOLDER} / FINANCEIRO &lt;ano&gt; / EXTRATOS (Caixa, Inter, Nubank) e FATURAS de todos os anos e traz só o que ainda não está no MONEO. Nada do que já foi lançado, classificado ou conciliado é alterado.</p>
+          <h2 className="text-xl font-semibold text-ink">Importar do Google Drive</h2>
+          <p className="mt-2 max-w-2xl text-sm text-subtle">Varre as pastas {ROOT_FOLDER} / FINANCEIRO &lt;ano&gt; / EXTRATOS (Caixa, Inter, Nubank) e FATURAS de todos os anos e traz só o que ainda não está no MONEO. Nada do que já foi lançado, classificado ou conciliado é alterado.</p>
         </div>
-        {connected && <button type="button" onClick={disconnect} className="text-xs font-medium text-[#526F96]">Desconectar Drive</button>}
+        {connected && <button type="button" onClick={disconnect} className="text-xs font-medium text-muted">Desconectar Drive</button>}
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button type="button" disabled={!sdkReady || running} onClick={() => start(false)} className="rounded-xl bg-[#34383F] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{running ? "Importando…" : "Importar do Drive"}</button>
-        <button type="button" disabled={!sdkReady || running} onClick={() => start(true)} className="rounded-xl border border-[#DCE5EF] bg-white/80 px-5 py-3 text-sm font-medium text-[#34383F] disabled:opacity-50">Só verificar, sem importar</button>
+        <button type="button" disabled={!sdkReady || running} onClick={() => start(false)} className="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{running ? "Importando…" : "Importar do Drive"}</button>
+        <button type="button" disabled={!sdkReady || running} onClick={() => start(true)} className="rounded-xl border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink disabled:opacity-50">Só verificar, sem importar</button>
       </div>
-      <p className="mt-2 text-xs text-[#77879B]">A permissão do Google é só de leitura. Movimentações sem identificador do banco ou iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>
-      {progress && <p role="status" className="mt-3 text-sm text-[#526F96]">{progress}</p>}
+      <p className="mt-2 text-xs text-subtle">A permissão do Google é só de leitura. Movimentações sem identificador do banco ou iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>
+      {progress && <p role="status" className="mt-3 text-sm text-muted">{progress}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-rose-600">{error}</p>}
-      {s && <div className="mt-4 rounded-2xl border border-[#DCE5EF] bg-white/90 p-4 text-sm text-[#26364D]">
+      {s && <div className="mt-4 rounded-2xl border border-line bg-white/90 p-4 text-sm text-ink">
         <p className="font-semibold">{s.dryRun ? "Verificação concluída (nada foi importado)" : nothingNew ? "Tudo em dia: nenhuma movimentação nova" : "Importação concluída"}</p>
-        <p className="mt-1 text-xs text-[#77879B]">Anos varridos: {s.years.join(", ")} · {s.files.length} arquivos encontrados</p>
+        <p className="mt-1 text-xs text-subtle">Anos varridos: {s.years.join(", ")} · {s.files.length} arquivos encontrados</p>
         <ul className="mt-3 space-y-1">
           <li>Extratos: <b>{s.ofxNew}</b> {s.dryRun ? "a importar" : "importadas"} · {s.ofxExisting} já estavam no MONEO · <b>{s.ofxPending}</b> {s.dryRun ? "iriam" : "foram"} para Pendentes verificação{s.ofxDismissed ? " · " + s.ofxDismissed + " descartadas por você antes (ignoradas)" : ""}</li>
           <li>Faturas: <b>{s.cardNew}</b> {s.dryRun ? "a importar" : "importadas"} · {s.cardExisting} já estavam no MONEO</li>
-          {s.emptyFiles.length > 0 && <li className="text-xs text-[#77879B]">{s.emptyFiles.length} extratos sem movimentações</li>}
+          {s.emptyFiles.length > 0 && <li className="text-xs text-subtle">{s.emptyFiles.length} extratos sem movimentações</li>}
         </ul>
-        {!s.dryRun && s.ofxNew + s.cardNew > 0 && <p className="mt-2 text-xs text-[#526F96]">As novas movimentações já foram classificadas pelas suas regras quando possível. Revise as demais em Lançamentos.</p>}
+        {!s.dryRun && s.ofxNew + s.cardNew > 0 && <p className="mt-2 text-xs text-muted">As novas movimentações já foram classificadas pelas suas regras quando possível. Revise as demais em Lançamentos.</p>}
         {s.missingFolders.length > 0 && <div className="mt-3 text-xs text-amber-800"><p className="font-semibold">Pastas não encontradas (ignoradas):</p><ul className="mt-1 list-disc pl-5">{s.missingFolders.map((item) => <li key={item}>{item}</li>)}</ul></div>}
         {s.problems.length > 0 && <div className="mt-3 text-xs text-amber-800"><p className="font-semibold">Arquivos não processados:</p><ul className="mt-1 list-disc pl-5">{s.problems.map((item, index) => <li key={index} className="break-words">{item}</li>)}</ul></div>}
-        <details className="mt-3 text-xs text-[#64748B]"><summary className="cursor-pointer font-medium text-[#526F96]">Ver arquivos encontrados</summary>
-          <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">{s.files.map((file) => <li key={file.id} className="break-words">{file.path} / <span className="font-medium text-[#26364D]">{file.name}</span>{file.modifiedTime ? " · " + new Date(file.modifiedTime).toLocaleDateString("pt-BR") : ""}</li>)}</ul>
+        <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer font-medium text-muted">Ver arquivos encontrados</summary>
+          <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">{s.files.map((file) => <li key={file.id} className="break-words">{file.path} / <span className="font-medium text-ink">{file.name}</span>{file.modifiedTime ? " · " + new Date(file.modifiedTime).toLocaleDateString("pt-BR") : ""}</li>)}</ul>
         </details>
       </div>}
     </section>

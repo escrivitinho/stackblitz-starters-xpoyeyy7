@@ -222,12 +222,12 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
     <div className="moneo-categories space-y-6">
       {moving&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
         <div role="dialog" aria-modal="true" className="w-full max-w-lg space-y-4 rounded-3xl border border-white/80 bg-white p-6 shadow-2xl">
-          <h3 className="text-lg font-semibold text-[#263D59]">Transferir lançamentos antes de excluir</h3>
-          <p className="text-sm text-[#64748B]">Para excluir <strong>{moving.subcategoryId?sourceCategory?.subcategories.find(x=>x.id===moving.subcategoryId)?.name:sourceCategory?.name}</strong>, escolha para onde transferir os lançamentos vinculados. Os valores e as datas serão preservados.</p>
+          <h3 className="text-lg font-semibold text-ink">Transferir lançamentos antes de excluir</h3>
+          <p className="text-sm text-muted">Para excluir <strong>{moving.subcategoryId?sourceCategory?.subcategories.find(x=>x.id===moving.subcategoryId)?.name:sourceCategory?.name}</strong>, escolha para onde transferir os lançamentos vinculados. Os valores e as datas serão preservados.</p>
           <label className="block space-y-1 text-sm">Categoria de destino<select value={targetCategoryId} onChange={e=>{setTargetCategoryId(e.target.value);setTargetSubcategoryId("");}} className="w-full rounded-xl border p-3"><option value="">Selecione</option>{availableTargets.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label className="block space-y-1 text-sm">Subcategoria de destino<select value={targetSubcategoryId} onChange={e=>setTargetSubcategoryId(e.target.value)} className="w-full rounded-xl border p-3"><option value="">Selecione</option>{selectedTarget?.subcategories.filter(sub=>!(moving.categoryId===targetCategoryId&&moving.subcategoryId===sub.id)).map(sub=><option key={sub.id} value={sub.id}>{sub.name}</option>)}</select></label>
           {error&&<p className="text-sm text-rose-700">{error}</p>}
-          <div className="flex justify-end gap-3"><button type="button" onClick={()=>{setMoving(null);setError("");}} className="rounded-xl border px-4 py-2">Cancelar</button><button type="button" onClick={confirmTransfer} className="rounded-xl bg-[#344D70] px-4 py-2 font-semibold text-white">Transferir e excluir</button></div>
+          <div className="flex justify-end gap-3"><button type="button" onClick={()=>{setMoving(null);setError("");}} className="rounded-xl border px-4 py-2">Cancelar</button><button type="button" onClick={confirmTransfer} className="rounded-xl bg-primary px-4 py-2 font-semibold text-white">Transferir e excluir</button></div>
         </div>
       </div>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -242,7 +242,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-[#E2E8F0] bg-white/65 p-2" role="tablist" aria-label="Tipos de categorias">
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-line bg-white/65 p-2" role="tablist" aria-label="Tipos de categorias">
         {(["income", "expense", "transfer"] as CategoryType[]).map((item) => (
           <button
             key={item}
@@ -252,9 +252,9 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
             onClick={() => selectTab(item)}
             className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-medium transition ${type === item ? typeAccents[item].tab : "text-[#737780] hover:bg-white/60"}`}
           >
-            <span aria-hidden="true" className={`text-lg leading-none ${type === item ? typeAccents[item].number : "text-[#8A96A7]"}`}>{typeIcons[item]}</span>
+            <span aria-hidden="true" className={`text-lg leading-none ${type === item ? typeAccents[item].number : "text-subtle"}`}>{typeIcons[item]}</span>
             {item === "income" ? "Receitas" : item === "expense" ? "Despesas" : "Transferências"}
-            <span className={`ml-2 text-xs ${type === item ? "text-[#707780]" : "text-[#94A0AF]"}`}>
+            <span className={`ml-2 text-xs ${type === item ? "text-subtle" : "text-subtle"}`}>
               {categories.filter((category) => category.type === item).length}
             </span>
           </button>
@@ -262,26 +262,26 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
       </div>
 
       <div className="grid grid-cols-1 gap-6">
-        <section className="rounded-3xl border border-white/90 bg-white/65 p-5 shadow-sm backdrop-blur-2xl md:p-6">
+        <section className="surface p-5 md:p-6">
           <div className="mb-5">
-            <h3 className="font-semibold text-[#26364D]">Nova categoria</h3>
-            <p className="mt-1 text-xs text-[#94A0AF]">Adicione uma categoria de {typeLabels[type].toLowerCase()}.</p>
+            <h3 className="font-semibold text-ink">Nova categoria</h3>
+            <p className="mt-1 text-xs text-subtle">Adicione uma categoria de {typeLabels[type].toLowerCase()}.</p>
           </div>
           <div className="space-y-4">
             <label className="block space-y-2">
-              <span className="text-xs font-medium text-[#64748B]">Nome da categoria</span>
-              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Alimentação" className="w-full rounded-xl border border-[#E2E8F0] bg-white/80 px-4 py-3 text-sm outline-none focus:border-[#A7A9AF]" />
+              <span className="text-xs font-medium text-muted">Nome da categoria</span>
+              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Alimentação" className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle" />
             </label>
             {error && !editingCategoryId && !editingSubcategory && <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
             <div className="flex justify-end">
-              <button onClick={saveCategory} className="rounded-xl bg-[#34383F] px-5 py-3 text-sm font-medium text-white hover:bg-[#25282D]">Adicionar categoria</button>
+              <button onClick={saveCategory} className="rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white hover:bg-primary">Adicionar categoria</button>
             </div>
           </div>
 
           <div className="mt-7 border-t border-[#E9EEF4] pt-5">
             <h4 className="mb-3 text-sm font-semibold text-[#354B68]">Categorias de {typeLabels[type].toLowerCase()} cadastradas</h4>
             {error && <p role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-            {categories.filter((category) => category.type === type).length === 0 ? <p className="py-6 text-center text-sm text-[#94A0AF]">Nenhuma categoria cadastrada nesta aba.</p> : (
+            {categories.filter((category) => category.type === type).length === 0 ? <p className="py-6 text-center text-sm text-subtle">Nenhuma categoria cadastrada nesta aba.</p> : (
               <div className="space-y-2">
                 {categories.filter((category) => category.type === type).sort((a, b) => byName(a.name, b.name)).map((category) => (
                   <div key={category.id} className="rounded-2xl border border-[#E9EEF4] bg-white/55 p-3">
@@ -293,12 +293,12 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                             value={editingCategoryName}
                             onChange={(event) => { setEditingCategoryName(event.target.value); setError(""); }}
                             onKeyDown={(event) => { if (event.key === "Enter") saveCategoryName(category); if (event.key === "Escape") setEditingCategoryId(null); }}
-                            className="w-full rounded-lg border border-[#B8C9DC] bg-white px-3 py-2 text-sm text-[#354B68] outline-none focus:border-[#A7A9AF]"
+                            className="w-full rounded-lg border border-[#B8C9DC] bg-white px-3 py-2 text-sm text-[#354B68] outline-none focus:border-subtle"
                           />
                           {error && <p className="text-xs text-rose-600">{error}</p>}
                           <div className="flex gap-2">
-                            <button onClick={() => saveCategoryName(category)} className="rounded-lg bg-[#34383F] px-3 py-1.5 text-xs font-medium text-white">Salvar</button>
-                            <button onClick={() => { setEditingCategoryId(null); setError(""); }} className="rounded-lg border border-[#DCE5EF] bg-white px-3 py-1.5 text-xs text-[#64748B]">Cancelar</button>
+                            <button onClick={() => saveCategoryName(category)} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white">Salvar</button>
+                            <button onClick={() => { setEditingCategoryId(null); setError(""); }} className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-muted">Cancelar</button>
                           </div>
                         </div>
                       ) : (
@@ -309,15 +309,15 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                       )}
                       {editingCategoryId !== category.id && (
                         <>
-                          <button onClick={() => startEditingCategory(category)} title="Editar nome da categoria" className="rounded-lg border border-[#DCE5EF] bg-white/80 px-3 py-2 text-xs font-medium text-[#526B8B] hover:bg-white">✎ Editar</button>
+                          <button onClick={() => startEditingCategory(category)} title="Editar nome da categoria" className="rounded-lg border border-line bg-white/80 px-3 py-2 text-xs font-medium text-muted hover:bg-white">✎ Editar</button>
                           <button onClick={() => removeCategory(category)} className="rounded-lg px-2 py-2 text-xs text-rose-500 hover:bg-rose-50">Excluir</button>
                         </>
                       )}
                     </div>
-                    <div className="ml-2 mt-3 space-y-2 border-l-2 border-[#DCE5EF] pl-3">
+                    <div className="ml-2 mt-3 space-y-2 border-l-2 border-line pl-3">
                       {category.subcategories.length > 0 ? [...category.subcategories].sort((a, b) => byName(a.name, b.name)).map((item, index) => (
                         <div key={item.id} className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 transition-colors ${index % 2 === 0 ? "border-white/80 bg-white/75" : "border-[#D9E5F3]/75 bg-[#E3ECF7]/75"} hover:border-[#B6CBE4] hover:bg-[#D6E6F7]/90` }>
-                          <span className="text-xs text-[#A4B3C5]">↳</span>
+                          <span className="text-xs text-subtle">↳</span>
                           {editingSubcategory?.categoryId === category.id && editingSubcategory.subcategoryId === item.id ? (
                             <div className="min-w-0 flex-1 space-y-2">
                               <input
@@ -325,18 +325,18 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                                 value={editingSubcategoryName}
                                 onChange={(event) => { setEditingSubcategoryName(event.target.value); setError(""); }}
                                 onKeyDown={(event) => { if (event.key === "Enter") saveSubcategoryName(); if (event.key === "Escape") { setEditingSubcategory(null); setError(""); } }}
-                                className="w-full rounded-lg border border-[#B8C9DC] bg-white px-3 py-2 text-sm text-[#52627A] outline-none focus:border-[#A7A9AF]"
+                                className="w-full rounded-lg border border-[#B8C9DC] bg-white px-3 py-2 text-sm text-muted outline-none focus:border-subtle"
                               />
                               {error && <p className="text-xs text-rose-600">{error}</p>}
                               <div className="flex gap-2">
-                                <button onClick={saveSubcategoryName} className="rounded-lg bg-[#34383F] px-3 py-1.5 text-xs font-medium text-white">Salvar</button>
-                                <button onClick={() => { setEditingSubcategory(null); setError(""); }} className="rounded-lg border border-[#DCE5EF] bg-white px-3 py-1.5 text-xs text-[#64748B]">Cancelar</button>
+                                <button onClick={saveSubcategoryName} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white">Salvar</button>
+                                <button onClick={() => { setEditingSubcategory(null); setError(""); }} className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-muted">Cancelar</button>
                               </div>
                             </div>
                           ) : (
                             <>
-                              <span className="min-w-0 flex-1 text-sm text-[#52627A]">{item.name}</span>
-                              <button onClick={() => startEditingSubcategory(category.id, item.id, item.name)} className="rounded-lg border border-[#DCE5EF] bg-white/80 px-3 py-1.5 text-xs font-medium text-[#526B8B] hover:bg-white">✎ Editar</button>
+                              <span className="min-w-0 flex-1 text-sm text-muted">{item.name}</span>
+                              <button onClick={() => startEditingSubcategory(category.id, item.id, item.name)} className="rounded-lg border border-line bg-white/80 px-3 py-1.5 text-xs font-medium text-muted hover:bg-white">✎ Editar</button>
                               <button onClick={() => removeSubcategory(category.id, item.id)} className="rounded-lg px-2 py-1.5 text-xs text-rose-500 hover:bg-rose-50">Excluir</button>
                             </>
                           )}
@@ -350,9 +350,9 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                           onChange={(event) => { setSubcategoryDrafts((drafts) => ({ ...drafts, [category.id]: event.target.value })); setError(""); }}
                           onKeyDown={(event) => { if (event.key === "Enter") addSubcategory(category.id); }}
                           placeholder="Nova subcategoria"
-                          className="min-w-0 flex-1 rounded-lg border border-[#E2E8F0] bg-white/80 px-3 py-2 text-xs outline-none focus:border-[#A7A9AF]"
+                          className="min-w-0 flex-1 rounded-lg border border-line bg-white/80 px-3 py-2 text-xs outline-none focus:border-subtle"
                         />
-                        <button onClick={() => addSubcategory(category.id)} className="rounded-lg bg-[#34383F] px-3 py-2 text-xs font-medium text-white hover:bg-[#25282D]">Adicionar</button>
+                        <button onClick={() => addSubcategory(category.id)} className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-white hover:bg-primary">Adicionar</button>
                       </div>
                     </div>
                   </div>
