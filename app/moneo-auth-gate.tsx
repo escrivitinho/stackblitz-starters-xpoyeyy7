@@ -173,10 +173,10 @@ export default function MoneoAuthGate({ children }: { children: ReactNode }) {
   if (state === "authorized") return <AuthTokenContext.Provider value={accessToken}><SignOutContext.Provider value={() => void signOut()}>{children}</SignOutContext.Provider></AuthTokenContext.Provider>;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#EDF3FA] via-[#F8FAFD] to-[#E7EFF9] px-5 py-10 text-ink">
+    <main className="moneo-app flex min-h-screen items-center justify-center px-5 py-10 text-ink">
       <section className="w-full max-w-md surface p-8 sm:p-10">
         <div className="mb-8 flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-2xl text-white">✧</div>
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-2xl text-white">✧</div>
           <div><h1 className="text-2xl font-semibold tracking-tight">MONEO</h1><p className="text-xs text-subtle">FINANCE · Acesso privado</p></div>
         </div>
         {state === "loading" ? <p className="text-sm text-subtle">Verificando acesso seguro…</p> :

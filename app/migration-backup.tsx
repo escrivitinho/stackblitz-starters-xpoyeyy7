@@ -90,12 +90,12 @@ export default function MigrationBackup({ token }: { token: string }) {
    <p className="mt-1 text-sm text-[#63768D]">Primeiro faça o download do backup; depois envie uma cópia para o Supabase. Nenhum dado local será apagado.</p>
    <div className="mt-3 flex flex-wrap gap-2">
      <button onClick={download} className="rounded-xl border border-[#C9D9EA] bg-white px-4 py-2 text-sm font-medium">1. Baixar backup JSON</button>
-     <button disabled={busy} onClick={upload} className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-60">{busy?"Enviando e conferindo…":"2. Criar cópia no Supabase"}</button>
+     <button disabled={busy} onClick={upload} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy?"Enviando e conferindo…":"2. Criar cópia no Supabase"}</button>
    </div>
    <div className="mt-4 border-t border-[#C9D9EA] pt-3">
      <label htmlFor="snapshot-id" className="block text-sm font-medium">ID do backup confirmado</label>
      <input id="snapshot-id" value={snapshotId} onChange={event=>setSnapshotId(event.target.value)} className="mt-1 w-full rounded-lg border border-[#C9D9EA] px-3 py-2 text-sm" />
-     <button disabled={busy} onClick={initializeCloud} className="mt-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-60">{busy?"Conferindo…":"3. Preparar estado online a partir do backup"}</button>
+     <button disabled={busy} onClick={initializeCloud} className="mt-2 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy?"Conferindo…":"3. Preparar estado online a partir do backup"}</button>
      <p className="mt-2 text-xs text-[#63768D]">Esta etapa não muda a fonte de dados do aplicativo nem apaga informações do navegador.</p>
    </div>
    {message&&<p role="status" className={"mt-3 break-words text-sm "+(failed?"text-rose-700":"text-emerald-700")}>{message}</p>}

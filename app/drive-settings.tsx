@@ -367,7 +367,7 @@ export default function DriveSettings(props: Props) {
         {connected && <button type="button" onClick={disconnect} className="text-xs font-medium text-muted">Desconectar Drive</button>}
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button type="button" disabled={!sdkReady || running} onClick={() => start(false)} className="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{running ? "Importando…" : "Importar do Drive"}</button>
+        <button type="button" disabled={!sdkReady || running} onClick={() => start(false)} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{running ? "Importando…" : "Importar do Drive"}</button>
         <button type="button" disabled={!sdkReady || running} onClick={() => start(true)} className="rounded-xl border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink disabled:opacity-50">Só verificar, sem importar</button>
       </div>
       <p className="mt-2 text-xs text-subtle">A permissão do Google é só de leitura. Movimentações sem identificador do banco ou iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>

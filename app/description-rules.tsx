@@ -109,7 +109,7 @@ export default function DescriptionRules({rules,onChange,categories:savedCategor
      </tbody></table>
     </div>
    </div>}
-   <button type="button" disabled={!validBulk.length} onClick={importBulk} className="mt-4 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">Cadastrar {validBulk.length} regras válidas</button>
+   <button type="button" disabled={!validBulk.length} onClick={importBulk} className="mt-4 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">Cadastrar {validBulk.length} regras válidas</button>
    {bulkMessage&&<p role="status" className="mt-3 text-sm text-emerald-700">{bulkMessage}</p>}
    <p className="mt-2 text-xs text-muted">Linhas conflitantes, repetidas ou sem correspondência são ignoradas e exibidas na prévia. Ajuste os nomes ou cadastre a subcategoria antes de importar.</p>
   </div>
@@ -123,19 +123,19 @@ export default function DescriptionRules({rules,onChange,categories:savedCategor
    </div>
    <div className="mt-3 flex flex-wrap items-end gap-3 text-sm text-muted"><span className="pb-2">Só entre os dias (opcional):</span><label className="space-y-1">de<input inputMode="numeric" value={minDay} onChange={e=>setMinDay(e.target.value)} placeholder="1" className="ml-2 w-16 rounded-lg border border-line bg-white/80 p-2"/></label><label className="space-y-1">até<input inputMode="numeric" value={maxDay} onChange={e=>setMaxDay(e.target.value)} placeholder="31" className="ml-2 w-16 rounded-lg border border-line bg-white/80 p-2"/></label><span className="pb-2 text-xs text-subtle">Útil quando a mesma descrição aparece duas vezes no mês para destinos diferentes.</span></div>
    {error&&<p className="mt-3 text-sm text-rose-700">{error}</p>}
-   <button type="button" onClick={add} className="mt-4 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white">+ Cadastrar regra</button>
+   <button type="button" onClick={add} className="mt-4 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">+ Cadastrar regra</button>
   </div>
   <div className="surface p-5">
    <h4 className="font-semibold text-ink">Regras cadastradas ({rules.length})</h4>
    <div className="mt-3 rounded-xl border border-line bg-white/70 p-3">
      <p className="text-sm text-muted">Depois de editar as regras, você pode aplicá-las novamente aos lançamentos importados. A operação não altera valores, contas nem transferências internas.</p>
-     <button type="button" onClick={onReclassify} className="mt-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white">Reclassificar lançamentos com as regras atuais</button>
+     <button type="button" onClick={onReclassify} className="mt-2 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-sm font-semibold text-white">Reclassificar lançamentos com as regras atuais</button>
    </div>
    <div className="mt-3 space-y-2">{rules.length?rules.map(rule=>{const cat=categories.find(c=>c.id===rule.categoryId);const sub=cat?.subcategories.find(x=>x.id===rule.subcategoryId);return <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/80 bg-white/60 p-3 text-sm"><div className="min-w-0 flex-1"><strong className="text-ink">{rule.term}</strong>{hasDayRange(rule)&&<span className="ml-1 text-xs text-muted">{dayRangeLabel(rule)}</span>}<span className="ml-2 text-muted">→ {cat?.name||"Categoria removida"} / {sub?.name||"Subcategoria removida"}</span>
      {editingId===rule.id&&<div className="mt-3 grid gap-2 sm:grid-cols-2">
        <label className="text-xs text-muted">Categoria<select value={editCategoryId} onChange={e=>{setEditCategoryId(e.target.value);setEditSubcategoryId("");}} className="mt-1 w-full rounded-lg border border-line bg-white p-2"><option value="">Selecione</option>{categories.filter(c=>c.type!=="transfer").map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
        <label className="text-xs text-muted">Subcategoria<select value={editSubcategoryId} onChange={e=>setEditSubcategoryId(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-white p-2"><option value="">Selecione</option>{categories.find(c=>c.id===editCategoryId)?.subcategories.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-       <div className="flex gap-2 sm:col-span-2"><button type="button" disabled={!editCategoryId||!editSubcategoryId} onClick={()=>{onChange(rules.map(x=>x.id===rule.id?{...x,categoryId:editCategoryId,subcategoryId:editSubcategoryId}:x));setEditingId(null);}} className="rounded-lg bg-primary px-3 py-2 text-white disabled:opacity-40">Salvar alteração</button><button type="button" onClick={()=>setEditingId(null)} className="rounded-lg border px-3 py-2">Cancelar</button></div>
+       <div className="flex gap-2 sm:col-span-2"><button type="button" disabled={!editCategoryId||!editSubcategoryId} onClick={()=>{onChange(rules.map(x=>x.id===rule.id?{...x,categoryId:editCategoryId,subcategoryId:editSubcategoryId}:x));setEditingId(null);}} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-3 py-2 text-white disabled:opacity-40">Salvar alteração</button><button type="button" onClick={()=>setEditingId(null)} className="rounded-lg border px-3 py-2">Cancelar</button></div>
      </div>}
    </div><div className="flex gap-2"><button type="button" onClick={()=>{setEditingId(rule.id);setEditCategoryId(rule.categoryId);setEditSubcategoryId(rule.subcategoryId);}} className="rounded-lg px-3 py-2 text-ink hover:bg-slate-100">Editar</button><button type="button" onClick={()=>onChange(rules.filter(x=>x.id!==rule.id))} className="rounded-lg px-3 py-2 text-rose-700 hover:bg-rose-50">Excluir</button></div></div>}):<p className="text-sm text-muted">Nenhuma regra cadastrada ainda.</p>}</div>
   </div>

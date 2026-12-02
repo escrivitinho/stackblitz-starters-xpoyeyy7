@@ -265,7 +265,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
   if (importOnly) return <div className="space-y-5">      <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Importar fatura de cartão (CSV Nubank)</h3>
         <p className="mt-2 text-sm text-subtle">Importação manual alternativa: selecione uma fatura CSV do Nubank, revise a prévia e confirme. A leitura de faturas diretamente do Drive será integrada nesta central.</p>
-        <label className="mt-5 inline-flex cursor-pointer rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white hover:bg-primary">
+        <label className="mt-5 inline-flex cursor-pointer rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
           Selecionar CSV
           <input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { void loadFile(event.target.files?.[0]); event.target.value = ""; }} />
         </label>
@@ -274,7 +274,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
         {preview.length > 0 && <>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <div><p className="font-medium text-ink">Prévia: {fileName}</p><p className="text-sm text-subtle">{preview.length} registros · {newEntries.length} novos · {preview.length - newEntries.length} já importados</p></div>
-            <button type="button" disabled={!newEntries.length} onClick={confirmImport} className="rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white disabled:opacity-40">Confirmar {newEntries.length} lançamentos</button>
+            <button type="button" disabled={!newEntries.length} onClick={confirmImport} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">Confirmar {newEntries.length} lançamentos</button>
           </div>
           <div className="mt-4 max-h-96 overflow-auto rounded-2xl border border-line">
             <table className="w-full min-w-[540px] text-left text-sm"><thead className="sticky top-0 bg-[#F4F7FA] text-muted"><tr><th className="p-3">Data</th><th className="p-3">Descrição</th><th className="p-3 text-right">Valor</th><th className="p-3">Situação</th></tr></thead><tbody>
@@ -348,14 +348,14 @@ export default function CardsManager({ entries, onChange, categories, onCategori
         {(["Nubank Crédito", "Inter Crédito"] as const).map((card) => {
           const cardEntries = entries.filter((entry) => entry.card === card);
           const violet = card === "Nubank Crédito";
-          return <button type="button" key={card} onClick={() => { setOpenedCard(card); setOpenedInvoice(null); }} className={`rounded-3xl border p-6 text-left shadow-sm backdrop-blur-2xl transition hover:-translate-y-0.5 hover:shadow-lg ${violet ? "border-violet-200/80 bg-gradient-to-br from-violet-100/80 to-violet-200/50" : "border-orange-200/80 bg-gradient-to-br from-orange-100/80 to-orange-200/50"}`}>
-            <p className={`text-sm font-semibold ${violet ? "text-violet-800" : "text-orange-800"}`}>{card} →</p>
-            <p className="mt-3 text-2xl font-semibold text-ink">{cardEntries.length} movimentações</p>
-            <p className="mt-2 text-xs text-subtle">Clique para consultar as faturas</p>
+          return <button type="button" key={card} onClick={() => { setOpenedCard(card); setOpenedInvoice(null); }} className="surface group p-6 text-left transition hover:shadow-[0_10px_30px_rgba(28,42,66,0.10)]">
+            <p className="flex items-center gap-2.5 text-[14px] font-semibold text-ink"><span aria-hidden="true" className={`h-6 w-9 rounded-[6px] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] ${violet ? "bg-[#820AD1]" : "bg-[#FF7A00]"}`} />{card}<span className="ml-auto text-subtle transition group-hover:translate-x-0.5">›</span></p>
+            <p className="mt-4 text-[26px] font-bold tracking-tight text-ink tabular-nums">{cardEntries.length} <span className="text-[15px] font-medium text-muted">movimentações</span></p>
+            <p className="mt-1 text-xs text-subtle">Consultar faturas</p>
           </button>;
         })}
       </div>}
-      <div className="flex justify-end"><button type="button" aria-expanded={showManualPurchase} onClick={() => {setShowManualPurchase(current => !current);setManualError("");setManualSuccess("");}} className="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#263B57]">{showManualPurchase ? "Fechar novo lançamento" : "+ Novo lançamento"}</button></div>
+      <div className="flex justify-end"><button type="button" aria-expanded={showManualPurchase} onClick={() => {setShowManualPurchase(current => !current);setManualError("");setManualSuccess("");}} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">{showManualPurchase ? "Fechar novo lançamento" : "+ Novo lançamento"}</button></div>
       {showManualPurchase && <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Registrar compra no cartão</h3>
         <p className="mt-2 text-sm text-subtle">À vista ou parcelada. Cada parcela aparece no mês de sua fatura, sem alterar o saldo bancário. A conciliação com CSV será implementada depois.</p>
@@ -381,13 +381,13 @@ export default function CardsManager({ entries, onChange, categories, onCategori
         <p className="mt-3 text-xs text-subtle">A primeira fatura é sugerida para o mês seguinte à compra, com opção de adiar um mês. Vencimento: Nubank dia 08 e Inter dia 07. Confirme com a fatura oficial; a regra de corte é aproximada.</p>
         {manualError && <p role="alert" className="mt-3 text-sm text-rose-700">{manualError}</p>}
         {manualSuccess && <p role="status" className="mt-3 text-sm text-emerald-700">{manualSuccess}</p>}
-        <button type="button" onClick={addManualPurchase} className="mt-4 rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white hover:bg-primary">Registrar compra</button>
+        <button type="button" onClick={addManualPurchase} className="mt-4 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">Registrar compra</button>
       </section>}
       {importOnly && <>
       <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Importar fatura de cartão (CSV Nubank)</h3>
         <p className="mt-2 text-sm text-subtle">Importação manual alternativa: selecione uma fatura CSV do Nubank, revise a prévia e confirme. A leitura de faturas diretamente do Drive será integrada nesta central.</p>
-        <label className="mt-5 inline-flex cursor-pointer rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white hover:bg-primary">
+        <label className="mt-5 inline-flex cursor-pointer rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
           Selecionar CSV
           <input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { void loadFile(event.target.files?.[0]); event.target.value = ""; }} />
         </label>
@@ -396,7 +396,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
         {preview.length > 0 && <>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <div><p className="font-medium text-ink">Prévia: {fileName}</p><p className="text-sm text-subtle">{preview.length} registros · {newEntries.length} novos · {preview.length - newEntries.length} já importados</p></div>
-            <button type="button" disabled={!newEntries.length} onClick={confirmImport} className="rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white disabled:opacity-40">Confirmar {newEntries.length} lançamentos</button>
+            <button type="button" disabled={!newEntries.length} onClick={confirmImport} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">Confirmar {newEntries.length} lançamentos</button>
           </div>
           <div className="mt-4 max-h-96 overflow-auto rounded-2xl border border-line">
             <table className="w-full min-w-[540px] text-left text-sm"><thead className="sticky top-0 bg-[#F4F7FA] text-muted"><tr><th className="p-3">Data</th><th className="p-3">Descrição</th><th className="p-3 text-right">Valor</th><th className="p-3">Situação</th></tr></thead><tbody>
@@ -431,7 +431,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
             <GlassSelect label="Subcategoria" disabled={!bulkCategoryId} value={bulkSubcategoryId} options={[{value:"",label:"Selecionar subcategoria"},...(expenseCategories.find(category=>category.id===bulkCategoryId)?.subcategories??[]).map(item=>({value:item.id,label:item.name}))]} onChange={setBulkSubcategoryId}/>
           </div>
           <p className="text-xs text-muted">Aplica a mesma categoria e subcategoria às compras e estornos de compra selecionados. Pagamentos, cashbacks e ajustes não serão alterados.</p>
-          <div className="flex justify-end gap-2"><button type="button" onClick={()=>setBulkOpen(false)} className="rounded-xl bg-white/70 px-4 py-2 text-sm">Cancelar</button><button type="button" disabled={!bulkSubcategoryId} onClick={applyBulkCategory} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Aplicar classificação</button></div>
+          <div className="flex justify-end gap-2"><button type="button" onClick={()=>setBulkOpen(false)} className="rounded-xl bg-white/70 px-4 py-2 text-sm">Cancelar</button><button type="button" disabled={!bulkSubcategoryId} onClick={applyBulkCategory} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Aplicar classificação</button></div>
         </div>}
         {bulkNotice && <p role="status" className="mt-2 text-sm text-emerald-700">{bulkNotice}</p>}
         </div>
@@ -453,12 +453,12 @@ export default function CardsManager({ entries, onChange, categories, onCategori
             const editing = editingEntryId === entry.id;
             const credit = kind === "credit" || entry.amountCents < 0;
             const classified = entryIsTreated(entry);
-            const glassBackground = credit ? "linear-gradient(120deg, rgba(101,221,172,0.59), rgba(211,251,233,0.48))" : "linear-gradient(120deg, rgba(251,155,171,0.62), rgba(255,224,230,0.49))";
-            const glassBorder = credit ? "rgba(16,185,129,0.55)" : "rgba(225,72,102,0.56)";
-            return <div key={entry.id} onClick={(event) => { if ((event.target as HTMLElement).closest("button, input, select, textarea, label, a, [role=combobox], [role=listbox]")) return; setEditingEntryId(current => current === entry.id ? null : entry.id); }} style={{background: kind === "payment" ? "rgba(255,255,255,0.40)" : classified ? (credit ? "linear-gradient(120deg, rgba(167,243,208,0.20), rgba(236,253,245,0.18))" : "linear-gradient(120deg, rgba(254,205,211,0.22), rgba(255,240,242,0.19))") : glassBackground, borderColor: kind === "payment" ? "rgba(203,213,225,0.55)" : classified ? (credit ? "rgba(52,211,153,0.22)" : "rgba(244,114,136,0.22)") : glassBorder}} className={`relative cursor-pointer overflow-visible rounded-2xl border px-4 py-3 transition-shadow hover:shadow-md shadow-[inset_0_1px_0_rgba(255,255,255,0.78),0_5px_18px_rgba(70,90,120,0.035)] backdrop-blur-xl ${editing ? "z-40 ring-1 ring-[#A7BBD6]" : "z-0"}`}>
+            const toneRgb = kind === "payment" ? "88,102,122" : credit ? "26,127,86" : "186,70,82";
+            const rowStyle = { background: kind === "payment" || classified ? "rgba(255,255,255,0.62)" : `linear-gradient(90deg, rgba(${toneRgb},0.09), rgba(${toneRgb},0.035) 60%, rgba(255,255,255,0.55))`, borderColor: kind === "payment" || classified ? "rgba(255,255,255,0.9)" : `rgba(${toneRgb},0.16)`, boxShadow: `inset 3px 0 0 rgba(${toneRgb},${kind === "payment" || classified ? 0.28 : 0.75})` };
+            return <div key={entry.id} onClick={(event) => { if ((event.target as HTMLElement).closest("button, input, select, textarea, label, a, [role=combobox], [role=listbox]")) return; setEditingEntryId(current => current === entry.id ? null : entry.id); }} style={rowStyle} className={`relative cursor-pointer overflow-visible rounded-[16px] border py-3 pl-5 pr-4 transition-shadow hover:shadow-[0_6px_20px_rgba(28,42,66,0.08)] ${editing ? "z-40 ring-1 ring-[#A7BBD6]" : "z-0"}`}>
               {eligibleForBulk(entry) && <label className="mb-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted" onClick={event=>event.stopPropagation()}><input type="checkbox" checked={selectedEntryIds.includes(entry.id)} onChange={event=>{setBulkNotice("");setSelectedEntryIds(current=>event.target.checked?[...current.filter(id=>id!==entry.id),entry.id]:current.filter(id=>id!==entry.id));}} /> Selecionar</label>}
               <div className="grid grid-cols-1 gap-2 lg:grid-cols-[120px_100px_minmax(240px,2fr)_minmax(170px,1.2fr)_130px_130px] lg:gap-3">
-                <span className="inline-flex h-8 w-[116px] items-center justify-center rounded-lg border border-white/75 bg-white/55 px-2 text-xs font-semibold text-muted">{kind === "payment" ? "Pagamento" : classified ? "Classificado" : "A tratar"}</span>
+                <span className={`inline-flex h-7 w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${kind === "payment" || classified ? "bg-[rgba(28,42,66,0.06)] font-medium text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{kind !== "payment" && !classified && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{kind === "payment" ? "Pagamento" : classified ? "Classificado" : "A tratar"}</span>
                 <span className="text-xs text-muted lg:pt-1">{entry.date.split("-").reverse().join("/")}</span>
                 <button type="button" aria-expanded={editing} aria-label={(editing ? "Fechar edição de " : "Editar ") + entry.description} onClick={() => setEditingEntryId(editing ? null : entry.id)} className="min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink">{entry.description}</button>
                 <span className="min-w-0 whitespace-normal break-words text-xs leading-relaxed text-muted lg:pt-1">{kind === "purchase" ? (category?.name ?? "Não classificada") + (subcategory ? " → " + subcategory.name : "") : kind === "credit" ? (entry.creditNature === "refund" ? "Estorno" + (category ? " · " + category.name + (subcategory ? " → " + subcategory.name : "") : "") : entry.creditNature === "cashback" ? "Cashback / recompensa" : entry.creditNature === "adjustment" ? "Ajuste de fatura" : "Crédito / estorno") : "Pagamento da fatura"}</span>

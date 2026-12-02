@@ -241,6 +241,20 @@ function readLegacyInvestments(): Investment[] {
   }
 }
 
+const PAGE_SUBTITLES: Record<string, string> = {
+  "Visão geral": "Seu dinheiro hoje, em um só lugar.",
+  "Relatórios": "Receitas e despesas mês a mês, por categoria.",
+  "Lançamentos · Extratos": "Movimentações das contas, para classificar e conciliar.",
+  "Lançamentos · Cartões": "Compras e estornos das faturas, para classificar.",
+  "Categorias": "Categorias, subcategorias e regras de classificação automática.",
+  "Contas": "Suas contas e o dinheiro disponível em cada uma.",
+  "Cartões": "Histórico das faturas de cada cartão.",
+  "Central de Importações": "Extratos e faturas do Google Drive ou por arquivo.",
+  "Investimentos": "Sua carteira e a evolução do que está investido.",
+  "Configurações": "Backup e restauração dos seus dados.",
+  "Orçamento": "Em breve.",
+};
+
 const PAGE_SLUGS: Record<string, string> = {
   "Visão geral": "inicio",
   "Contas": "contas",
@@ -307,14 +321,6 @@ function Home() {
   const signOut = useMoneoSignOut();
   const [cloudError, setCloudError] = useState("");
   const [cloudStatus, setCloudStatus] = useState("Conectando ao banco online…");
-  const [showCloudStatus, setShowCloudStatus] = useState(true);
-  useEffect(() => {
-    setShowCloudStatus(true);
-    if (cloudStatus === "Salvo no Supabase" || cloudStatus === "Dados carregados do Supabase") {
-      const timer = window.setTimeout(() => setShowCloudStatus(false), 3500);
-      return () => window.clearTimeout(timer);
-    }
-  }, [cloudStatus]);
   const cloudRevision = useRef<number | null>(null);
   const cloudSaving = useRef(false);
   const cloudQueued = useRef<string | null>(null);
@@ -1350,11 +1356,17 @@ if (amountCents <= 0) {
   );
 
   if (!storageLoaded || cloudBlocked.current) {
-    return <main className="min-h-screen bg-[#F5F5F7] p-8 text-ink">
-      <div className="mx-auto max-w-xl rounded-2xl bg-white p-8 shadow-sm">
-        <h1 className="text-xl font-semibold">MONEO · Armazenamento online</h1>
-        <p className="mt-3 text-sm">{cloudError || cloudStatus}</p>
-        <p className="mt-3 text-sm text-slate-500">Se o banco ainda não foi inicializado, utilize a ferramenta de migração acima. Nenhum dado local será apagado.</p>
+    return <main className="moneo-app flex min-h-screen items-center justify-center p-6 text-ink">
+      <div className="surface w-full max-w-md p-8">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-primary text-[15px] font-semibold text-white">M</div>
+          <h1 className="text-[17px] font-semibold tracking-tight">MONEO</h1>
+        </div>
+        {cloudError ? <>
+          <p className="mt-6 text-[15px] font-semibold text-expense">{cloudStatus}</p>
+          <p className="mt-2 text-sm leading-6 text-muted">{cloudError}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-6 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white">Recarregar</button>
+        </> : <p className="mt-6 flex items-center gap-2 text-sm text-muted"><span className="h-2 w-2 animate-pulse rounded-full bg-primary" />{cloudStatus}</p>}
       </div>
     </main>;
   }
@@ -1362,7 +1374,10 @@ if (amountCents <= 0) {
   return (
     <main className="moneo-app min-h-screen text-ink md:flex">
 
-      {showCloudStatus && <div role="status" className="glass fixed bottom-24 right-4 z-50 rounded-full px-4 py-2 text-xs font-medium text-muted md:bottom-5 md:right-5">{cloudStatus}</div>}
+      {/* Indicador de salvamento: só aparece enquanto grava no Supabase (erros têm tela própria). */}
+      {cloudStatus.startsWith("Salvando") && <div role="status" aria-label={cloudStatus} title={cloudStatus} className="glass fixed bottom-[92px] right-4 z-50 flex h-9 w-9 items-center justify-center rounded-full md:bottom-5 md:right-5">
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 animate-pulse text-income"><path d="M13.2 2.6c.5-.6 1.4-.2 1.4.6v7.1h5.2c.8 0 1.3 1 .7 1.6l-9.7 9.5c-.5.6-1.4.2-1.4-.6v-7.1H4.2c-.8 0-1.3-1-.7-1.6z" fill="currentColor"/></svg>
+      </div>}
 
       {/* MENU LATERAL (desktop): painel de vidro flutuante */}
       <aside className="glass fixed inset-y-3 left-3 z-40 hidden w-[236px] flex-col overflow-y-auto overscroll-contain rounded-[26px] px-3 py-5 md:flex">
@@ -1431,8 +1446,8 @@ if (amountCents <= 0) {
         </button>
       </nav>
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-30 md:hidden" onClick={() => setMobileMenuOpen(false)}>
-          <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] p-2" onClick={(event) => event.stopPropagation()}>
+        <div className="fixed inset-0 z-30 bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
+          <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
             {["Categorias","Contas","Cartões","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
                 className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
@@ -1454,13 +1469,7 @@ if (amountCents <= 0) {
               {selectedAccount ? selectedAccount.name : active}
             </h2>
             <p className="mt-1 text-[15px] text-muted">
-              {selectedAccount
-                ? "Consulte o saldo e acompanhe as movimentações desta conta."
-                : active === "Contas"
-                ? "Gerencie suas contas e acompanhe seu dinheiro disponível."
-                : active === "Lançamentos · Extratos"
-                ? "Registre e acompanhe suas movimentações financeiras."
-                : "Acompanhe suas finanças em um só lugar."}
+              {selectedAccount ? "Saldo e movimentações desta conta." : PAGE_SUBTITLES[active] ?? "Acompanhe suas finanças em um só lugar."}
             </p>
           </div>
         </header>
@@ -1524,22 +1533,22 @@ if (amountCents <= 0) {
           <div className="space-y-6">
 
             {/* RESUMO */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="surface p-5">
-                <p className="text-sm text-subtle">Receitas</p>
-                <h3 className="mt-3 text-2xl font-semibold text-income">
+            <div className="grid grid-cols-3 gap-2.5 md:gap-4">
+              <div className="surface p-3.5 md:p-5">
+                <p className="text-[12px] text-muted md:text-sm">Receitas</p>
+                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-income">
                   {money(totals.incomeCents)}
                 </h3>
               </div>
-              <div className="surface p-5">
-                <p className="text-sm text-subtle">Despesas</p>
-                <h3 className="mt-3 text-2xl font-semibold text-expense">
+              <div className="surface p-3.5 md:p-5">
+                <p className="text-[12px] text-muted md:text-sm">Despesas</p>
+                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-expense">
                   {money(totals.expenseCents)}
                 </h3>
               </div>
-              <div className="surface p-5">
-                <p className="text-sm text-subtle">Resultado</p>
-                <h3 className="mt-3 text-2xl font-semibold text-ink">
+              <div className="surface p-3.5 md:p-5">
+                <p className="text-[12px] text-muted md:text-sm">Resultado</p>
+                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-ink">
                   {money(totals.incomeCents - totals.expenseCents)}
                 </h3>
               </div>
@@ -1558,7 +1567,7 @@ if (amountCents <= 0) {
                   resetTransactionForm();
                   setShowTransactionForm(true);
                 }}
-                className="rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white shadow-lg shadow-blue-900/10 transition hover:bg-primary"
+                className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white transition"
               >
                 + Novo lançamento
               </button>
@@ -1763,7 +1772,7 @@ if (amountCents <= 0) {
                   </button>
                   <button
                     onClick={saveTransaction}
-                    className="rounded-xl bg-primary px-6 py-3 text-sm font-medium text-white hover:bg-primary"
+                    className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-6 py-3 text-sm font-semibold text-white"
                   >
                     Salvar lançamento
                   </button>
@@ -1819,7 +1828,7 @@ if (amountCents <= 0) {
                       </div>
                     </div>
                     <div className="mt-3 flex flex-wrap justify-end gap-2">
-                      <button type="button" className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white" onClick={() => {
+                      <button type="button" className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white" onClick={() => {
                         if (!window.confirm("Você verificou os registros semelhantes e confirma que esta movimentação é nova? Aprovar adicionará um lançamento e afetará seus saldos.")) return;
                         setTransactions((current) => [...current, { ...item, id: Math.max(Date.now(), ...current.map((t) => t.id + 1)) }]);
                         setPendingTransactions((current) => current.filter((t) => t.id !== item.id));
@@ -1914,7 +1923,7 @@ if (amountCents <= 0) {
                   </label>
                   <button type="button"
                     onClick={() => { setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" }); setTransactionTypeFilter("all"); setReconciliationFilter("all"); setTransactionMonthFilter(""); }}
-                    className="mt-4 rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white">
+                    className="mt-4 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
                     Limpar todos os filtros
                   </button>
                 </div>
@@ -1935,7 +1944,7 @@ if (amountCents <= 0) {
                         <p className="mt-1 text-xs text-subtle">Digite a subcategoria; a categoria será identificada automaticamente.</p>
                       </div>
                       {bulkCategoryId && <div className="min-w-[160px] rounded-xl border border-line bg-white/65 px-3 py-2 text-sm text-ink"><span className="block text-xs text-subtle">Categoria identificada</span><strong>{categories.find(category => category.id === bulkCategoryId)?.name}</strong></div>}
-                      <button type="button" onClick={applyBulkCategory} disabled={!bulkCategoryId || !bulkSubcategoryId} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">Aplicar aos selecionados</button>
+                      <button type="button" onClick={applyBulkCategory} disabled={!bulkCategoryId || !bulkSubcategoryId} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">Aplicar aos selecionados</button>
                       <button type="button" onClick={() => setBulkCategoryOpen(false)} className="rounded-xl border border-line bg-white px-4 py-2.5 text-sm">Cancelar</button>
                       <p className="w-full text-xs text-subtle">Lançamentos conciliados, transferências vinculadas e tipos incompatíveis não serão alterados.</p>
                     </div>
@@ -1975,7 +1984,7 @@ if (amountCents <= 0) {
                         {(editItem.type === "income" || editItem.type === "expense") && <div className="flex flex-wrap gap-2" role="group" aria-label="Natureza da movimentação">
                           {(editItem.type === "income" ? [{value:"income",label:"Receita"},{value:"reimbursement",label:"Reembolso"},{value:"transfer",label:"Transferência"}] : [{value:"expense",label:"Despesa"},{value:"transfer",label:"Transferência"}]).map(option => {
                             const selected = editAsTransfer ? option.value === "transfer" : editItem.type === "income" ? (editIsReimbursement ? option.value === "reimbursement" : option.value === "income") : option.value === "expense";
-                            return <button key={option.value} type="button" aria-pressed={selected} onClick={() => { const transfer = option.value === "transfer"; setEditAsTransfer(transfer); setEditIsReimbursement(option.value === "reimbursement"); setEditTransferError(""); setEditTransferDestination(""); setEditTransferMatchingIncome(""); if (!selected) {setEditCategoryId("");setEditSubcategoryId("");} }} className={`rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${selected ? "border-[#9DB4D2] bg-primary text-white" : "border-white/80 bg-white/60 text-muted"}`}>{option.label}</button>;
+                            return <button key={option.value} type="button" aria-pressed={selected} onClick={() => { const transfer = option.value === "transfer"; setEditAsTransfer(transfer); setEditIsReimbursement(option.value === "reimbursement"); setEditTransferError(""); setEditTransferDestination(""); setEditTransferMatchingIncome(""); if (!selected) {setEditCategoryId("");setEditSubcategoryId("");} }} className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${selected ? "border-[#9DB4D2] bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white" : "border-white/80 bg-white/60 text-muted"}`}>{option.label}</button>;
                           })}
                         </div>}
                         {editItem.type === "income" && editIsReimbursement && !editAsTransfer && <p className="text-xs text-muted">Reembolso reduz as despesas da categoria escolhida sem alterar o saldo bancário.</p>}
@@ -1990,7 +1999,7 @@ if (amountCents <= 0) {
                         </div>}
                         <label className="block space-y-1"><span className="text-xs text-muted">Por conta de quem? (opcional)</span><input value={editPaidFor} onChange={(event) => setEditPaidFor(event.target.value)} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm" /></label>
                         <p className="text-xs text-subtle">A edição não altera valor, data, conta nem o texto original do extrato.</p>
-                        <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditId(null)} className="rounded-xl border border-line bg-white px-4 py-2 text-xs font-semibold text-muted">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white">{editAsTransfer ? "Confirmar transferência" : "Salvar e conciliar"}</button></div>
+                        <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditId(null)} className="rounded-xl border border-line bg-white px-4 py-2 text-xs font-semibold text-muted">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">{editAsTransfer ? "Confirmar transferência" : "Salvar e conciliar"}</button></div>
                       </div>}
                     </div>
                   ))}               </div>
@@ -2103,10 +2112,10 @@ if (amountCents <= 0) {
                       </div>
                       {editId===transaction.id&&!locked&&<div className="mt-4 space-y-4 border-t border-white/60 pt-4">
                         <label className="block text-xs text-muted">Descrição exibida<input value={editDescription} onChange={event=>setEditDescription(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
-                        {transaction.type==="income"&&<div className="flex gap-2">{["Receita","Reembolso"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsReimbursement(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-xl border px-4 py-2 text-xs font-semibold ${editIsReimbursement===(index===1)?"bg-primary text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
+                        {transaction.type==="income"&&<div className="flex gap-2">{["Receita","Reembolso"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsReimbursement(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsReimbursement===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
                         {transaction.type!=="transfer"&&<div className="grid gap-3 md:grid-cols-2"><GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={id=>{setEditCategoryId(id);setEditSubcategoryId("");}}/><GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(cat,sub)=>{setEditCategoryId(cat);setEditSubcategoryId(sub);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }}/></div>}
                         <label className="block text-xs text-muted">Por conta de quem? (opcional)<input value={editPaidFor} onChange={event=>setEditPaidFor(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
-                        <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEditId(null)} className="rounded-xl bg-white/70 px-4 py-2 text-xs">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white">Salvar e conciliar</button></div>
+                        <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEditId(null)} className="rounded-xl bg-white/70 px-4 py-2 text-xs">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">Salvar e conciliar</button></div>
                       </div>}
                     </div>;
                   })}
@@ -2147,7 +2156,7 @@ if (amountCents <= 0) {
                   setShowAccountForm(true);
                   setAccountError("");
                 }}
-                className="rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white shadow-lg shadow-blue-900/10 hover:bg-primary"
+                className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white"
               >
                 + Adicionar conta
               </button>
@@ -2229,7 +2238,7 @@ if (amountCents <= 0) {
                   <button onClick={closeAccountForm} className="rounded-xl border border-line bg-white/70 px-5 py-3 text-sm text-muted">
                     Cancelar
                   </button>
-                  <button onClick={saveAccount} className="rounded-xl bg-primary px-6 py-3 text-sm font-medium text-white hover:bg-primary">
+                  <button onClick={saveAccount} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-6 py-3 text-sm font-semibold text-white">
                     Salvar conta
                   </button>
                 </div>
@@ -2328,7 +2337,7 @@ if (amountCents <= 0) {
                   <button onClick={closeAccountForm} className="rounded-xl border border-line bg-white/70 px-5 py-3 text-sm text-muted">
                     Cancelar
                   </button>
-                  <button onClick={saveAccount} className="rounded-xl bg-primary px-6 py-3 text-sm font-medium text-white hover:bg-primary">
+                  <button onClick={saveAccount} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-6 py-3 text-sm font-semibold text-white">
                     Salvar conta
                   </button>
                 </div>
@@ -2373,12 +2382,6 @@ if (amountCents <= 0) {
         )}
         {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} />}
 
-        {active === "Central de Importações" && <div className="space-y-5">
-          <div className="surface p-6">
-            <h2 className="text-xl font-semibold text-ink">Central de Importações</h2>
-            <p className="mt-2 text-sm text-muted">Gerencie extratos bancários e faturas de cartão em um único lugar. Google Drive é a fonte principal; o envio manual é uma alternativa.</p>
-          </div>
-        </div>}
         {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries}
           onImport={(items) => setTransactions((current) => { const known = new Set(current.map((t) => t.importHash).filter(Boolean)); return [...current, ...items.filter((item) => !known.has(item.importHash)).map(classifyImported)]; })}
           onCardImport={(items)=>setCardEntries(current=>[...current,...items.filter(item=>!current.some(entry=>entry.importKey===item.importKey)).map(item=>classifyCardByDescription(item,descriptionRules,categories))])}
@@ -2402,7 +2405,7 @@ if (amountCents <= 0) {
             <p className="mt-2 text-sm text-subtle">Exporte seus dados para levar o MONEO entre navegadores e dispositivos. O arquivo contém informações financeiras pessoais: guarde-o em local seguro.</p>
             <div className="mt-6 flex flex-wrap gap-3">
               <button type="button" disabled={!storageLoaded} onClick={exportBackup}
-                className="rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white disabled:opacity-50">
+                className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
                 Baixar backup (.json)
               </button>
               <label className="cursor-pointer rounded-xl border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink">
@@ -2429,15 +2432,12 @@ if (amountCents <= 0) {
             <p className="mt-2 max-w-sm text-sm leading-6 text-subtle">
               Este módulo está no nosso planejamento e será desenvolvido nas próximas etapas do MONEO.
             </p>
-            <button onClick={() => goToPage("Visão geral")} className="mt-6 rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white hover:bg-primary">
+            <button onClick={() => goToPage("Visão geral")} className="mt-6 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
               Voltar à visão geral
             </button>
           </div>
         )}
 
-        <footer className="mt-8 pb-5 text-center text-[11px] text-[#A2ACB9]">
-          MONEO FINANCE · Seu dinheiro, sob seu controle.
-        </footer>
       </section>
     </main>
   );
