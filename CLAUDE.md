@@ -8,6 +8,7 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 - Mudanças grandes de visual ou estrutura: protótipo em branch local, prints com dados fictícios e publicar só depois de um "pode publicar".
 - Testar com Playwright e Supabase simulado: `NEXT_PUBLIC_SUPABASE_URL=https://mock.supabase.test NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=x npx next dev -p 3123`, interceptando `https://mock.supabase.test/**` (`is_moneo_owner` → true, `moneo_app_state` → `[{payload,revision:1}]`, `moneo_save_app_state` → 2) e gravando uma sessão falsa em `localStorage['moneo-auth-session-v1']`.
 - Nunca usar dados reais em prints. Navegador do usuário fica em zoom de 80%.
+- O usuário costuma estar com o MONEO aberto enquanto publicamos. Cada publicação recarrega a aba dele sozinha quando é seguro (tudo salvo, nada em edição, 90 s parado), sem risco para os dados; não precisa avisar. Avisar ANTES de publicar, pedindo para ele terminar e parar de mexer, quando a mudança alterar o formato do estado gravado, as migrações da carga (`applyLoadedState`, `migrateTransactions`, `mergeExcelCategories`) ou a gravação em `app/lib/use-cloud-state.ts`: uma aba na versão antiga com edição pendente pode ter a gravação recusada e travar em "Erro ao salvar".
 
 ## Dados
 - Todo o estado é um JSON único na tabela `moneo_app_state`, gravado pela RPC `moneo_save_app_state` com controle de revisão (ver `app/page.tsx`, efeito do `cloudPayload`).
