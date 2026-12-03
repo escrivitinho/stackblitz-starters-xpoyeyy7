@@ -1,3 +1,4 @@
+import { normalizeKey } from "./text";
 /**
  * Leitura do "Extrato por Período" em PDF gerado pelo aplicativo da Caixa no celular.
  * Diferente do OFX, ele traz o nome de quem enviou ou recebeu cada Pix.
@@ -12,7 +13,6 @@ export type CaixaPdfEntry = { date: string; type: string; name: string; descript
 export type CaixaPdfResult = { entries: CaixaPdfEntry[]; openingCents: number; closingCents: number; firstDate: string; lastDate: string };
 
 const MONTHS = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 const MONEY = /^R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2})$/;
 const toCents = (text: string) => Number(text.replace(/\./g, "").replace(",", ""));
 
@@ -46,7 +46,7 @@ export function parseCaixaAppPdf(items: PdfTextItem[]): CaixaPdfResult {
   // Cabeçalhos de dia ("30 de Novembro de 2026, Segunda-feira"), à esquerda.
   const headers = byY.flatMap((item) => {
     const match = item.str.match(/^(\d{1,2}) de ([A-Za-zÀ-ú]+) de (\d{4})/);
-    const month = match ? MONTHS.indexOf(plain(match[2])) : -1;
+    const month = match ? MONTHS.indexOf(normalizeKey(match[2])) : -1;
     return match && month >= 0 ? [{ y: item.y, date: match[3] + "-" + String(month + 1).padStart(2, "0") + "-" + match[1].padStart(2, "0") }] : [];
   });
   if (!headers.length) throw new Error("nenhum dia encontrado no extrato");
@@ -103,5 +103,5 @@ export function parseCaixaAppPdf(items: PdfTextItem[]): CaixaPdfResult {
 
 /** Chave estável de um lançamento do PDF: não há identificador do banco, então usa data, valor, descrição e ordem no dia. */
 export function caixaPdfKey(accountId: number, entry: CaixaPdfEntry, occurrence: number) {
-  return "caixa-pdf:" + accountId + "|" + entry.date + "|" + entry.amountCents + "|" + plain(entry.description) + "|" + occurrence;
+  return "caixa-pdf:" + accountId + "|" + entry.date + "|" + entry.amountCents + "|" + normalizeKey(entry.description) + "|" + occurrence;
 }

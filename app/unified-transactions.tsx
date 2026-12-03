@@ -5,6 +5,7 @@ import type { Category } from "./categories-manager";
 import { GlassSelect, type CardEntry } from "./cards-manager";
 import { formatCents } from "./lib/money";
 import { sortCategories } from "./lib/sort-categories";
+import { foldText } from "./lib/text";
 
 /**
  * Lista única de lançamentos do mês: contas (débito, Pix, transferências) e compras no cartão juntas,
@@ -130,7 +131,6 @@ export default function UnifiedTransactions(props: Props) {
   }, [rows]);
   const expenseByKey = useMemo(() => new Map(rows.filter((row) => !row.isIncome && !row.internal).map((row) => [targetKey(row), row])), [rows]);
   const banks = useMemo(() => Array.from(new Set([...accounts.map((a) => a.name), ...cardEntries.map((e) => bankOfCard(e.card))])).sort((a, b) => a.localeCompare(b, "pt-BR")), [accounts, cardEntries]);
-  const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
   const visible = rows.filter((row) => {
     if (focus) return row.kind === "conta" ? focus.transactionIds.includes(row.id as number) : focus.cardIds.includes(row.id as string);
@@ -138,7 +138,7 @@ export default function UnifiedTransactions(props: Props) {
     if (bank !== "Todos" && row.bank !== bank) return false;
     if (origin !== "todos" && row.kind !== origin) return false;
     if (status !== "todos" && row.status !== status) return false;
-    if (search.trim() && !plain(row.description + " " + row.group + " " + row.subcategory).includes(plain(search.trim()))) return false;
+    if (search.trim() && !foldText(row.description + " " + row.group + " " + row.subcategory).includes(foldText(search.trim()))) return false;
     return true;
   });
   const counted = visible.filter((row) => !row.internal);

@@ -5,6 +5,7 @@ import { sortCategories } from "./lib/sort-categories";
 import { formatCents } from "./lib/money";
 import type { Category } from "./categories-manager";
 import { classifyCardByDescription, type DescriptionRule } from "./description-rules";
+import { foldText, normalizeLoose } from "./lib/text";
 
 export type CardEntry = {
   id: string;
@@ -28,8 +29,7 @@ type Draft = Omit<CardEntry, "id">;
 
 export function GlassSelect({ label, value, options, onChange, disabled = false, onCreate, createLabel = "categoria" }: {label:string;value:string;options:{value:string;label:string;detail?:string}[];onChange:(value:string)=>void;disabled?:boolean;onCreate?:(name:string)=>void;createLabel?:string}) {
  const [open,setOpen]=useState(false); const [openAbove,setOpenAbove]=useState(false); const [search,setSearch]=useState(""); const [active,setActive]=useState(0); const root=useRef<HTMLDivElement>(null);
- const normalized=(v:string)=>v.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
- const shown=options.filter(o=>normalized(o.label+" "+(o.detail||"")).includes(normalized(search)));
+ const shown=options.filter(o=>foldText(o.label+" "+(o.detail||"")).includes(foldText(search)));
  const showDropdown = () => {
    const bounds = root.current?.getBoundingClientRect();
    if (bounds) setOpenAbove(window.innerHeight - bounds.bottom < 280 && bounds.top > window.innerHeight - bounds.bottom);
@@ -47,7 +47,7 @@ export function GlassSelect({ label, value, options, onChange, disabled = false,
 // Regras locais baseadas apenas em classificações confirmadas pelo usuário.
 // Não removemos números nem partes de nomes para evitar associar lojas diferentes.
 function merchantKey(description: string): string {
-  return description.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
+  return normalizeLoose(description);
 }
 
 function findSuggestion(entry: CardEntry, entries: CardEntry[], categories: Category[]) {
@@ -220,11 +220,10 @@ export default function CardsManager({ entries, onChange, categories, onCategori
     if (monthFilter !== "Todos" && !entry.date.startsWith(monthFilter)) return false;
     if (cardSearch.trim()) {
       // Busca por descrição, categoria, subcategoria, quem pagou, data (DD/MM) ou valor (ex.: 39,99).
-      const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
       const category = categories.find(item => item.id === entry.categoryId);
       const subcategory = category?.subcategories.find(item => item.id === entry.subcategoryId);
-      const haystack = plain([entry.description, category?.name, subcategory?.name, entry.paidFor, entry.date.split("-").reverse().join("/"), formatCents(Math.abs(entry.amountCents))].filter(Boolean).join(" "));
-      if (!plain(cardSearch.trim()).split(/\s+/).every(word => haystack.includes(word))) return false;
+      const haystack = foldText([entry.description, category?.name, subcategory?.name, entry.paidFor, entry.date.split("-").reverse().join("/"), formatCents(Math.abs(entry.amountCents))].filter(Boolean).join(" "));
+      if (!foldText(cardSearch.trim()).split(/\s+/).every(word => haystack.includes(word))) return false;
     }
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
     const treated = entryIsTreated(entry);

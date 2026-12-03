@@ -1,6 +1,7 @@
 import type { Transaction } from "../transactions";
 import type { Category } from "../categories-manager";
 import type { CardEntry } from "../cards-manager";
+import { normalizeKey } from "./text";
 
 /**
  * Converte compras e estornos do cartão em lançamentos só para os relatórios.
@@ -33,13 +34,12 @@ export function cardEntriesForReports(entries: CardEntry[], categories: Category
   return items;
 }
 
-const normalize = (value: string) => value.trim().normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase("pt-BR");
 
 /** Categorias de contas com a família: o que você paga por eles e o que eles devolvem. Ficam fora dos seus gastos e receitas. */
 export const FAMILY_CATEGORIES = ["Mainha", "Painho"];
 export function familyMember(categoryName: string | undefined): string | undefined {
   if (!categoryName) return undefined;
-  return FAMILY_CATEGORIES.find((name) => normalize(name) === normalize(categoryName));
+  return FAMILY_CATEGORIES.find((name) => normalizeKey(name) === normalizeKey(categoryName));
 }
 
 /** Valores que você decidiu assumir como despesa sua, por pessoa e mês: { "Painho": { "2026-09": 28000 } }. */

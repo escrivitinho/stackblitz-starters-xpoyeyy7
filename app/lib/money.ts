@@ -28,3 +28,12 @@ export function formatCents(cents: number): string {
     currency: "BRL",
   }).format(cents / 100);
 }
+
+/** Valor formatado, ou aviso quando o saldo inicial ainda não foi informado. */
+export function formatBalance(cents: number | null): string {
+  if (cents === null) {
+    return "Aguardando saldo inicial";
+  }
+
+  return formatCents(cents);
+}

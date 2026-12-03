@@ -5,8 +5,8 @@ import type {Category} from "./categories-manager";
 import {excelRules} from "./classification-preview";
 import {formatCents} from "./lib/money";
 import {familyMember,ASSUMED_SUBCATEGORY,type FamilyAssumptions} from "./lib/report-items";
+import { normalizeKey } from "./lib/text";
 
-const normalize=(value:string)=>value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR");
 type Period="month"|"last3"|"last6"|"year"|"average";
 const MONTH_SHORT=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 /** Os N meses completos anteriores ao mês atual, em AAAA-MM (o mês corrente fica de fora por estar incompleto). */
@@ -18,7 +18,7 @@ export default function TopExpenses({transactions,categories,familyAssumptions={
  const now=new Date();
  const year=now.getFullYear();
  const month=String(now.getMonth()+1).padStart(2,"0");
- const expenseNames=useMemo(()=>new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalize(rule[1]))),[]);
+ const expenseNames=useMemo(()=>new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalizeKey(rule[1]))),[]);
  const ranked=useMemo(()=>{
   const windowMonths=period==="last3"?previousMonths(now,3):period==="last6"?previousMonths(now,6):[];
   const inWindow=(monthKey:string)=>windowMonths.includes(monthKey);
@@ -26,18 +26,18 @@ export default function TopExpenses({transactions,categories,familyAssumptions={
   for(const t of transactions){
    if(t.type==="transfer"||t.internalTransferPairId||!(t.date.startsWith(String(year)+"-")||inWindow(t.date.slice(0,7))))continue;
    const byId=categories.find(c=>c.id===t.categoryId);
-   const groupName=normalize(t.group||"");
-   const sameName=categories.filter(c=>normalize(c.name)===groupName);
+   const groupName=normalizeKey(t.group||"");
+   const sameName=categories.filter(c=>normalizeKey(c.name)===groupName);
    const expenseCategory=sameName.find(c=>c.type==="expense");
    const expenseBySub=categories.find(c=>c.type==="expense"&&c.subcategories.some(sub=>sub.id===t.subcategoryId));
    const category=expenseBySub||(t.type==="income"&&expenseNames.has(groupName)?expenseCategory:undefined)||byId||expenseCategory||sameName.find(c=>c.type===t.type);
    const group=category?.name||t.group||"Sem categoria";
    const sub=category?.subcategories.find(x=>x.id===t.subcategoryId)?.name||t.subcategory||"Sem subcategoria";
-   const transferText=[group,sub,t.group,t.description].map(normalize);
+   const transferText=[group,sub,t.group,t.description].map(normalizeKey);
    if(transferText.some(x=>/transferenc|entre contas|faturas|pagamento (?:de |da )?fatura|pagto (?:de |da )?fatura|fatura (?:cartao|nubank|inter|credito)/.test(x)))continue;
-   if(normalize(group)==="investimentos"&&/^(aplicacao|resgate)\b/.test(normalize(sub)))continue;
+   if(normalizeKey(group)==="investimentos"&&/^(aplicacao|resgate)\b/.test(normalizeKey(sub)))continue;
    if(familyMember(group))continue; // Contas com Mainha e Painho têm aba própria no Relatório.
-   if(!(category?.type==="expense"||expenseNames.has(normalize(group))||t.type==="expense"))continue;
+   if(!(category?.type==="expense"||expenseNames.has(normalizeKey(group))||t.type==="expense"))continue;
    const key=level==="category"?group:group+" / "+sub;
    const signed=t.type==="income"?-t.amountCents:t.amountCents;
    const existing=sums.get(key)||{current:0,annual:0,window:0};

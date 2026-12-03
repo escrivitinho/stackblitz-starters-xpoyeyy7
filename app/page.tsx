@@ -3,66 +3,18 @@
 
 import MoneoAuthGate, { useMoneoToken, useMoneoSignOut } from "./moneo-auth-gate";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import CategoriesManager, { type Category } from "./categories-manager";
-
-function GlassCategoryPicker({ categories, categoryId, onPick }: { categories: Category[]; categoryId: string; onPick: (categoryId: string) => void }) {
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-  const [focused, setFocused] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
-  const pickerId = useId();
-  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
-  const selected = categories.find(item => item.id === categoryId);
-  const filtered = sortCategories(categories).filter(item => normalize(item.name).includes(normalize(query)));
-  const choose = (id: string) => { onPick(id); setQuery(""); setOpen(false); setFocused(0); };
-  useEffect(() => { if (!open) return; const listener = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) { setOpen(false); setQuery(""); } }; document.addEventListener("mousedown", listener); return () => document.removeEventListener("mousedown", listener); }, [open]);
-  return <div ref={root} className="relative min-w-0 space-y-1">
-    <label htmlFor="glass-category-search" className="block text-xs text-muted">Categoria</label>
-    <div className="flex items-center rounded-xl border border-white/85 bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_5px_18px_rgba(80,110,150,0.07)] backdrop-blur-xl focus-within:ring-2 focus-within:ring-[#A7BBD6]">
-      <input id="glass-category-search" role="combobox" aria-expanded={open} aria-controls="glass-category-options" aria-autocomplete="list" value={open ? query : (selected?.name ?? "")} placeholder="Pesquisar categoria..." onFocus={() => {setOpen(true);setQuery("");setFocused(0);}} onChange={event => {setQuery(event.target.value);setOpen(true);setFocused(0);}} onKeyDown={event => {if (event.key === "Escape") {setOpen(false);setQuery("");(event.target as HTMLInputElement).blur();} if (event.key === "ArrowDown") {event.preventDefault();setFocused(index => Math.min(index+1,filtered.length-1));} if (event.key === "ArrowUp") {event.preventDefault();setFocused(index => Math.max(index-1,0));} if (event.key === "Enter" && open && filtered[focused]) {event.preventDefault();choose(filtered[focused].id);(event.target as HTMLInputElement).blur();}}} className="min-w-0 w-full bg-transparent px-3 py-2.5 text-sm text-ink outline-none placeholder:text-subtle" />
-      <button type="button" aria-label="Mostrar categorias" onClick={() => {setOpen(!open);setQuery("");setFocused(0);}} className="px-3 text-muted">⌄</button>
-    </div>
-    {open && <div id="glass-category-options" role="listbox" className="absolute left-0 right-0 top-full z-50 mt-2 max-h-64 overflow-y-auto rounded-2xl border border-white/90 bg-[#F4F7FC]/95 p-1.5 shadow-[0_16px_45px_rgba(55,75,110,0.22)] backdrop-blur-2xl">
-      <button type="button" role="option" aria-selected={!categoryId} onClick={() => choose("")} className="w-full rounded-xl px-3 py-2 text-left text-sm text-muted hover:bg-white/85">Não classificada</button>
-      {filtered.length === 0 && <p className="px-3 py-3 text-sm text-muted">Nenhuma categoria encontrada.</p>}
-      {filtered.map((item,index) => <button key={item.id} type="button" role="option" aria-selected={item.id === categoryId} onMouseEnter={() => setFocused(index)} onClick={() => choose(item.id)} className={`block w-full rounded-xl px-3 py-2 text-left text-sm font-medium text-ink transition-colors ${index === focused ? "bg-white/90 shadow-sm" : "hover:bg-white/65"}`}>{item.name}</button>)}
-    </div>}
-  </div>;
-}
-
-function GlassSubcategoryPicker({ categories, categoryId, subcategoryId, onPick, onCreate }: { categories: Category[]; categoryId: string; subcategoryId: string; onPick: (categoryId: string, subcategoryId: string) => void; onCreate?: (name: string, categoryId: string) => void }) {
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-  const [focused, setFocused] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
-  const pickerId = useId();
-  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
-  const options = sortCategories(categories).flatMap(category => category.subcategories.map(subcategory => ({ category, subcategory })));
-  const selected = options.find(item => item.category.id === categoryId && item.subcategory.id === subcategoryId);
-  // Mostra todas as subcategorias (as da categoria escolhida primeiro): escolher qualquer uma já define a categoria.
-  const filtered = options.filter(item => !query || normalize(item.subcategory.name + " " + item.category.name).includes(normalize(query)))
-    .sort((a, b) => Number(b.category.id === categoryId) - Number(a.category.id === categoryId) || (query || categoryId ? a.subcategory.name.localeCompare(b.subcategory.name, "pt-BR") : 0));
-  const choose = (item: typeof options[number]) => { onPick(item.category.id, item.subcategory.id); setQuery(""); setOpen(false); setFocused(0); };
-  useEffect(() => { if (!open) return; const listener = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) { setOpen(false); setQuery(""); } }; document.addEventListener("mousedown", listener); return () => document.removeEventListener("mousedown", listener); }, [open]);
-  return <div ref={root} className="relative space-y-1">
-    <label htmlFor={pickerId + "-search"} className="block text-xs text-muted">Subcategoria</label>
-    <div className="flex items-center rounded-xl border border-white/85 bg-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_5px_18px_rgba(80,110,150,0.07)] backdrop-blur-xl focus-within:ring-2 focus-within:ring-[#A7BBD6]">
-      <input id={pickerId + "-search"} name="moneo-subcategory-lookup" autoComplete="off" autoCorrect="off" spellCheck={false} role="combobox" aria-expanded={open} aria-controls={pickerId + "-options"} aria-autocomplete="list" value={open ? query : (selected?.subcategory.name ?? "")} placeholder="Pesquisar subcategoria..." onFocus={() => {setOpen(true);setQuery("");setFocused(0);}} onChange={event => {setQuery(event.target.value);setOpen(true);setFocused(0);}} onKeyDown={event => {if (event.key === "Escape") {setOpen(false);setQuery("");(event.target as HTMLInputElement).blur();} if (event.key === "ArrowDown") {event.preventDefault();setFocused(index => Math.min(index+1,filtered.length-1));} if (event.key === "ArrowUp") {event.preventDefault();setFocused(index => Math.max(index-1,0));} if (event.key === "Enter" && open && filtered[focused]) {event.preventDefault();choose(filtered[focused]);(event.target as HTMLInputElement).blur();}}} className="min-w-0 w-full bg-transparent px-3 py-2.5 text-sm text-ink outline-none placeholder:text-subtle" />
-      <button type="button" aria-label="Mostrar subcategorias" onClick={() => {setOpen(!open);setQuery("");setFocused(0);}} className="px-3 text-muted">⌄</button>
-    </div>
-    {open && <div id={pickerId + "-options"} role="listbox" className="absolute left-0 right-0 top-full z-50 mt-2 max-h-64 overflow-y-auto rounded-2xl border border-white/90 bg-[#F4F7FC]/95 p-1.5 shadow-[0_16px_45px_rgba(55,75,110,0.22)] backdrop-blur-2xl">
-      {filtered.length === 0 && <p className="px-3 py-3 text-sm text-muted">Nenhuma subcategoria encontrada.</p>}
-      {filtered.map((item,index) => <button key={item.category.id + ":" + item.subcategory.id} type="button" role="option" aria-selected={selected?.category.id === item.category.id && selected?.subcategory.id === item.subcategory.id} onMouseEnter={() => setFocused(index)} onClick={() => choose(item)} className={`flex w-full flex-col rounded-xl px-3 py-2 text-left transition-colors ${index === focused ? "bg-white/90 shadow-sm" : "hover:bg-white/65"}`}><span className="text-sm font-medium text-ink">{item.subcategory.name}</span><span className="text-xs text-subtle">{item.category.name}</span></button>)}
-      {onCreate && categoryId && query.trim() && !categories.find(category => category.id === categoryId)?.subcategories.some(item => normalize(item.name) === normalize(query.trim())) && <button type="button" className="mt-1 w-full rounded-xl bg-sky-50/90 px-3 py-3 text-left text-sm font-semibold text-ink hover:bg-sky-100" onClick={() => {onCreate(query.trim(), categoryId);setQuery("");setOpen(false);setFocused(0);}}>＋ Cadastrar subcategoria “{query.trim()}”</button>}
-    </div>}
-  </div>;
-}
+import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
+import AccountLogo from "./components/account-logo";
+import { mergeExcelCategories, classifyExcelTransaction, normalizeCategories, migrateTransactions } from "./lib/category-migration";
+import { normalizeKey } from "./lib/text";
+import { todayISO, displayDate } from "./lib/dates";
 
 import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./drive-settings";
-import { byName, sortCategories } from "./lib/sort-categories";
+import { byName } from "./lib/sort-categories";
 import MonthInput from "./lib/month-input";
 import Reconcile, { type ReconcileResult } from "./reconcile";
 import { saveState } from "./lib/save-state";
@@ -74,8 +26,7 @@ import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./i
 import MonthlyReport from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
 import TopExpenses from "./top-expenses";
-import { excelRules } from "./classification-preview";
-import { formatCents, parseMoneyToCents } from "./lib/money";
+import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
 import {
   calculateTransactionTotals,
   type Transaction,
@@ -123,63 +74,6 @@ const initialAccounts: Account[] = [
   },
 ];
 
-const normalizedExcelText = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-function mergeExcelCategories(existing: Category[]): Category[] {
-  const merged = existing.map(category => ({ ...category, subcategories: [...category.subcategories] }));
-  for (const [, name, sub, type] of excelRules) {
-    let category = merged.find(item => item.type === type && normalizedExcelText(item.name) === normalizedExcelText(name));
-    if (!category) {
-      category = { id: "excel-category-" + merged.length + "-" + type, name, type, subcategories: [] };
-      merged.push(category);
-    }
-    if (sub && !category.subcategories.some(item => normalizedExcelText(item.name) === normalizedExcelText(sub))) {
-      category.subcategories.push({ id: "excel-sub-" + category.id + "-" + category.subcategories.length, name: sub });
-    }
-  }
-  return merged;
-}
-function classifyExcelTransaction(transaction: Transaction, categories: Category[]): Transaction {
-  if (transaction.type === "transfer" || transaction.internalTransferPairId || transaction.source === "manual") return transaction;
-  const isPlaceholder = !transaction.categoryId || normalizedExcelText(transaction.group) === "outros";
-  if (!isPlaceholder) return transaction;
-  const matches = excelRules.filter(([keyword,, ,type]) => type === transaction.type && normalizedExcelText(transaction.description).includes(normalizedExcelText(keyword)));
-  if (!matches.length || new Set(matches.map(([,category,sub]) => normalizedExcelText(category)+"|"+normalizedExcelText(sub))).size !== 1) return transaction;
-  const [,categoryName,subName] = [...matches].sort((a,b)=>b[0].length-a[0].length)[0];
-  const category = categories.find(item => item.type === transaction.type && normalizedExcelText(item.name) === normalizedExcelText(categoryName));
-  const subcategory = category?.subcategories.find(item => normalizedExcelText(item.name) === normalizedExcelText(subName));
-  if (!category || !subcategory) return transaction;
-  return { ...transaction, categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name };
-}
-
-function normalizeCategories(value: Category[]): Category[] {
-  return value.map((category) => ({
-    ...category,
-    subcategories: category.subcategories.map((subcategory, index) =>
-      typeof subcategory === "string"
-        ? { id: `${category.id}-legacy-${index}`, name: subcategory }
-        : subcategory
-    ),
-  }));
-}
-
-function migrateTransactions(items: Transaction[], categories: Category[]): Transaction[] {
-  return items.map((transaction) => {
-    if (transaction.internalTransferPairId) return { ...transaction, categoryId: undefined, subcategoryId: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false };
-    const category = categories.find((item) =>
-      item.id === transaction.categoryId ||
-      (item.type === transaction.type && item.name === transaction.group)
-    );
-    const subcategory = category?.subcategories.find((item) =>
-      item.id === transaction.subcategoryId || item.name === transaction.subcategory
-    );
-    return {
-      ...transaction,
-      categoryId: category?.id ?? transaction.categoryId,
-      subcategoryId: subcategory?.id ?? transaction.subcategoryId,
-    };
-  });
-}
-
 const initialTransactions: Transaction[] = [];
 
 const navigation = [
@@ -206,38 +100,6 @@ const initialCategories: Category[] = [
   { id: "income-other", name: "Outros", type: "income", subcategories: [{ id: "income-other-sub-0-reembolso", name: "Reembolso" }, { id: "income-other-sub-1-venda", name: "Venda" }, { id: "income-other-sub-2-outras-receitas", name: "Outras receitas" }] },
   { id: "transfer-general", name: "Transferência", type: "transfer", subcategories: [{ id: "transfer-general-sub-0-entre-contas", name: "Entre contas" }] },
 ];
-
-function money(cents: number | null) {
-  if (cents === null) {
-    return "Aguardando saldo inicial";
-  }
-
-  return formatCents(cents);
-}
-
-function AccountLogo({ name }: { name: string }) {
-  const styles: Record<string, string> = {
-    Nubank: "bg-[#820AD1] text-white",
-    Inter: "bg-[#FF7A00] text-white",
-    Caixa: "bg-[#075CA8] text-white",
-  };
-
-  const initials: Record<string, string> = {
-    Nubank: "nu",
-    Inter: "in",
-    Caixa: "cx",
-  };
-
-  return (
-    <div
-      className={`flex h-12 w-12 items-center justify-center rounded-2xl text-lg font-bold shadow-sm ${
-        styles[name] || "bg-slate-200 text-slate-600"
-      }`}
-    >
-      {initials[name] || name.slice(0, 2).toLowerCase()}
-    </div>
-  );
-}
 
 function readLegacyInvestments(): Investment[] {
   try {
@@ -279,20 +141,6 @@ const PAGE_SLUGS: Record<string, string> = {
   "Investimentos": "investimentos",
   "Relatórios": "relatorios",
 };
-
-function todayISO() {
-  const now = new Date();
-  const localDate = new Date(
-    now.getTime() - now.getTimezoneOffset() * 60000
-  );
-  return localDate.toISOString().slice(0, 10);
-}
-
-function displayDate(date: string) {
-  if (!date) return "";
-  const [year, month, day] = date.split("-");
-  return `${day}/${month}/${year}`;
-}
 
 /** Ícones de traço fino, no espírito dos SF Symbols. */
 function NavIcon({ name }: { name: string }) {
@@ -413,7 +261,7 @@ function Home() {
     }
     const from = accounts.find(account => account.id === outgoing.accountId)?.name || "Origem";
     const to = accounts.find(account => account.id === incoming.accountId)?.name || "Destino";
-    if (!window.confirm(`Confirmar transferência de ${money(outgoing.amountCents)} de ${from} para ${to}? Os dois registros serão vinculados e marcados como conferidos, sem duplicar movimentações bancárias.`)) return;
+    if (!window.confirm(`Confirmar transferência de ${formatBalance(outgoing.amountCents)} de ${from} para ${to}? Os dois registros serão vinculados e marcados como conferidos, sem duplicar movimentações bancárias.`)) return;
     confirmTransferPair(outgoing.id, incoming.id);
     setLockedTransactionIds(current => Array.from(new Set([...current, outgoing.id, incoming.id])));
     setSelectedTransactionIds([]);
@@ -604,13 +452,13 @@ function Home() {
   const filteredTransactions = transactions.filter((item) =>
     (!reportFocus || reportFocus.transactionIds.includes(item.id)) &&
     (reconciliationFilter === "all" || (reconciliationFilter === "locked" ? lockedTransactionIds.includes(item.id) : !lockedTransactionIds.includes(item.id))) &&
-    (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!item.categoryId || !item.subcategoryId || normalizedExcelText(item.group) === "outros" || normalizedExcelText(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
+    (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!item.categoryId || !item.subcategoryId || normalizeKey(item.group) === "outros" || normalizeKey(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
     (!transactionMonthFilter || item.date.startsWith(transactionMonthFilter)) &&
     // Pesquisa única, igual à dos cartões: descrição, categoria, subcategoria, data (DD/MM) e valor, todas as palavras.
-    (!transactionSearch.trim() || (() => { const category = categories.find(c => c.id === item.categoryId); const haystack = normalizedExcelText([item.displayDescription || item.description, item.description, category?.name || item.group, category?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory, item.paidFor, displayDate(item.date), formatCents(Math.abs(item.amountCents))].filter(Boolean).join(" ")); return normalizedExcelText(transactionSearch.trim()).split(/\s+/).every(word => haystack.includes(word)); })()) &&
+    (!transactionSearch.trim() || (() => { const category = categories.find(c => c.id === item.categoryId); const haystack = normalizeKey([item.displayDescription || item.description, item.description, category?.name || item.group, category?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory, item.paidFor, displayDate(item.date), formatCents(Math.abs(item.amountCents))].filter(Boolean).join(" ")); return normalizeKey(transactionSearch.trim()).split(/\s+/).every(word => haystack.includes(word)); })()) &&
     (!transactionColumnFilters.date || displayDate(item.date).toLocaleLowerCase("pt-BR").includes(transactionColumnFilters.date.toLocaleLowerCase("pt-BR")) || item.date.includes(transactionColumnFilters.date)) &&
-    (!transactionColumnFilters.description || normalizedExcelText(item.displayDescription || item.description).includes(normalizedExcelText(transactionColumnFilters.description))) &&
-    (!transactionColumnFilters.category || normalizedExcelText([categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ")).includes(normalizedExcelText(transactionColumnFilters.category))) &&
+    (!transactionColumnFilters.description || normalizeKey(item.displayDescription || item.description).includes(normalizeKey(transactionColumnFilters.description))) &&
+    (!transactionColumnFilters.category || normalizeKey([categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ")).includes(normalizeKey(transactionColumnFilters.category))) &&
     (!transactionColumnFilters.amount.trim() || (() => { const raw = transactionColumnFilters.amount.trim().replace(/\s|R\$/gi, ""); const normalized = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw; if (!/^\d+(?:\.\d{0,2})?$/.test(normalized)) return false; const cents = Math.abs(item.amountCents); const formatted = (cents / 100).toFixed(2).replace(".", ","); const input = raw.replace(/\./g, ""); return formatted.startsWith(input) || (input.includes(",") && cents === Math.round(Number(normalized) * 100)); })())
   ).sort((a, b) => {
     const direction = transactionSortDirection === "asc" ? 1 : -1;
@@ -1243,13 +1091,13 @@ const newAccount: Account = {
       const group=transactionGroup.trim();
       const sub=transactionSubcategory.trim();
       if(!group||!sub){setTransactionError("Informe a categoria e a subcategoria.");return;}
-      let category=resolvedCategories.find(c=>c.type===transactionType&&normalizedExcelText(c.name)===normalizedExcelText(group));
+      let category=resolvedCategories.find(c=>c.type===transactionType&&normalizeKey(c.name)===normalizeKey(group));
       if(!category){
         if(!window.confirm(`A categoria "${group}" não existe. Quer criar uma categoria nova?`))return;
         category={id:"category-"+crypto.randomUUID(),name:group,type:transactionType,subcategories:[]};
         resolvedCategories=[...resolvedCategories,category];
       }
-      if(!category.subcategories.some(x=>normalizedExcelText(x.name)===normalizedExcelText(sub))){
+      if(!category.subcategories.some(x=>normalizeKey(x.name)===normalizeKey(sub))){
         if(!window.confirm(`A subcategoria "${sub}" não existe em "${category.name}". Quer criar uma subcategoria nova?`))return;
         resolvedCategories=resolvedCategories.map(c=>c.id===category!.id?{...c,subcategories:[...c.subcategories,{id:"subcategory-"+crypto.randomUUID(),name:sub}]}:c);
       }
@@ -1288,7 +1136,7 @@ if (amountCents <= 0) {
       const groupId = crypto.randomUUID();
       const base = Math.floor(amountCents / installments);
       const remainder = amountCents % installments;
-      const category = resolvedCategories.find((item) => item.type === "expense" && normalizedExcelText(item.name) === normalizedExcelText(transactionGroup));
+      const category = resolvedCategories.find((item) => item.type === "expense" && normalizeKey(item.name) === normalizeKey(transactionGroup));
       const created: CardEntry[] = Array.from({ length: installments }, (_, index) => ({
         id: crypto.randomUUID(), card: selectedCreditCard,
         purchaseDate: transactionDate,
@@ -1298,7 +1146,7 @@ if (amountCents <= 0) {
         amountCents: base + (index < remainder ? 1 : 0),
         importKey: "manual-card:" + groupId + ":" + (index + 1),
         categoryId: category?.id,
-        subcategoryId: category?.subcategories.find((item) => normalizedExcelText(item.name) === normalizedExcelText(transactionSubcategory))?.id,
+        subcategoryId: category?.subcategories.find((item) => normalizeKey(item.name) === normalizeKey(transactionSubcategory))?.id,
         kind: "purchase" as const,
       }));
       if(resolvedCategories!==categories)setCategories(resolvedCategories);
@@ -1327,8 +1175,8 @@ if (amountCents <= 0) {
           ? "Entre contas"
           : transactionSubcategory,
       source: "manual" as const,
-      categoryId: resolvedCategories.find((category) => category.type === transactionType && normalizedExcelText(category.name) === normalizedExcelText(transactionType === "transfer" ? "Transferência" : transactionGroup))?.id,
-      subcategoryId: resolvedCategories.find((category) => category.type === transactionType && normalizedExcelText(category.name) === normalizedExcelText(transactionType === "transfer" ? "Transferência" : transactionGroup))?.subcategories.find((subcategory) => normalizedExcelText(subcategory.name) === normalizedExcelText(transactionType === "transfer" ? "Entre contas" : transactionSubcategory))?.id,
+      categoryId: resolvedCategories.find((category) => category.type === transactionType && normalizeKey(category.name) === normalizeKey(transactionType === "transfer" ? "Transferência" : transactionGroup))?.id,
+      subcategoryId: resolvedCategories.find((category) => category.type === transactionType && normalizeKey(category.name) === normalizeKey(transactionType === "transfer" ? "Transferência" : transactionGroup))?.subcategories.find((subcategory) => normalizeKey(subcategory.name) === normalizeKey(transactionType === "transfer" ? "Entre contas" : transactionSubcategory))?.id,
       ...(paidFor.trim() ? { paidFor: paidFor.trim() } : {}),
     };
 
@@ -1584,26 +1432,26 @@ if (amountCents <= 0) {
             </div>
             <div className="surface p-6">
               <p className="text-[13px] font-medium text-muted">Patrimônio total</p>
-              <p className="mt-1 text-[40px] font-bold leading-tight tracking-[-0.03em] text-ink tabular-nums">{money(totalBalanceCents + investedCents)}</p>
+              <p className="mt-1 text-[40px] font-bold leading-tight tracking-[-0.03em] text-ink tabular-nums">{formatBalance(totalBalanceCents + investedCents)}</p>
               <div className="mt-5 grid grid-cols-2 gap-4 border-t border-line/70 pt-4">
                 <div>
                   <p className="text-[13px] text-muted">Disponível nas contas</p>
-                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{money(totalBalanceCents)}</p>
+                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(totalBalanceCents)}</p>
                 </div>
                 <button type="button" onClick={() => goToPage("Investimentos")} className="text-left">
                   <p className="text-[13px] text-muted">Investido</p>
-                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{money(investedCents)}</p>
+                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(investedCents)}</p>
                 </button>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="surface p-5">
                 <p className="flex items-center gap-2 text-[13px] font-medium text-muted"><span className="h-2 w-2 rounded-full bg-income" />Receitas registradas</p>
-                <p className="mt-2 text-[22px] font-semibold tracking-tight text-income tabular-nums">{money(totals.incomeCents)}</p>
+                <p className="mt-2 text-[22px] font-semibold tracking-tight text-income tabular-nums">{formatBalance(totals.incomeCents)}</p>
               </div>
               <div className="surface p-5">
                 <p className="flex items-center gap-2 text-[13px] font-medium text-muted"><span className="h-2 w-2 rounded-full bg-expense" />Despesas registradas</p>
-                <p className="mt-2 text-[22px] font-semibold tracking-tight text-expense tabular-nums">{money(totals.expenseCents)}</p>
+                <p className="mt-2 text-[22px] font-semibold tracking-tight text-expense tabular-nums">{formatBalance(totals.expenseCents)}</p>
               </div>
             </div>
 
@@ -1626,19 +1474,19 @@ if (amountCents <= 0) {
               <div className="surface p-3.5 md:p-5">
                 <p className="text-[12px] text-muted md:text-sm">Receitas</p>
                 <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-income">
-                  {money(totals.incomeCents)}
+                  {formatBalance(totals.incomeCents)}
                 </h3>
               </div>
               <div className="surface p-3.5 md:p-5">
                 <p className="text-[12px] text-muted md:text-sm">Despesas</p>
                 <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-expense">
-                  {money(totals.expenseCents)}
+                  {formatBalance(totals.expenseCents)}
                 </h3>
               </div>
               <div className="surface p-3.5 md:p-5">
                 <p className="text-[12px] text-muted md:text-sm">Resultado</p>
                 <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-ink">
-                  {money(totals.incomeCents - totals.expenseCents)}
+                  {formatBalance(totals.incomeCents - totals.expenseCents)}
                 </h3>
               </div>
             </div>
@@ -1903,7 +1751,7 @@ if (amountCents <= 0) {
                         <p className="mt-2 text-xs text-muted">Data: {displayDate(item.date)}</p>
                         <p className="text-xs text-muted">Banco: {accountName}</p>
                         <p className="text-xs text-muted">Tipo: {item.type === "income" ? "Receita" : item.type === "expense" ? "Despesa" : "Transferência"}</p>
-                        <p className="mt-2 text-sm font-semibold">{item.type === "expense" ? "−" : "+"}{money(item.amountCents)}</p>
+                        <p className="mt-2 text-sm font-semibold">{item.type === "expense" ? "−" : "+"}{formatBalance(item.amountCents)}</p>
                       </div>
                       <div className="rounded-xl border border-line bg-[#F7F9FC] p-3">
                         <p className="mb-2 text-xs font-semibold text-muted">Possível duplicidade — comparação</p>
@@ -1913,7 +1761,7 @@ if (amountCents <= 0) {
                           <p className="mt-2 text-xs text-muted">Data: {displayDate(candidate.date)}</p>
                           <p className="text-xs text-muted">Banco: {accounts.find((a) => a.id === (candidate.type === "transfer" ? candidate.fromAccountId : candidate.accountId))?.name || "Conta não encontrada"}</p>
                           <p className="text-xs text-muted">Tipo: {candidate.type === "income" ? "Receita" : candidate.type === "expense" ? "Despesa" : "Transferência"}</p>
-                          <p className="mt-2 text-sm font-semibold">{candidate.type === "expense" ? "−" : "+"}{money(candidate.amountCents)}</p>
+                          <p className="mt-2 text-sm font-semibold">{candidate.type === "expense" ? "−" : "+"}{formatBalance(candidate.amountCents)}</p>
                         </div>)}</div> : <p className="text-xs leading-5 text-muted">Nenhum registro correspondente foi encontrado entre os lançamentos atuais ou outras pendências. A suspeita pode ter sido identificada durante a leitura dos extratos, ou o registro original pode ter sido alterado.</p>}
                       </div>
                     </div>
@@ -1937,7 +1785,7 @@ if (amountCents <= 0) {
                 {transferSuggestions.length === 0 ? <p className="text-sm text-muted">Nenhuma sugestão pendente de análise.</p> :
                   transferSuggestions.map(({ outgoing, incoming }) => <div key={String(outgoing.id) + ":" + String(incoming.id)} className="flex flex-col gap-3 rounded-2xl border border-line bg-white/75 p-4 lg:flex-row lg:items-center lg:justify-between">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-amber-700">{money(outgoing.amountCents)} · possível transferência</p>
+                      <p className="text-sm font-semibold text-amber-700">{formatBalance(outgoing.amountCents)} · possível transferência</p>
                       <p className="mt-2 break-words text-xs text-muted"><span className="font-semibold text-rose-600">Saída:</span> {displayDate(outgoing.date)} · {accounts.find((account) => account.id === outgoing.accountId)?.name || "Conta desconhecida"} · {outgoing.description}</p>
                       <p className="mt-2 break-words text-xs text-muted"><span className="font-semibold text-emerald-600">Entrada:</span> {displayDate(incoming.date)} · {accounts.find((account) => account.id === incoming.accountId)?.name || "Conta desconhecida"} · {incoming.description}</p>
                     </div>
@@ -2059,7 +1907,7 @@ if (amountCents <= 0) {
                         <button type="button" disabled={isTransactionLocked(transaction.id)} aria-expanded={editId === transaction.id} onClick={() => editId === transaction.id ? setEditId(null) : startEdit(transaction)} className="col-start-2 min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink disabled:cursor-default lg:col-start-4">{transaction.displayDescription || transaction.description}</button>
                         <span className="col-start-2 min-w-0 whitespace-normal break-words text-xs leading-relaxed text-muted lg:col-start-5 lg:pt-1">{getCategoryNames(transaction).group}{getCategoryNames(transaction).subcategory ? " → " + getCategoryNames(transaction).subcategory : ""}</span>
                         <span className="col-start-2 min-w-0 whitespace-normal break-words text-xs text-muted lg:col-start-6 lg:pt-1">{getTransactionAccountName(transaction)}</span>
-                        <button type="button" disabled={isTransactionLocked(transaction.id)} aria-expanded={editId === transaction.id} onClick={() => editId === transaction.id ? setEditId(null) : startEdit(transaction)} className={`col-start-2 whitespace-nowrap text-left text-sm font-semibold disabled:cursor-default lg:col-start-7 lg:text-right ${transaction.type === "income" ? "text-emerald-700" : transaction.type === "expense" ? "text-expense" : "text-muted"}`}>{transaction.type === "income" ? "+" : transaction.type === "expense" ? "−" : ""}{money(transaction.amountCents)} {!isTransactionLocked(transaction.id) && <span className="text-[#7A8BA4]">{editId === transaction.id ? "⌃" : "⌄"}</span>}</button>
+                        <button type="button" disabled={isTransactionLocked(transaction.id)} aria-expanded={editId === transaction.id} onClick={() => editId === transaction.id ? setEditId(null) : startEdit(transaction)} className={`col-start-2 whitespace-nowrap text-left text-sm font-semibold disabled:cursor-default lg:col-start-7 lg:text-right ${transaction.type === "income" ? "text-emerald-700" : transaction.type === "expense" ? "text-expense" : "text-muted"}`}>{transaction.type === "income" ? "+" : transaction.type === "expense" ? "−" : ""}{formatBalance(transaction.amountCents)} {!isTransactionLocked(transaction.id) && <span className="text-[#7A8BA4]">{editId === transaction.id ? "⌃" : "⌄"}</span>}</button>
                       </div>
                       {editId === transaction.id && editItem && !isTransactionLocked(transaction.id) && <div className="mt-4 space-y-3 border-t border-line pt-4">
                         <label className="block space-y-1"><span className="text-xs text-muted">Descrição exibida</span><input value={editDescription} onChange={(event) => setEditDescription(event.target.value)} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm" /></label>
@@ -2072,7 +1920,7 @@ if (amountCents <= 0) {
                         {editItem.type === "income" && editIsReimbursement && !editAsTransfer && <p className="text-xs text-muted">Reembolso reduz as despesas da categoria escolhida sem alterar o saldo bancário.</p>}
                         {(editItem.type === "income" || editItem.type === "expense") && editAsTransfer && <div className="space-y-3 rounded-xl border border-line bg-white/65 p-3">
                           <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Conta de origem" : "Conta de destino"}</span><select value={editTransferDestination} onChange={event => {setEditTransferDestination(event.target.value);setEditTransferMatchingIncome("");setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a conta</option>{accounts.filter(account => account.id !== editItem.accountId).map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
-                          {(() => { const matches = transactions.filter(item => item.type === (editItem.type === "income" ? "expense" : "income") && item.accountId === Number(editTransferDestination) && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000); return matches.length > 0 ? <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Saída correspondente" : "Entrada correspondente"} (obrigatória quando encontrada)</span><select value={editTransferMatchingIncome} onChange={event => {setEditTransferMatchingIncome(event.target.value);setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a movimentação</option>{matches.map(item => <option key={item.id} value={item.id}>{displayDate(item.date)} · {item.description} · {money(item.amountCents)}{isTransactionLocked(item.id) ? " (reabra antes)" : ""}</option>)}</select></label> : <p className="text-xs text-amber-800">Nenhuma movimentação correspondente encontrada (mesmo valor, até 3 dias). A transferência movimentará os saldos das duas contas. Confira se a outra movimentação já foi importada.</p>; })()}
+                          {(() => { const matches = transactions.filter(item => item.type === (editItem.type === "income" ? "expense" : "income") && item.accountId === Number(editTransferDestination) && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000); return matches.length > 0 ? <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Saída correspondente" : "Entrada correspondente"} (obrigatória quando encontrada)</span><select value={editTransferMatchingIncome} onChange={event => {setEditTransferMatchingIncome(event.target.value);setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a movimentação</option>{matches.map(item => <option key={item.id} value={item.id}>{displayDate(item.date)} · {item.description} · {formatBalance(item.amountCents)}{isTransactionLocked(item.id) ? " (reabra antes)" : ""}</option>)}</select></label> : <p className="text-xs text-amber-800">Nenhuma movimentação correspondente encontrada (mesmo valor, até 3 dias). A transferência movimentará os saldos das duas contas. Confira se a outra movimentação já foi importada.</p>; })()}
                           {editTransferError && <p role="alert" className="text-xs font-semibold text-rose-700">{editTransferError}</p>}
                         </div>}
                         {editItem.type !== "transfer" && !editAsTransfer && <div className="grid gap-3 sm:grid-cols-2">
@@ -2126,7 +1974,7 @@ if (amountCents <= 0) {
 
               <p className="mt-8 text-xs font-medium uppercase tracking-wider text-subtle">Saldo atual</p>
               <h3 className={`mt-2 text-4xl font-semibold tracking-tight ${calculateAccountBalance(selectedAccount, transactions) !== null && calculateAccountBalance(selectedAccount, transactions)! < 0 ? "text-rose-700" : "text-ink"}`}>
-                {money(calculateAccountBalance(selectedAccount, transactions))}
+                {formatBalance(calculateAccountBalance(selectedAccount, transactions))}
               </h3>
               {calculateAccountBalance(selectedAccount, transactions) !== null && calculateAccountBalance(selectedAccount, transactions)! < 0 && (
                 <p className="mt-2 text-xs font-medium text-rose-700">⚠ Saldo negativo</p>
@@ -2144,13 +1992,13 @@ if (amountCents <= 0) {
               <div className="surface p-5">
                 <p className="text-sm text-subtle">Total de entradas</p>
                 <h3 className="mt-4 text-2xl font-semibold text-income">
-                  {money(accountTotals.incomeCents)}
+                  {formatBalance(accountTotals.incomeCents)}
                 </h3>
               </div>
               <div className="surface p-5">
                 <p className="text-sm text-subtle">Total de saídas</p>
                 <h3 className="mt-4 text-2xl font-semibold text-expense">
-                  {money(accountTotals.expenseCents)}
+                  {formatBalance(accountTotals.expenseCents)}
                 </h3>
               </div>
             </div>
@@ -2191,7 +2039,7 @@ if (amountCents <= 0) {
                           </span>
                         </button>
                         <span className="hidden break-words text-xs leading-5 text-muted md:block">{names.group} {names.subcategory?"→ "+names.subcategory:""}</span>
-                        <div className="flex flex-col items-end whitespace-nowrap text-right"><div><span className={`text-[14px] font-semibold tabular-nums ${incoming?"text-income":"text-expense"}`}>{incoming?"+":"−"}{money(transaction.amountCents)}</span>{!locked&&<button type="button" onClick={()=>editId===transaction.id?setEditId(null):startEdit(transaction)} className="ml-1 text-xs text-muted" aria-label="Editar lançamento">⌄</button>}</div>
+                        <div className="flex flex-col items-end whitespace-nowrap text-right"><div><span className={`text-[14px] font-semibold tabular-nums ${incoming?"text-income":"text-expense"}`}>{incoming?"+":"−"}{formatBalance(transaction.amountCents)}</span>{!locked&&<button type="button" onClick={()=>editId===transaction.id?setEditId(null):startEdit(transaction)} className="ml-1 text-xs text-muted" aria-label="Editar lançamento">⌄</button>}</div>
                           <button type="button" onClick={()=>locked?setTransactionLock([transaction.id],false):setTransactionLock([transaction.id],true)} className={`mt-1.5 inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] md:hidden ${locked?"bg-[rgba(28,42,66,0.06)] text-muted":"bg-amber-100/80 font-semibold text-amber-800"}`}>{locked?"Conferido":(transaction.categoryId && transaction.subcategoryId ? "Conferir" : "Sem categoria")}</button>
                         </div>
                       </div>
@@ -2216,7 +2064,7 @@ if (amountCents <= 0) {
               <div className="relative isolate overflow-hidden surface p-5">
                 <div className="pointer-events-none absolute -right-10 -top-16 -z-10 h-36 w-36 rounded-full bg-sky-200/70 blur-[60px]" />
                 <p className="text-sm text-subtle">Saldo consolidado</p>
-                <h3 className="mt-3 text-2xl font-semibold text-ink">{money(totalBalanceCents)}</h3>
+                <h3 className="mt-3 text-2xl font-semibold text-ink">{formatBalance(totalBalanceCents)}</h3>
                 <p className="mt-2 text-xs text-subtle">Saldos iniciais e movimentações</p>
               </div>
               <div className="surface p-5">
@@ -2433,7 +2281,7 @@ if (amountCents <= 0) {
                   <div className="relative mt-7 border-t border-[#E9EEF4] pt-5">
                     <p className="text-xs text-subtle">Saldo da conta</p>
                     <p className={`mt-2 text-2xl font-semibold tracking-tight ${calculateAccountBalance(account, transactions) !== null && calculateAccountBalance(account, transactions)! < 0 ? "text-rose-700" : "text-ink"}`}>
-                      {money(calculateAccountBalance(account, transactions))}
+                      {formatBalance(calculateAccountBalance(account, transactions))}
                     </p>
                     {calculateAccountBalance(account, transactions) !== null && calculateAccountBalance(account, transactions)! < 0 && (
                       <p className="mt-2 text-xs font-medium text-rose-700">⚠ Saldo negativo</p>

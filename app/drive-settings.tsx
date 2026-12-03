@@ -5,6 +5,7 @@ import type { Category } from "./categories-manager";
 import type { Transaction } from "./transactions";
 import { parseNubankCsv, type CardEntry } from "./cards-manager";
 import { extractPdfItems, parseCaixaAppPdf, caixaPdfKey, type CaixaPdfResult } from "./lib/caixa-pdf";
+import { normalizeLoose } from "./lib/text";
 
 const CLIENT_ID = "268082285521-ibocgv8kmj8rsgvthd8svjlvp6cg8knm.apps.googleusercontent.com";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
@@ -125,7 +126,6 @@ function parseOfx(raw: string): OfxEntry[] {
   return entries;
 }
 
-const normalizeText = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 type Props = {
   transactions: Transaction[];
@@ -277,7 +277,7 @@ export default function DriveSettings(props: Props) {
     const knownIds = new Set<string>();
     const knownDetails = new Set<string>();
     // A descrição do PDF da Caixa traz "Tipo · Nome"; para comparar com o OFX vale só o tipo.
-    const detailKey = (accountId: number, date: string, type: string, cents: number, description: string) => [accountId, date, type, cents, normalizeText(description.split(" · ")[0])].join("|");
+    const detailKey = (accountId: number, date: string, type: string, cents: number, description: string) => [accountId, date, type, cents, normalizeLoose(description.split(" · ")[0])].join("|");
     for (const item of [...data.transactions, ...data.pendingTransactions]) {
       if (item.importHash) knownIds.add(item.importHash);
       // Lançamentos convertidos em transferência mantêm o identificador do banco: não podem voltar como novos.
@@ -299,7 +299,7 @@ export default function DriveSettings(props: Props) {
     for (const entry of parsed.entries) {
       const type = entry.amountCents >= 0 ? "income" : "expense";
       const amountCents = Math.abs(entry.amountCents);
-      const base = entry.date + "|" + entry.amountCents + "|" + normalizeText(entry.description);
+      const base = entry.date + "|" + entry.amountCents + "|" + normalizeLoose(entry.description);
       const occurrence = (occurrences.get(base) ?? 0) + 1;
       occurrences.set(base, occurrence);
       const key = caixaPdfKey(accountId, entry, occurrence);

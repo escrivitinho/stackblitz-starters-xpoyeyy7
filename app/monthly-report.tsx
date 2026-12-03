@@ -5,6 +5,7 @@ import type { Category } from "./categories-manager";
 import { excelRules } from "./classification-preview";
 import { formatCents, parseMoneyToCents } from "./lib/money";
 import { familyMember, FAMILY_CATEGORIES, ASSUMED_SUBCATEGORY, type FamilyAssumptions } from "./lib/report-items";
+import { normalizeKey } from "./lib/text";
 
 const monthNames=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const money=(n:number)=>formatCents(n);
@@ -30,34 +31,33 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
  const [reportTab,setReportTab]=useState<"charts"|"analytic"|"monthly"|"family">("analytic");
  const year=selectedYear!==null&&years.includes(selectedYear)?selectedYear:(years[0]??new Date().getFullYear());
  const classified=useMemo(()=>{
-  const normalize=(value:string)=>value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR");
   // A planilha é a fonte da natureza das categorias: algumas entradas OFX
   // foram importadas como "income" apesar de serem estornos de despesas.
-  const expenseNames=new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalize(rule[1])));
+  const expenseNames=new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalizeKey(rule[1])));
   return transactions.map(t=>{
    const byId=categories.find(c=>c.id===t.categoryId);
-   const groupName=normalize(t.group||"");
-   const sameName=categories.filter(c=>normalize(c.name)===groupName);
+   const groupName=normalizeKey(t.group||"");
+   const sameName=categories.filter(c=>normalizeKey(c.name)===groupName);
    const expenseCategory=sameName.find(c=>c.type==="expense");
    const expenseBySubcategory=categories.find(c=>c.type==="expense"&&c.subcategories.some(sub=>sub.id===t.subcategoryId));
    const category=expenseBySubcategory || (t.type==="income"&&expenseNames.has(groupName)?expenseCategory:undefined) || byId || expenseCategory || sameName.find(c=>c.type===t.type);
    const categoryName=category?.name||t.group;
    const subcategory=category?.subcategories.find(sub=>sub.id===t.subcategoryId)?.name||t.subcategory;
-   const isExpense=t.type!=="transfer"&&(expenseNames.has(normalize(categoryName))||category?.type==="expense");
-   const normalizedGroup=normalize(t.group||"");
-   const normalizedCategory=normalize(categoryName);
-   const normalizedSubcategory=normalize(subcategory||"");
+   const isExpense=t.type!=="transfer"&&(expenseNames.has(normalizeKey(categoryName))||category?.type==="expense");
+   const normalizedGroup=normalizeKey(t.group||"");
+   const normalizedCategory=normalizeKey(categoryName);
+   const normalizedSubcategory=normalizeKey(subcategory||"");
    // A importação OFX pode marcar como receita uma transferência entre contas.
    // Respeitar a categoria/subcategoria original mesmo quando a categoria foi
    // associada a um tipo "income" na migração.
-   const normalizedDescription=normalize(t.description||"");
+   const normalizedDescription=normalizeKey(t.description||"");
    const transferCategory=/transferenc|transferencias|transfer entre contas|entre contas|faturas/.test(normalizedGroup)||
     /transferenc|transferencias|transfer entre contas|entre contas|faturas/.test(normalizedCategory)||
     /transferenc|transferencias|transfer entre contas|entre contas|faturas/.test(normalizedSubcategory);
    const cardPayment=/pagamento (?:de |da )?fatura|pagto (?:de |da )?fatura|pgt[o.]? (?:de |da )?fatura|fatura (?:cartao|nubank|inter|credito)|pagamento (?:cartao|cartao de credito)|debito automatico (?:cartao|fatura)/.test(normalizedDescription)||
     /pagamento (?:de |da )?fatura|pagto (?:de |da )?fatura|fatura do cartao/.test(normalizedSubcategory);
    const isTransfer=t.type==="transfer"||category?.type==="transfer"||transferCategory||cardPayment;
-   const isInvestmentMovement=normalize(categoryName)==="investimentos"&&/^(aplicacao|resgate)\b/.test(normalize(subcategory||""));
+   const isInvestmentMovement=normalizeKey(categoryName)==="investimentos"&&/^(aplicacao|resgate)\b/.test(normalizeKey(subcategory||""));
    const type=isTransfer||isInvestmentMovement?"transfer":isExpense?"expense":category?.type==="income"?"income":t.type;
    const direction=t.type==="income"?1:t.type==="expense"?-1:0;
    const signedAmount=type==="income"?direction*t.amountCents:type==="expense"?-direction*t.amountCents:0;

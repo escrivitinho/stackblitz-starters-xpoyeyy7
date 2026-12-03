@@ -2,12 +2,13 @@
 import {useMemo,useState} from "react";
 import type {Category} from "./categories-manager";
 import { sortCategories } from "./lib/sort-categories";
+import { normalizeKey } from "./lib/text";
 /** minDay/maxDay (opcionais): a regra só vale para lançamentos cujo dia do mês esteja no intervalo. */
 export type DescriptionRule={id:string;term:string;categoryId:string;subcategoryId:string;minDay?:number;maxDay?:number};
 const dayOf=(date?:string)=>date&&/^\d{4}-\d{2}-\d{2}/.test(date)?Number(date.slice(8,10)):undefined;
 const hasDayRange=(r:DescriptionRule)=>r.minDay!==undefined||r.maxDay!==undefined;
 export const dayRangeLabel=(r:DescriptionRule)=>hasDayRange(r)?" (dias "+(r.minDay??1)+" a "+(r.maxDay??31)+")":"";
-export const normalizeRuleText=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+export const normalizeRuleText=normalizeKey;
 export function matchDescriptionRule(description:string,rules:DescriptionRule[],categories:Category[],date?:string){
  const text=normalizeRuleText(description);
  const day=dayOf(date);
