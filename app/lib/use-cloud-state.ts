@@ -40,7 +40,7 @@ async function saveRemote(token: string, expectedRevision: number | null, payloa
 }
 
 type Options = {
-  /** Token de acesso do usuário. Quando muda (login ou renovação), o estado é recarregado do banco. */
+  /** Token de acesso do usuário. No login, carrega o estado; a cada renovação, recarrega só se nada estiver pendente. */
   token: string;
   /** Estado atual serializado. Cada mudança agenda uma gravação. */
   payload: string;
@@ -61,8 +61,20 @@ export function useCloudState({ token, payload, applyLoaded, onSaved }: Options)
   /** Último estado enviado ou confirmado. null = carga inicial ainda não comparada. */
   const lastPayload = useRef<string | null>(null);
 
+  /** Estado atual, lido por tarefas assíncronas que precisam saber se algo mudou enquanto esperavam. */
+  const currentPayload = useRef(payload);
+  currentPayload.current = payload;
+  /** Nada esperando para ser gravado nem sendo gravado, e nenhum erro. */
+  const isIdle = () => !blocked.current && !saving.current && !queued.current && lastPayload.current === currentPayload.current;
+
   useEffect(() => {
     if (!token || !cloudUrl || !cloudKey) return;
+    // A primeira carga acontece no login. Depois, o token muda a cada renovação da sessão (cerca de 1 h):
+    // aproveitamos para trazer alterações feitas em outro aparelho, mas só se não houver nada pendente aqui.
+    const isRefresh = revision.current !== null;
+    if (isRefresh && !isIdle()) return;
+    const startPayload = currentPayload.current;
+    const startRevision = revision.current;
     let cancelled = false;
     async function load() {
       try {
@@ -70,6 +82,9 @@ export function useCloudState({ token, payload, applyLoaded, onSaved }: Options)
         if (!response.ok) throw new Error("Falha ao carregar estado online (HTTP " + response.status + ").");
         const rows = await response.json();
         if (cancelled) return;
+        // Se você editou algo enquanto a recarga esperava o banco, vale o que está na tela:
+        // a gravação seguinte usa a revisão conhecida e o banco recusa se houver conflito.
+        if (isRefresh && (!isIdle() || currentPayload.current !== startPayload || revision.current !== startRevision)) return;
         if (rows.length !== 1) throw new Error("Estado online não inicializado. Use o botão de preparação do backup antes de continuar.");
         const stored = rows[0].payload as StoredState;
         if (!stored || typeof stored !== "object" || !Array.isArray(stored.accounts) || !Array.isArray(stored.transactions) || !Array.isArray(stored.categories))
@@ -79,6 +94,8 @@ export function useCloudState({ token, payload, applyLoaded, onSaved }: Options)
         setStatus("Dados carregados do Supabase");
         setLoaded(true);
       } catch (e) {
+        // Falha numa recarga de rotina (rede instável, por exemplo) não trava o app: os dados da tela continuam válidos.
+        if (isRefresh) return;
         if (!cancelled) { blocked.current = true; setError(e instanceof Error ? e.message : "Não foi possível carregar dados online."); setStatus("Conexão interrompida"); }
       }
     }
