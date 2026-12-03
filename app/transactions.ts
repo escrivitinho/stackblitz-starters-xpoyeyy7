@@ -17,6 +17,8 @@ type TransactionBase = {
   isReimbursement?: boolean;
   /** Despesa que este reembolso paga: "t:<id>" (conta) ou "c:<id>" (cartão). */
   reimbursesId?: string;
+  /** Despesa que é repasse (ex.: parte do ingresso que vai para outra pessoa): fica numa categoria de receita e abate essa receita. */
+  isPassThrough?: boolean;
   internalTransferPairId?: string;
   source: TransactionSource;
   externalId?: string;
@@ -69,7 +71,8 @@ export function calculateTransactionTotals(
       }
 
       if (transaction.type === "expense") {
-        totals.expenseCents += transaction.amountCents;
+        if (transaction.isPassThrough) totals.incomeCents -= transaction.amountCents;
+        else totals.expenseCents += transaction.amountCents;
       }
 
       return totals;

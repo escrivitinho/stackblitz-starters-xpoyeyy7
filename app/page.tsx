@@ -471,12 +471,14 @@ function Home() {
   const [editDescription, setEditDescription] = useState("");
   const [editPaidFor, setEditPaidFor] = useState("");
   const [editIsReimbursement, setEditIsReimbursement] = useState(false);
+  const [editIsPassThrough, setEditIsPassThrough] = useState(false);
   const [editAsTransfer, setEditAsTransfer] = useState(false);
   const [editTransferDestination, setEditTransferDestination] = useState("");
   const [editTransferMatchingIncome, setEditTransferMatchingIncome] = useState("");
   const [editTransferError, setEditTransferError] = useState("");
   const editItem = transactions.find((item) => item.id === editId);
-  const editCategories = categories.filter((item) => item.type === (editItem?.type === "income" && !editIsReimbursement ? "income" : "expense"));
+  // Receita comum e repasse (despesa que abate uma receita) usam categorias de receita; despesa e reembolso, de despesa.
+  const editCategories = categories.filter((item) => item.type === ((editItem?.type === "income" && !editIsReimbursement) || (editItem?.type === "expense" && editIsPassThrough) ? "income" : "expense"));
   const editCategory = editCategories.find((item) => item.id === editCategoryId);
   function startEdit(item: Transaction) {
     if (isTransactionLocked(item.id)) return;
@@ -486,6 +488,7 @@ function Home() {
     setEditDescription(item.displayDescription || item.description);
     setEditPaidFor(item.paidFor || "");
     setEditIsReimbursement(item.type === "income" && item.isReimbursement === true);
+    setEditIsPassThrough(item.type === "expense" && item.isPassThrough === true);
     setEditAsTransfer(item.type === "transfer");
     setEditTransferDestination(item.type === "transfer" ? String(item.toAccountId) : "");
     setEditTransferMatchingIncome("");
@@ -542,6 +545,7 @@ function Home() {
     setTransactions((current) => current.map((item) => item.id === editId && !lockedTransactionIds.includes(item.id) ? { ...item,
       displayDescription: editDescription.trim() && editDescription.trim() !== item.description ? editDescription.trim() : undefined, paidFor: editPaidFor.trim(),
       isReimbursement: item.type === "income" ? editIsReimbursement : false,
+      isPassThrough: item.type === "expense" && category?.type === "income" ? true : undefined,
       categoryId: category?.id, subcategoryId: subcategory?.id,
       group: category?.name || item.group, subcategory: subcategory?.name || (category ? "" : item.subcategory)
     } : item));
@@ -1839,11 +1843,12 @@ if (amountCents <= 0) {
                       {editId === transaction.id && editItem && !isTransactionLocked(transaction.id) && <div className="mt-4 space-y-3 border-t border-line pt-4">
                         <label className="block space-y-1"><span className="text-xs text-muted">Descrição exibida</span><input value={editDescription} onChange={(event) => setEditDescription(event.target.value)} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm" /></label>
                         {(editItem.type === "income" || editItem.type === "expense") && <div className="flex flex-wrap gap-2" role="group" aria-label="Natureza da movimentação">
-                          {(editItem.type === "income" ? [{value:"income",label:"Receita"},{value:"reimbursement",label:"Reembolso"},{value:"transfer",label:"Transferência"}] : [{value:"expense",label:"Despesa"},{value:"transfer",label:"Transferência"}]).map(option => {
-                            const selected = editAsTransfer ? option.value === "transfer" : editItem.type === "income" ? (editIsReimbursement ? option.value === "reimbursement" : option.value === "income") : option.value === "expense";
-                            return <button key={option.value} type="button" aria-pressed={selected} onClick={() => { const transfer = option.value === "transfer"; setEditAsTransfer(transfer); setEditIsReimbursement(option.value === "reimbursement"); setEditTransferError(""); setEditTransferDestination(""); setEditTransferMatchingIncome(""); if (!selected) {setEditCategoryId("");setEditSubcategoryId("");} }} className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${selected ? "border-[#9DB4D2] bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white" : "border-white/80 bg-white/60 text-muted"}`}>{option.label}</button>;
+                          {(editItem.type === "income" ? [{value:"income",label:"Receita"},{value:"reimbursement",label:"Reembolso"},{value:"transfer",label:"Transferência"}] : [{value:"expense",label:"Despesa"},{value:"passthrough",label:"Repasse"},{value:"transfer",label:"Transferência"}]).map(option => {
+                            const selected = editAsTransfer ? option.value === "transfer" : editItem.type === "income" ? (editIsReimbursement ? option.value === "reimbursement" : option.value === "income") : (editIsPassThrough ? option.value === "passthrough" : option.value === "expense");
+                            return <button key={option.value} type="button" aria-pressed={selected} onClick={() => { const transfer = option.value === "transfer"; setEditAsTransfer(transfer); setEditIsReimbursement(option.value === "reimbursement"); setEditIsPassThrough(option.value === "passthrough"); setEditTransferError(""); setEditTransferDestination(""); setEditTransferMatchingIncome(""); if (!selected) {setEditCategoryId("");setEditSubcategoryId("");} }} className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${selected ? "border-[#9DB4D2] bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white" : "border-white/80 bg-white/60 text-muted"}`}>{option.label}</button>;
                           })}
                         </div>}
+                        {editItem.type === "expense" && editIsPassThrough && !editAsTransfer && <p className="text-xs text-muted">Repasse é a parte de uma receita que vai para outra pessoa: escolha a categoria da receita, que fica com o valor líquido.</p>}
                         {editItem.type === "income" && editIsReimbursement && !editAsTransfer && <p className="text-xs text-muted">Reembolso reduz as despesas da categoria escolhida sem alterar o saldo bancário.</p>}
                         {(editItem.type === "income" || editItem.type === "expense") && editAsTransfer && <div className="space-y-3 rounded-xl border border-line bg-white/65 p-3">
                           <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Conta de origem" : "Conta de destino"}</span><select value={editTransferDestination} onChange={event => {setEditTransferDestination(event.target.value);setEditTransferMatchingIncome("");setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a conta</option>{accounts.filter(account => account.id !== editItem.accountId).map(account => <option key={account.id} value={account.id}>{account.name}</option>)}<option value="terceiros">{THIRD_PARTY_LABEL} (fora das minhas contas)</option></select></label>
@@ -1973,6 +1978,7 @@ if (amountCents <= 0) {
                       </div>
                       {editId===transaction.id&&!locked&&<div className="mt-4 space-y-4 border-t border-white/60 pt-4">
                         <label className="block text-xs text-muted">Descrição exibida<input value={editDescription} onChange={event=>setEditDescription(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
+                        {transaction.type==="expense"&&<div className="flex gap-2">{["Despesa","Repasse"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsPassThrough(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsPassThrough===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
                         {transaction.type==="income"&&<div className="flex gap-2">{["Receita","Reembolso"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsReimbursement(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsReimbursement===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
                         {transaction.type!=="transfer"&&<div className="grid gap-3 md:grid-cols-2"><GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={id=>{setEditCategoryId(id);setEditSubcategoryId("");}}/><GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(cat,sub)=>{setEditCategoryId(cat);setEditSubcategoryId(sub);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }}/></div>}
                         <label className="block text-xs text-muted">Por conta de quem? (opcional)<input value={editPaidFor} onChange={event=>setEditPaidFor(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
@@ -2253,7 +2259,7 @@ if (amountCents <= 0) {
               const category = categories.find((item) => item.id === categoryId);
               const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
               if (!category || !subcategory) return;
-              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false, reimbursesId: item.type === "income" && isReimbursement ? reimbursesId : undefined } : item));
+              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false, reimbursesId: item.type === "income" && isReimbursement ? reimbursesId : undefined, isPassThrough: item.type === "expense" && category.type === "income" ? true : undefined } : item));
               setLockedTransactionIds((current) => Array.from(new Set([...current, id])));
             }}
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}

@@ -58,7 +58,9 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
     /pagamento (?:de |da )?fatura|pagto (?:de |da )?fatura|fatura do cartao/.test(normalizedSubcategory);
    const isTransfer=t.type==="transfer"||category?.type==="transfer"||transferCategory||cardPayment;
    const isInvestmentMovement=normalizeKey(categoryName)==="investimentos"&&/^(aplicacao|resgate)\b/.test(normalizeKey(subcategory||""));
-   const type=isTransfer||isInvestmentMovement?"transfer":isExpense?"expense":category?.type==="income"?"income":t.type;
+   // Repasse: despesa que abate a receita da categoria escolhida (ex.: parte do ingresso que vai para outra pessoa).
+   const isPassThrough=t.type==="expense"&&t.isPassThrough===true;
+   const type=isTransfer||isInvestmentMovement?"transfer":isPassThrough?"income":isExpense?"expense":category?.type==="income"?"income":t.type;
    const direction=t.type==="income"?1:t.type==="expense"?-1:0;
    const signedAmount=type==="income"?direction*t.amountCents:type==="expense"?-direction*t.amountCents:0;
    return {transaction:t,type,signedAmount,group:categoryName,subcategory,family:type==="transfer"?undefined:familyMember(categoryName)};

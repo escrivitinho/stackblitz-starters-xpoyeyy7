@@ -35,6 +35,8 @@ type Row = {
   internal: boolean;
   isIncome: boolean;
   isReimbursement: boolean;
+  /** Despesa de conta que é repasse de uma receita. */
+  isPassThrough?: boolean;
   /** Reembolso: a despesa que ele paga ("t:<id>" ou "c:<id>"). */
   reimbursesId?: string;
 };
@@ -90,7 +92,7 @@ export default function UnifiedTransactions(props: Props) {
       out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
         signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
         status: paired ? "neutro" : locked ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : locked ? "Conferido" : subOk(t.categoryId, t.subcategoryId) ? "Conferir" : "Sem categoria",
-        editable: !locked && !paired, internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined });
+        editable: !locked && !paired, internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined });
     }
     for (const entry of cardEntries) {
       const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
@@ -154,7 +156,7 @@ export default function UnifiedTransactions(props: Props) {
     if (!row.editable) return;
     if (editing === row.key) { setEditing(null); return; }
     setEditing(row.key);
-    setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement, reimbursesId: row.reimbursesId ?? "" });
+    setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement || row.isPassThrough === true, reimbursesId: row.reimbursesId ?? "" });
   }
   function save(row: Row) {
     if (!draft.categoryId || !draft.subcategoryId) return;
@@ -254,7 +256,8 @@ export default function UnifiedTransactions(props: Props) {
           <ul className="divide-y divide-line/60">
             {visible.map((row) => {
               const open = editing === row.key;
-              const pool = sorted.filter((c) => c.type === (row.isIncome && !draft.reimbursement && row.kind === "conta" ? "income" : "expense"));
+              // Na despesa de conta, "reimbursement" no rascunho quer dizer repasse: usa categorias de receita.
+              const pool = sorted.filter((c) => c.type === (row.kind === "conta" && (row.isIncome ? !draft.reimbursement : draft.reimbursement) ? "income" : "expense"));
               const sub = pool.find((c) => c.id === draft.categoryId)?.subcategories ?? [];
               return (
                 <li key={row.key} className={`rounded-[14px] ${open ? "bg-white/80" : ""}`}>
@@ -289,6 +292,9 @@ export default function UnifiedTransactions(props: Props) {
                     <div className="space-y-3 px-3 pb-4" onClick={(event) => event.stopPropagation()}>
                       {row.kind === "conta" && row.isIncome && (
                         <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
+                      )}
+                      {row.kind === "conta" && !row.isIncome && (
+                        <div className="flex gap-1.5">{[["Despesa", false], ["Repasse (abate uma receita)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
                       )}
                       {row.kind === "conta" && row.isIncome && draft.reimbursement && (() => {
                         // Despesas dos 90 dias anteriores (e até 3 dias depois), da mais recente para a mais antiga.

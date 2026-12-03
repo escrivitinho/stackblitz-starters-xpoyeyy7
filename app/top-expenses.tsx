@@ -24,7 +24,7 @@ export default function TopExpenses({transactions,categories,familyAssumptions={
   const inWindow=(monthKey:string)=>windowMonths.includes(monthKey);
   const sums=new Map<string,{current:number,annual:number,window:number}>();
   for(const t of transactions){
-   if(t.type==="transfer"||t.internalTransferPairId||!(t.date.startsWith(String(year)+"-")||inWindow(t.date.slice(0,7))))continue;
+   if(t.type==="transfer"||t.internalTransferPairId||(t.type==="expense"&&t.isPassThrough)||!(t.date.startsWith(String(year)+"-")||inWindow(t.date.slice(0,7))))continue;
    const byId=categories.find(c=>c.id===t.categoryId);
    const groupName=normalizeKey(t.group||"");
    const sameName=categories.filter(c=>normalizeKey(c.name)===groupName);
