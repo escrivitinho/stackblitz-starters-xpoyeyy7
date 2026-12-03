@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import type { Transaction } from "./transactions";
+import { type Transaction, THIRD_PARTY_ACCOUNT_ID, THIRD_PARTY_LABEL } from "./transactions";
 import type { Category } from "./categories-manager";
 import { GlassSelect, type CardEntry } from "./cards-manager";
 import { formatCents } from "./lib/money";
@@ -75,9 +75,11 @@ export default function UnifiedTransactions(props: Props) {
     for (const t of transactions) {
       const locked = lockedTransactionIds.includes(t.id);
       if (t.type === "transfer") {
-        const from = accounts.find((a) => a.id === t.fromAccountId)?.name ?? "?";
-        const to = accounts.find((a) => a.id === t.toAccountId)?.name ?? "?";
-        for (const [bank, sign] of [[from, -1], [to, 1]] as const) {
+        const sideName = (id: number) => accounts.find((a) => a.id === id)?.name ?? (id === THIRD_PARTY_ACCOUNT_ID ? THIRD_PARTY_LABEL : "?");
+        const from = sideName(t.fromAccountId);
+        const to = sideName(t.toAccountId);
+        // O lado de terceiros não é uma conta sua: só a linha da sua conta aparece.
+        for (const [bank, sign] of ([[from, -1, t.fromAccountId], [to, 1, t.toAccountId]] as const).filter(([, , id]) => id !== THIRD_PARTY_ACCOUNT_ID)) {
           out.push({ key: "t" + t.id + bank, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank, signedCents: sign * t.amountCents,
             group: "Transferência", subcategory: from + " → " + to, status: "neutro", statusLabel: "Transferência", editable: false, internal: true, isIncome: sign > 0, isReimbursement: false });
         }

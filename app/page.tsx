@@ -31,6 +31,8 @@ import {
   calculateTransactionTotals,
   type Transaction,
   type TransactionType,
+  THIRD_PARTY_ACCOUNT_ID,
+  THIRD_PARTY_LABEL,
 } from "./transactions";
 import {
   calculateAccountBalance,
@@ -494,9 +496,10 @@ function Home() {
       return;
     }
     if (editItem?.type === "income" && editAsTransfer) {
-      const origin = Number(editTransferDestination);
-      if (!accounts.some(account => account.id === origin) || origin === editItem.accountId) { setEditTransferError("Selecione uma conta de origem diferente da conta de entrada."); return; }
-      const matches = transactions.filter(item => item.type === "expense" && item.accountId === origin && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000);
+      const external = editTransferDestination === "terceiros";
+      const origin = external ? THIRD_PARTY_ACCOUNT_ID : Number(editTransferDestination);
+      if (!external && (!accounts.some(account => account.id === origin) || origin === editItem.accountId)) { setEditTransferError("Selecione uma conta de origem diferente da conta de entrada."); return; }
+      const matches = external ? [] : transactions.filter(item => item.type === "expense" && item.accountId === origin && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000);
       if (matches.length && !editTransferMatchingIncome) { setEditTransferError("Existe uma saída correspondente na conta de origem. Selecione-a para evitar duplicar o saldo."); return; }
       const outgoing = matches.find(item => String(item.id) === editTransferMatchingIncome);
       if (editTransferMatchingIncome && !outgoing) { setEditTransferError("A saída selecionada não está disponível."); return; }
@@ -506,16 +509,17 @@ function Home() {
         setTransactions(current => current.map(item => item.id === outgoing.id || item.id === editItem.id ? { ...item, internalTransferPairId: pairId, isReimbursement: false } : item));
       } else {
         const source = editItem;
-        setTransactions(current => current.map(item => item.id === source.id ? { ...source, type: "transfer" as const, fromAccountId: origin, toAccountId: source.accountId, group: "Transferência", subcategory: "Entre contas", categoryId: undefined, subcategoryId: undefined, isReimbursement: false, displayDescription: editDescription.trim() || undefined, paidFor: editPaidFor.trim() } : item));
+        setTransactions(current => current.map(item => item.id === source.id ? { ...source, type: "transfer" as const, fromAccountId: origin, toAccountId: source.accountId, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, isReimbursement: false, displayDescription: editDescription.trim() || undefined, paidFor: editPaidFor.trim() } : item));
       }
       setLockedTransactionIds(current => Array.from(new Set([...current, editId, ...(outgoing ? [outgoing.id] : [])])));
       setEditId(null);
       return;
     }
     if (editItem?.type === "expense" && editAsTransfer) {
-      const destination = Number(editTransferDestination);
-      if (!accounts.some(account => account.id === destination) || destination === editItem.accountId) { setEditTransferError("Selecione uma conta de destino diferente da origem."); return; }
-      const matches = transactions.filter(item => item.type === "income" && item.accountId === destination && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000);
+      const external = editTransferDestination === "terceiros";
+      const destination = external ? THIRD_PARTY_ACCOUNT_ID : Number(editTransferDestination);
+      if (!external && (!accounts.some(account => account.id === destination) || destination === editItem.accountId)) { setEditTransferError("Selecione uma conta de destino diferente da origem."); return; }
+      const matches = external ? [] : transactions.filter(item => item.type === "income" && item.accountId === destination && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000);
       if (matches.length && !editTransferMatchingIncome) { setEditTransferError("Existe uma entrada correspondente na conta de destino. Selecione-a para evitar duplicar o saldo."); return; }
       const incoming = matches.find(item => String(item.id) === editTransferMatchingIncome);
       if (editTransferMatchingIncome && !incoming) { setEditTransferError("A entrada selecionada não está mais disponível."); return; }
@@ -525,7 +529,7 @@ function Home() {
         setTransactions(current => current.map(item => item.id === editItem.id || item.id === incoming.id ? { ...item, internalTransferPairId: pairId } : item));
       } else {
         const source = editItem;
-        setTransactions(current => current.map(item => item.id === source.id ? { ...source, type: "transfer" as const, fromAccountId: source.accountId, toAccountId: destination, group: "Transferência", subcategory: "Entre contas", categoryId: undefined, subcategoryId: undefined, displayDescription: editDescription.trim() || undefined, paidFor: editPaidFor.trim() } : item));
+        setTransactions(current => current.map(item => item.id === source.id ? { ...source, type: "transfer" as const, fromAccountId: source.accountId, toAccountId: destination, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, displayDescription: editDescription.trim() || undefined, paidFor: editPaidFor.trim() } : item));
       }
       setLockedTransactionIds(current => Array.from(new Set([...current, editId, ...(incoming ? [incoming.id] : [])])));
       setEditId(null);
@@ -1168,7 +1172,8 @@ if (amountCents <= 0) {
         (account) => account.id === transaction.toAccountId
       );
 
-      return `${from?.name || "Conta"} → ${to?.name || "Conta"}`;
+      const side = (id: number, account?: Account) => account?.name || (id === THIRD_PARTY_ACCOUNT_ID ? THIRD_PARTY_LABEL : "Conta");
+      return `${side(transaction.fromAccountId, from)} → ${side(transaction.toAccountId, to)}`;
     }
 
     return (
@@ -1832,8 +1837,9 @@ if (amountCents <= 0) {
                         </div>}
                         {editItem.type === "income" && editIsReimbursement && !editAsTransfer && <p className="text-xs text-muted">Reembolso reduz as despesas da categoria escolhida sem alterar o saldo bancário.</p>}
                         {(editItem.type === "income" || editItem.type === "expense") && editAsTransfer && <div className="space-y-3 rounded-xl border border-line bg-white/65 p-3">
-                          <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Conta de origem" : "Conta de destino"}</span><select value={editTransferDestination} onChange={event => {setEditTransferDestination(event.target.value);setEditTransferMatchingIncome("");setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a conta</option>{accounts.filter(account => account.id !== editItem.accountId).map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
-                          {(() => { const matches = transactions.filter(item => item.type === (editItem.type === "income" ? "expense" : "income") && item.accountId === Number(editTransferDestination) && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000); return matches.length > 0 ? <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Saída correspondente" : "Entrada correspondente"} (obrigatória quando encontrada)</span><select value={editTransferMatchingIncome} onChange={event => {setEditTransferMatchingIncome(event.target.value);setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a movimentação</option>{matches.map(item => <option key={item.id} value={item.id}>{displayDate(item.date)} · {item.description} · {formatBalance(item.amountCents)}{isTransactionLocked(item.id) ? " (reabra antes)" : ""}</option>)}</select></label> : <p className="text-xs text-amber-800">Nenhuma movimentação correspondente encontrada (mesmo valor, até 3 dias). A transferência movimentará os saldos das duas contas. Confira se a outra movimentação já foi importada.</p>; })()}
+                          <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Conta de origem" : "Conta de destino"}</span><select value={editTransferDestination} onChange={event => {setEditTransferDestination(event.target.value);setEditTransferMatchingIncome("");setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a conta</option>{accounts.filter(account => account.id !== editItem.accountId).map(account => <option key={account.id} value={account.id}>{account.name}</option>)}<option value="terceiros">{THIRD_PARTY_LABEL} (fora das minhas contas)</option></select></label>
+                          {editTransferDestination === "terceiros" && <p className="text-xs text-muted">{editItem.type === "income" ? "Dinheiro de outras pessoas que entrou na sua conta" : "Dinheiro que saiu da sua conta para outras pessoas"}: muda o saldo da conta, mas fica fora das suas receitas e despesas.</p>}
+                          {editTransferDestination !== "terceiros" && (() => { const matches = transactions.filter(item => item.type === (editItem.type === "income" ? "expense" : "income") && item.accountId === Number(editTransferDestination) && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000); return matches.length > 0 ? <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Saída correspondente" : "Entrada correspondente"} (obrigatória quando encontrada)</span><select value={editTransferMatchingIncome} onChange={event => {setEditTransferMatchingIncome(event.target.value);setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a movimentação</option>{matches.map(item => <option key={item.id} value={item.id}>{displayDate(item.date)} · {item.description} · {formatBalance(item.amountCents)}{isTransactionLocked(item.id) ? " (reabra antes)" : ""}</option>)}</select></label> : <p className="text-xs text-amber-800">Nenhuma movimentação correspondente encontrada (mesmo valor, até 3 dias). A transferência movimentará os saldos das duas contas. Confira se a outra movimentação já foi importada.</p>; })()}
                           {editTransferError && <p role="alert" className="text-xs font-semibold text-rose-700">{editTransferError}</p>}
                         </div>}
                         {editItem.type !== "transfer" && !editAsTransfer && <div className="grid gap-3 sm:grid-cols-2">

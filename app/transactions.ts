@@ -35,6 +35,7 @@ export type ExpenseTransaction = TransactionBase & {
 
 export type TransferTransaction = TransactionBase & {
   type: "transfer";
+  /** THIRD_PARTY_ACCOUNT_ID quando o dinheiro veio de fora das suas contas (ex.: Pix da família). */
   fromAccountId: number;
   toAccountId: number;
 };
@@ -80,3 +81,7 @@ export function calculateTransactionTotals(
     }
   );
 }
+
+/** Lado de uma transferência que fica fora das suas contas: dinheiro de outras pessoas que só passa por você. */
+export const THIRD_PARTY_ACCOUNT_ID = 0;
+export const THIRD_PARTY_LABEL = "Terceiros";
