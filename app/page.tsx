@@ -8,7 +8,7 @@ import CategoriesManager, { type Category } from "./categories-manager";
 import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
 import AccountLogo from "./components/account-logo";
 import { mergeExcelCategories, classifyExcelTransaction, normalizeCategories, migrateTransactions } from "./lib/category-migration";
-import { normalizeKey } from "./lib/text";
+import { normalizeKey, normalizeLoose } from "./lib/text";
 import { todayISO, displayDate } from "./lib/dates";
 
 import CardsManager, { type CardEntry } from "./cards-manager";
@@ -888,14 +888,13 @@ const accountsWithBalance = accounts.filter(
 
   function possibleMatches(item: Transaction): Array<{ transaction: Transaction; location: string }> {
     if (item.type === "transfer") return [];
-    const normalize = (value: string) => value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/\\s+/g, " ").trim();
     const matches = (candidate: Transaction) =>
       candidate.type !== "transfer" &&
       candidate.accountId === item.accountId &&
       candidate.date === item.date &&
       candidate.type === item.type &&
       candidate.amountCents === item.amountCents &&
-      normalize(candidate.description) === normalize(item.description);
+      normalizeLoose(candidate.description) === normalizeLoose(item.description);
     const confirmed = transactions.filter(matches).map((transaction) => ({ transaction, location: "Já registrado em Lançamentos" }));
     const otherPending = pendingTransactions.filter((candidate) => candidate.id !== item.id && matches(candidate))
       .map((transaction) => ({ transaction, location: "Outra pendência" }));
