@@ -16,6 +16,15 @@
   --primary: 36 56 87;
   --income: 26 127 86;
   --expense: 186 70 82;
+  /* Cores escritas direto em estilos (linhas conferidas, relatório). */
+  --row-done: rgba(255, 255, 255, .62);
+  --row-done-border: rgba(255, 255, 255, .9);
+  --row-fade: rgba(255, 255, 255, .55);
+  --report-income-fill: #EBF5F0;
+  --report-expense-fill: #F8EDEE;
+  --report-sub-fill: #FFFFFF;
+  --report-income-total: #DEEEE6;
+  --report-expense-total: #F4E1E3;
   --radius-card: 22px;
   --radius-control: 12px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
@@ -24,7 +33,7 @@
 body {
   margin: 0;
   color: rgb(var(--ink));
-  background: #eef1f6;
+  background: var(--page-bg, #eef1f6);
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "tnum" 1;
 }
@@ -115,4 +124,67 @@ body {
     transition: none;
   }
   .moneo-app button:active:not(:disabled) { transform: none; }
+}
+
+/* ------------------------------------------------------------------
+ * Modo noturno: <html data-theme="dark">, ligado pelo botão da barra lateral
+ * (app/lib/theme.tsx). As classes de cor claras do Tailwind são traduzidas
+ * em app/theme-dark.css, gerado por scripts/gerar-tema-escuro.mjs.
+ * ------------------------------------------------------------------ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: 228 233 241;
+  --muted: 160 172 189;
+  --subtle: 118 131 150;
+  --line: 52 62 79;
+  --primary: 70 112 182;
+  --income: 88 204 152;
+  --expense: 242 124 136;
+  --page-bg: #0e131b;
+  --row-done: rgba(255, 255, 255, .035);
+  --row-done-border: rgba(255, 255, 255, .07);
+  --row-fade: rgba(255, 255, 255, .02);
+  --report-income-fill: rgba(88, 204, 152, .10);
+  --report-expense-fill: rgba(242, 124, 136, .10);
+  --report-sub-fill: #161c27;
+  --report-income-total: rgba(88, 204, 152, .18);
+  --report-expense-total: rgba(242, 124, 136, .18);
+}
+:root[data-theme="dark"] .moneo-app {
+  background-color: #0e131b;
+  background-image:
+    radial-gradient(60rem 40rem at 8% -10%, rgba(70, 100, 170, .30), transparent 60%),
+    radial-gradient(50rem 36rem at 100% 0%, rgba(110, 85, 170, .22), transparent 62%),
+    radial-gradient(56rem 40rem at 70% 110%, rgba(150, 90, 70, .16), transparent 60%),
+    radial-gradient(40rem 30rem at 0% 100%, rgba(50, 120, 110, .16), transparent 60%);
+}
+:root[data-theme="dark"] .glass {
+  background: rgba(28, 36, 50, .55);
+  border-color: rgba(255, 255, 255, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 0 0 .5px rgba(0, 0, 0, .3), 0 10px 34px rgba(0, 0, 0, .35);
+}
+:root[data-theme="dark"] .glass-strong {
+  background: rgba(26, 33, 46, .82);
+  border-color: rgba(255, 255, 255, .1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 .5px rgba(0, 0, 0, .35), 0 16px 44px rgba(0, 0, 0, .45);
+}
+:root[data-theme="dark"] .surface {
+  background: rgba(22, 28, 39, .86);
+  border-color: rgba(255, 255, 255, .06);
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .3), 0 6px 22px rgba(0, 0, 0, .25);
+}
+:root[data-theme="dark"] .nav-item-active {
+  background: rgba(255, 255, 255, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 4px 14px rgba(0, 0, 0, .25);
+}
+:root[data-theme="dark"] .moneo-categories [role="tablist"] { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .moneo-app button:focus-visible,
+:root[data-theme="dark"] .moneo-app input:focus-visible,
+:root[data-theme="dark"] .moneo-app select:focus-visible { outline-color: rgba(150, 180, 230, .55); }
+:root[data-theme="dark"] ::placeholder { color: rgb(var(--subtle)); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-theme="dark"] .glass, :root[data-theme="dark"] .glass-strong { background: rgba(24, 31, 43, .97); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme="dark"] .glass, :root[data-theme="dark"] .glass-strong { background: rgba(24, 31, 43, .97); }
 }

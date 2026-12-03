@@ -1,6 +1,8 @@
 import './globals.css';
 import type { Metadata } from 'next';
 import UpdateNotice from './lib/update-notice';
+import { themeBootScript } from './lib/theme';
+import './theme-dark.css';
 
 export const metadata: Metadata = {
   title: 'MONEO',
@@ -28,7 +30,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: themeBootScript }} /></head>
       <body>{children}<UpdateNotice /></body>
     </html>
   );

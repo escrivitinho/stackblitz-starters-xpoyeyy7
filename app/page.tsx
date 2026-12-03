@@ -5,6 +5,7 @@ import MoneoAuthGate, { useMoneoToken, useMoneoSignOut } from "./moneo-auth-gate
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import CategoriesManager, { type Category } from "./categories-manager";
+import { useTheme } from "./lib/theme";
 import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
 import AccountLogo from "./components/account-logo";
 import { mergeExcelCategories, classifyExcelTransaction, normalizeCategories, migrateTransactions } from "./lib/category-migration";
@@ -160,6 +161,8 @@ function NavIcon({ name }: { name: string }) {
     "Configurações": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 12l1.8-1-1.6-2.8-2 .5a6.5 6.5 0 0 0-1.6-.9L15 5.8h-3.2l-.6 2a6.5 6.5 0 0 0-1.6.9l-2-.5L6 11l1.6 1-1.6 1 1.6 2.8 2-.5c.5.4 1 .7 1.6.9l.6 2H15l.6-2c.6-.2 1.1-.5 1.6-.9l2 .5L20.8 13z",
     "Sair": "M14 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h9",
     "Mais": "M6 12h.01M12 12h.01M18 12h.01",
+    "Lua": "M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z",
+    "Sol": "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4",
     "Celular": "M8 3.5h8A1.5 1.5 0 0 1 17.5 5v14a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 19V5A1.5 1.5 0 0 1 8 3.5zM11 17.5h2",
   };
   return (
@@ -173,8 +176,8 @@ function NavIcon({ name }: { name: string }) {
 function transactionRowStyle(type: TransactionType, locked: boolean): React.CSSProperties {
   const rgb = type === "expense" ? "186,70,82" : type === "income" ? "26,127,86" : "88,102,122";
   return {
-    background: locked ? "rgba(255,255,255,0.62)" : `linear-gradient(90deg, rgba(${rgb},0.09), rgba(${rgb},0.035) 60%, rgba(255,255,255,0.55))`,
-    borderColor: locked ? "rgba(255,255,255,0.9)" : `rgba(${rgb},0.16)`,
+    background: locked ? "var(--row-done)" : `linear-gradient(90deg, rgba(${rgb},0.09), rgba(${rgb},0.035) 60%, var(--row-fade))`,
+    borderColor: locked ? "var(--row-done-border)" : `rgba(${rgb},0.16)`,
     boxShadow: `inset 3px 0 0 rgba(${rgb},${locked ? 0.28 : 0.75})`,
   };
 }
@@ -193,6 +196,7 @@ function ReportFocusChip({ label, onBack, onClear }: { label: string; onBack: ()
 function Home() {
   const cloudToken = useMoneoToken();
   const signOut = useMoneoSignOut();
+  const { theme, toggle: toggleTheme } = useTheme();
   const [active, setActive] = useState("Visão geral");
   // A tela atual fica no endereço (ex.: #extratos): F5, favoritos e o botão voltar do navegador mantêm a tela.
   useEffect(() => {
@@ -1274,6 +1278,9 @@ if (amountCents <= 0) {
             className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${active === "Configurações" ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
             <NavIcon name="Configurações" /> Configurações
           </button>
+          <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
+            <NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}
+          </button>
           <button type="button" onClick={() => setMobilePreviewOpen(true)} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
             <NavIcon name="Celular" /> Ver como celular
           </button>
@@ -1310,6 +1317,7 @@ if (amountCents <= 0) {
                 <NavIcon name={page === "Lançamentos · Extratos" || page === "Lançamentos · Conciliação" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
               </button>
             ))}
+            <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-ink"><NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}</button>
             <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-muted"><NavIcon name="Sair" /> Sair da conta</button>
           </div>
         </div>

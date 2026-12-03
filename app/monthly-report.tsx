@@ -186,7 +186,7 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
   </div>}
   {reportTab==="analytic"&&<div className="space-y-6">
    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-subtle">Categorias e subcategorias por mês, separadas por tipo de movimentação.</p><button type="button" onClick={()=>setCollapsedCategories(allCollapsed?[]:allCategoryKeys)} className="rounded-full border border-white/90 bg-white/75 px-4 py-2 text-xs font-semibold text-muted shadow-sm backdrop-blur-xl transition hover:bg-white">{allCollapsed?"Expandir todas as subcategorias":"Recolher todas as subcategorias"}</button></div>
-   {categoryRows.map(section=>{ const totalFill=section.type==="income"?"#DEEEE6":"#F4E1E3"; return <section key={section.type} className="surface p-4 md:p-5">
+   {categoryRows.map(section=>{ const totalFill=section.type==="income"?"var(--report-income-total)":"var(--report-expense-total)"; return <section key={section.type} className="surface p-4 md:p-5">
     <h3 className={`mb-1 text-lg font-semibold ${section.type==="income"?"text-income":"text-expense"}`}>{section.type==="income"?"Receitas":"Despesas"}</h3>
     <p className="mb-4 text-xs text-subtle">Valores em R$. Clique no nome da categoria para recolher ou expandir, e em um valor para ver os lançamentos que o compõem.</p>
    {/* Só a tabela rola para o lado; título e texto do cartão ficam parados. */}
@@ -199,9 +199,9 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
      
      {section.rows.map(row=>{
       const key=section.type+"-"+row.name;const expanded=!collapsedCategories.includes(key);
-      const categoryFill=section.type==="income"?"#EBF5F0":"#F8EDEE";
-      const subcategoryFill="#FFFFFF";
-      const totalFill=section.type==="income"?"#DEEEE6":"#F4E1E3";
+      const categoryFill=section.type==="income"?"var(--report-income-fill)":"var(--report-expense-fill)";
+      const subcategoryFill="var(--report-sub-fill)";
+      const totalFill=section.type==="income"?"var(--report-income-total)":"var(--report-expense-total)";
       return <Fragment key={key}><tr key={key} className="border-b border-line/70 font-semibold text-ink">
        <td className="sticky left-0 z-[1] w-[118px] min-w-[118px] max-w-[118px] break-words py-2 pr-3 shadow-[6px_0_8px_-6px_rgba(28,42,66,0.18)] md:w-auto md:min-w-[110px] md:max-w-[130px] md:whitespace-normal md:pr-4" style={{backgroundColor:categoryFill}}><button type="button" className="text-left hover:text-blue-700" onClick={()=>setCollapsedCategories(current=>expanded?[...current,key]:current.filter(k=>k!==key))}>{expanded?"▾":"▸"} {row.name}</button></td>
        {row.months.map((v,i)=><td key={i} className="px-2 py-2 lg:px-1 text-right" style={{backgroundColor:categoryFill}}>{cell(v,()=>openDrill(section.type,row.name,null,i,v),true)}</td>)}<td className="px-2 py-2 lg:px-1 text-right" style={{backgroundColor:categoryFill}}>{cell(totalFor(row.months),()=>openDrill(section.type,row.name,null,null,totalFor(row.months)),true)}</td><td className="px-2 py-2 lg:px-1 text-right" style={{backgroundColor:categoryFill}}>{num(Math.round(totalFor(row.months)/monthsWithEntries))}</td>
