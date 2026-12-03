@@ -14,7 +14,6 @@ import { todayISO, displayDate } from "./lib/dates";
 import CardsManager, { type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./drive-settings";
-import { byName } from "./lib/sort-categories";
 import MonthInput from "./lib/month-input";
 import Reconcile, { type ReconcileResult } from "./reconcile";
 import { useCloudState, type StoredState } from "./lib/use-cloud-state";
@@ -621,9 +620,8 @@ function Home() {
   const [transactionAmount, setTransactionAmount] = useState("");
   const [transactionAccount, setTransactionAccount] = useState("1");
   const [transferDestination, setTransferDestination] = useState("2");
-  const [transactionGroup, setTransactionGroup] = useState("Moradia");
-  const [transactionSubcategory, setTransactionSubcategory] =
-    useState("Aluguel");
+  const [transactionGroup, setTransactionGroup] = useState("");
+  const [transactionSubcategory, setTransactionSubcategory] = useState("");
   const [paidFor, setPaidFor] = useState("");
   const [transactionError, setTransactionError] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"debit" | "credit">("debit");
@@ -657,14 +655,6 @@ const accountsWithBalance = accounts.filter(
   // Relatórios: extratos + compras do cartão (o pagamento da fatura continua como transferência, sem contar duas vezes).
   const reportTransactions = useMemo(() => [...transactions, ...cardEntriesForReports(cardEntries, categories)], [transactions, cardEntries, categories]);
 
-  const availableGroups = categories
-    .filter((category) => category.type === transactionType)
-    .reduce<Record<string, string[]>>((groups, category) => {
-      groups[category.name] = category.subcategories.map((subcategory) => subcategory.name);
-      return groups;
-    }, {});
-
-  const availableSubcategories = availableGroups[transactionGroup] || [];
 
   function exportBackup() {
     if (!storageLoaded) return;
@@ -981,9 +971,9 @@ const newAccount: Account = {
     setTransferDestination(
       String(accounts[1]?.id ?? accounts[0]?.id ?? "")
     );
-    const firstExpense = categories.find((category) => category.type === "expense");
-    setTransactionGroup(firstExpense?.name || "");
-    setTransactionSubcategory(firstExpense?.subcategories[0]?.name || "");
+    // Começa sem categoria, como na edição: evita salvar com a primeira da lista sem perceber.
+    setTransactionGroup("");
+    setTransactionSubcategory("");
     setPaidFor("");
     setPaymentMethod("debit");
     setInstallmentCount(1);
@@ -996,9 +986,8 @@ const newAccount: Account = {
     setTransactionType(type);
     setTransactionError("");
 
-    const firstCategory = categories.find((category) => category.type === type);
-    setTransactionGroup(firstCategory?.name || "");
-    setTransactionSubcategory(firstCategory?.subcategories[0]?.name || "");
+    setTransactionGroup("");
+    setTransactionSubcategory("");
   }
 
   function saveTransaction() {
@@ -1590,17 +1579,18 @@ if (amountCents <= 0) {
                     </label>
                   ) : (
                     <>
-                      <label className="space-y-2">
-                        <span className="text-xs font-medium text-muted">Categoria</span>
-                        <input list="moneo-category-options" value={transactionGroup} onChange={e=>{setTransactionGroup(e.target.value);setTransactionSubcategory("");}} placeholder="Selecione ou digite uma nova categoria" className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none" />
-                        <datalist id="moneo-category-options">{Object.keys(availableGroups).sort(byName).map(group=><option key={group} value={group}/>)}</datalist>
-                      </label>
-
-                      <label className="space-y-2">
-                        <span className="text-xs font-medium text-muted">Subcategoria</span>
-                        <input list="moneo-subcategory-options" value={transactionSubcategory} onChange={e=>setTransactionSubcategory(e.target.value)} placeholder="Selecione ou digite uma nova subcategoria" className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none" />
-                        <datalist id="moneo-subcategory-options">{[...availableSubcategories].sort(byName).map(sub=><option key={sub} value={sub}/>)}</datalist>
-                      </label>
+                      {(() => {
+                        // Mesmos seletores da edição; o formulário guarda nomes, então traduzimos id ⇄ nome.
+                        const pool = categories.filter((category) => category.type === transactionType);
+                        const picked = pool.find((category) => normalizeKey(category.name) === normalizeKey(transactionGroup));
+                        const pickedSub = picked?.subcategories.find((item) => normalizeKey(item.name) === normalizeKey(transactionSubcategory));
+                        return <>
+                          <GlassCategoryPicker categories={pool} categoryId={picked?.id ?? ""} onPick={(id) => { setTransactionGroup(pool.find((category) => category.id === id)?.name ?? ""); setTransactionSubcategory(""); setTransactionError(""); }} />
+                          <GlassSubcategoryPicker categories={pool} categoryId={picked?.id ?? ""} subcategoryId={pickedSub?.id ?? ""}
+                            onPick={(categoryId, subcategoryId) => { const category = pool.find((item) => item.id === categoryId); setTransactionGroup(category?.name ?? ""); setTransactionSubcategory(category?.subcategories.find((item) => item.id === subcategoryId)?.name ?? ""); setTransactionError(""); }}
+                            onCreate={(name, categoryId) => { const category = categories.find((item) => item.id === categoryId); if (!category) return; if (!category.subcategories.some((item) => normalizeKey(item.name) === normalizeKey(name))) { const id = "subcategory-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7); setCategories((current) => current.map((item) => item.id === categoryId ? { ...item, subcategories: [...item.subcategories, { id, name }] } : item)); } setTransactionSubcategory(name); setTransactionError(""); }} />
+                        </>;
+                      })()}
 
                       <label className="space-y-2 md:col-span-2">
                         <span className="text-xs font-medium text-muted">
