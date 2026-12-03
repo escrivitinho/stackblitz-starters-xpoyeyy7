@@ -46,6 +46,8 @@ type Account = {
   openingBalanceCents: number | null;
   openingBalanceDate: string | null;
   source: "manual" | "statement" | "pending";
+  /** Dinheiro que não é seu (ex.: caixinha da família): aparece na conta, mas fica fora do saldo total. */
+  excludeFromTotal?: boolean;
 };
 
 
@@ -599,6 +601,7 @@ function Home() {
   const [showAccountForm, setShowAccountForm] = useState(false);
   const [accountName, setAccountName] = useState("");
   const [accountType, setAccountType] = useState("Conta corrente");
+  const [accountExcludeFromTotal, setAccountExcludeFromTotal] = useState(false);
   const [balanceMethod, setBalanceMethod] = useState("manual");
   const [initialBalance, setInitialBalance] = useState("");
   const [openingBalanceDate, setOpeningBalanceDate] = useState(todayISO());
@@ -630,10 +633,12 @@ function Home() {
   const invoiceCompetence = invoiceCompetenceOverride || suggestedCompetence;
 
 
+// Contas marcadas como "não somar no meu saldo" (dinheiro de outras pessoas) ficam fora do total.
 const totalBalanceCents = calculateTotalBalance(
-  accounts,
+  accounts.filter((account) => !account.excludeFromTotal),
   transactions
 );
+const excludedAccountNames = accounts.filter((account) => account.excludeFromTotal).map((account) => account.name);
 
 const accountsWithBalance = accounts.filter(
   (account) =>
@@ -835,6 +840,7 @@ const accountsWithBalance = accounts.filter(
     setShowAccountForm(false);
     setAccountName("");
     setAccountType("Conta corrente");
+    setAccountExcludeFromTotal(false);
     setBalanceMethod("manual");
     setInitialBalance("");
     setOpeningBalanceDate(todayISO());
@@ -888,6 +894,7 @@ const newAccount: Account = {
       : null,
   source:
     balanceMethod === "manual" ? "manual" : "pending",
+  ...(accountExcludeFromTotal ? { excludeFromTotal: true } : {}),
 };
 
 
@@ -908,6 +915,7 @@ const newAccount: Account = {
   function editAccount(account: Account) {
     setAccountName(account.name);
     setAccountType(account.type);
+    setAccountExcludeFromTotal(account.excludeFromTotal === true);
     setBalanceMethod("manual");
 
     setInitialBalance(
@@ -1355,6 +1363,7 @@ if (amountCents <= 0) {
                 <div>
                   <p className="text-[13px] text-muted">Disponível nas contas</p>
                   <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(totalBalanceCents)}</p>
+                  {excludedAccountNames.length > 0 && <p className="mt-0.5 text-xs text-subtle">Sem {excludedAccountNames.join(", ")}</p>}
                 </div>
                 <button type="button" onClick={() => goToPage("Investimentos")} className="text-left">
                   <p className="text-[13px] text-muted">Investido</p>
@@ -1984,7 +1993,7 @@ if (amountCents <= 0) {
                 <div className="pointer-events-none absolute -right-10 -top-16 -z-10 h-36 w-36 rounded-full bg-sky-200/70 blur-[60px]" />
                 <p className="text-sm text-subtle">Saldo consolidado</p>
                 <h3 className="mt-3 text-2xl font-semibold text-ink">{formatBalance(totalBalanceCents)}</h3>
-                <p className="mt-2 text-xs text-subtle">Saldos iniciais e movimentações</p>
+                <p className="mt-2 text-xs text-subtle">{excludedAccountNames.length ? "Sem " + excludedAccountNames.join(", ") : "Saldos iniciais e movimentações"}</p>
               </div>
               <div className="surface p-5">
                 <p className="text-sm text-subtle">Contas cadastradas</p>
@@ -2049,6 +2058,10 @@ if (amountCents <= 0) {
                       <option>Conta salário</option>
                       <option>Outra</option>
                     </select>
+                  </label>
+                  <label className="flex items-start gap-2.5 text-sm text-ink sm:col-span-2">
+                    <input type="checkbox" checked={accountExcludeFromTotal} onChange={(e) => setAccountExcludeFromTotal(e.target.checked)} className="mt-0.5 h-4 w-4" />
+                    <span>Não somar no meu saldo total<span className="block text-xs text-subtle">Para dinheiro que não é seu, como uma caixinha da família. O saldo da conta continua aparecendo.</span></span>
                   </label>
                 </div>
 
@@ -2149,6 +2162,10 @@ if (amountCents <= 0) {
                       <option>Outra</option>
                     </select>
                   </label>
+                  <label className="flex items-start gap-2.5 text-sm text-ink sm:col-span-2">
+                    <input type="checkbox" checked={accountExcludeFromTotal} onChange={(e) => setAccountExcludeFromTotal(e.target.checked)} className="mt-0.5 h-4 w-4" />
+                    <span>Não somar no meu saldo total<span className="block text-xs text-subtle">Para dinheiro que não é seu, como uma caixinha da família. O saldo da conta continua aparecendo.</span></span>
+                  </label>
                 </div>
 
                 {balanceMethod === "manual" && (
@@ -2198,7 +2215,7 @@ if (amountCents <= 0) {
 
 
                   <div className="relative mt-7 border-t border-[#E9EEF4] pt-5">
-                    <p className="text-xs text-subtle">Saldo da conta</p>
+                    <p className="text-xs text-subtle">Saldo da conta{account.excludeFromTotal ? " · fora do saldo total" : ""}</p>
                     <p className={`mt-2 text-2xl font-semibold tracking-tight ${calculateAccountBalance(account, transactions) !== null && calculateAccountBalance(account, transactions)! < 0 ? "text-rose-700" : "text-ink"}`}>
                       {formatBalance(calculateAccountBalance(account, transactions))}
                     </p>
