@@ -17,7 +17,7 @@ import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./d
 import { byName } from "./lib/sort-categories";
 import MonthInput from "./lib/month-input";
 import Reconcile, { type ReconcileResult } from "./reconcile";
-import { saveState } from "./lib/save-state";
+import { useCloudState, type StoredState } from "./lib/use-cloud-state";
 import UnifiedTransactions from "./unified-transactions";
 import MobilePreview from "./lib/mobile-preview";
 import { isMobilePreview } from "./lib/preview";
@@ -190,12 +190,6 @@ function ReportFocusChip({ label, onBack, onClear }: { label: string; onBack: ()
 function Home() {
   const cloudToken = useMoneoToken();
   const signOut = useMoneoSignOut();
-  const [cloudError, setCloudError] = useState("");
-  const [cloudStatus, setCloudStatus] = useState("Conectando ao banco online…");
-  const cloudRevision = useRef<number | null>(null);
-  const cloudSaving = useRef(false);
-  const cloudQueued = useRef<string | null>(null);
-  const cloudBlocked = useRef(false);
   const [active, setActive] = useState("Visão geral");
   // A tela atual fica no endereço (ex.: #extratos): F5, favoritos e o botão voltar do navegador mantêm a tela.
   useEffect(() => {
@@ -550,107 +544,49 @@ function Home() {
   }
 
   // Fonte única: Supabase. O localStorage só é lido uma vez para migrar investimentos antigos.
-  const [storageLoaded, setStorageLoaded] = useState(false);
   const [backupMessage, setBackupMessage] = useState("");
   const [backupError, setBackupError] = useState("");
-  const cloudUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
-  const cloudKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  const cloudHeaders = { apikey: cloudKey || "", Authorization: "Bearer " + cloudToken };
-  useEffect(() => {
-    if (!cloudToken || !cloudUrl || !cloudKey) return;
-    let cancelled = false;
-    async function load() {
-      try {
-        const response = await fetch(cloudUrl + "/rest/v1/moneo_app_state?select=payload,revision", {headers:cloudHeaders,cache:"no-store"});
-        if (!response.ok) throw new Error("Falha ao carregar estado online (HTTP "+response.status+").");
-        const rows = await response.json();
-        if (cancelled) return;
-        if (rows.length !== 1) throw new Error("Estado online não inicializado. Use o botão de preparação do backup antes de continuar.");
-        const stored = rows[0].payload as Record<string,unknown>;
-        if (!stored || typeof stored !== "object" || !Array.isArray(stored.accounts) || !Array.isArray(stored.transactions) || !Array.isArray(stored.categories))
-          throw new Error("Estado online incompleto. Nenhuma alteração foi feita.");
-        const loadedCategories = mergeExcelCategories(normalizeCategories(stored.categories as Category[]));
-        setAccounts(stored.accounts as Account[]);
-        setCategories(loadedCategories);
-        const migratedTransactions = migrateTransactions(stored.transactions as Transaction[], loadedCategories);
-        if (migratedTransactions.some((item, index) => JSON.stringify(item) !== JSON.stringify((stored.transactions as Transaction[])[index]))) lastPayload.current = "migration-pending";
-        setTransactions(migratedTransactions);
-        setLockedTransactionIds(Array.isArray(stored.lockedTransactionIds) ? (stored.lockedTransactionIds as unknown[]).filter((id): id is number => typeof id === "number") : []);
-        setDescriptionRules(Array.isArray(stored.descriptionRules) ? stored.descriptionRules as DescriptionRule[] : []);
-        setCardEntries(Array.isArray(stored.cardEntries) ? stored.cardEntries as CardEntry[] : []);
-        setPendingTransactions(Array.isArray(stored.pendingTransactions) ? stored.pendingTransactions as Transaction[] : []);
-        setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
-        setFamilyAssumptions(sanitizeFamilyAssumptions(stored.familyAssumptions));
-        setDismissedImportKeys(Array.isArray(stored.dismissedImportKeys) ? (stored.dismissedImportKeys as unknown[]).filter((key): key is string => typeof key === "string") : []);
-        const cloudInvestments = Array.isArray(stored.investments) ? stored.investments as Investment[] : [];
-        const legacyInvestments = readLegacyInvestments();
-        if (!cloudInvestments.length && legacyInvestments.length) {
-          // Migração única: investimentos que estavam só neste navegador vão para o Supabase.
-          setInvestments(legacyInvestments);
-          legacyInvestmentsPending.current = true;
-          lastPayload.current = "migration-pending";
-        } else {
-          setInvestments(cloudInvestments);
-        }
-        cloudRevision.current=rows[0].revision;
-        setCloudStatus("Dados carregados do Supabase");
-        setStorageLoaded(true);
-      } catch(e) {
-        if (!cancelled) { cloudBlocked.current=true;setCloudError(e instanceof Error?e.message:"Não foi possível carregar dados online.");setCloudStatus("Conexão interrompida"); }
-      }
+
+  /** Aplica o estado vindo do Supabase. Retorna true quando a carga precisa ser gravada de volta (migração). */
+  function applyLoadedState(stored: StoredState): boolean {
+    let needsSave = false;
+    const loadedCategories = mergeExcelCategories(normalizeCategories(stored.categories as Category[]));
+    setAccounts(stored.accounts as Account[]);
+    setCategories(loadedCategories);
+    const migratedTransactions = migrateTransactions(stored.transactions as Transaction[], loadedCategories);
+    if (migratedTransactions.some((item, index) => JSON.stringify(item) !== JSON.stringify((stored.transactions as Transaction[])[index]))) needsSave = true;
+    setTransactions(migratedTransactions);
+    setLockedTransactionIds(Array.isArray(stored.lockedTransactionIds) ? (stored.lockedTransactionIds as unknown[]).filter((id): id is number => typeof id === "number") : []);
+    setDescriptionRules(Array.isArray(stored.descriptionRules) ? stored.descriptionRules as DescriptionRule[] : []);
+    setCardEntries(Array.isArray(stored.cardEntries) ? stored.cardEntries as CardEntry[] : []);
+    setPendingTransactions(Array.isArray(stored.pendingTransactions) ? stored.pendingTransactions as Transaction[] : []);
+    setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
+    setFamilyAssumptions(sanitizeFamilyAssumptions(stored.familyAssumptions));
+    setDismissedImportKeys(Array.isArray(stored.dismissedImportKeys) ? (stored.dismissedImportKeys as unknown[]).filter((key): key is string => typeof key === "string") : []);
+    const cloudInvestments = Array.isArray(stored.investments) ? stored.investments as Investment[] : [];
+    const legacyInvestments = readLegacyInvestments();
+    if (!cloudInvestments.length && legacyInvestments.length) {
+      // Migração única: investimentos que estavam só neste navegador vão para o Supabase.
+      setInvestments(legacyInvestments);
+      legacyInvestmentsPending.current = true;
+      needsSave = true;
+    } else {
+      setInvestments(cloudInvestments);
     }
-    void load();
-    return ()=>{cancelled=true;};
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[cloudToken]);
+    return needsSave;
+  }
+
+  function afterCloudSave() {
+    if (legacyInvestmentsPending.current) {
+      // Já confirmados no banco: arquiva a cópia local para não ser migrada de novo.
+      legacyInvestmentsPending.current = false;
+      try { const raw = window.localStorage.getItem(LEGACY_INVESTMENTS_KEY); if (raw) { window.localStorage.setItem(LEGACY_INVESTMENTS_KEY + "-migrado", raw); window.localStorage.removeItem(LEGACY_INVESTMENTS_KEY); } } catch {}
+    }
+  }
 
   const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions});
-  const lastPayload = useRef<string | null>(null);
-  useEffect(()=>{
-    // Na pré-visualização do celular nada é gravado: quem salva é a janela principal.
-    if (!storageLoaded || cloudBlocked.current || !cloudUrl || !cloudKey || cloudRevision.current===null || isMobilePreview()) return;
-    // A carga inicial não deve disparar gravação.
-    if(lastPayload.current===null){lastPayload.current=cloudPayload;return;}
-    if(lastPayload.current===cloudPayload)return;
-    lastPayload.current=cloudPayload;
-    cloudQueued.current=cloudPayload;
-    saveState.pending=true;
-    const timer=window.setTimeout(()=>{void flush();},600);
-    return ()=>window.clearTimeout(timer);
-    async function flush(){
-      if(cloudSaving.current||cloudBlocked.current)return;
-      cloudSaving.current=true;
-      try{
-        while(cloudQueued.current && !cloudBlocked.current){
-          const payload=cloudQueued.current;
-          cloudQueued.current=null;
-          setCloudStatus("Salvando no Supabase…");
-          const response=await fetch(cloudUrl!+"/rest/v1/rpc/moneo_save_app_state",{
-            method:"POST",headers:{apikey:cloudKey!,Authorization:"Bearer "+cloudToken,"Content-Type":"application/json"},
-            body:JSON.stringify({p_expected_revision:cloudRevision.current,p_payload:JSON.parse(payload)})
-          });
-          if(!response.ok){
-            const details=await response.json().catch(()=>({}));
-            throw new Error("Alterações não confirmadas no banco (HTTP "+response.status+"). "+(details.message||""));
-          }
-          cloudRevision.current=await response.json() as number;
-          if(legacyInvestmentsPending.current){
-            // Já confirmados no banco: arquiva a cópia local para não ser migrada de novo.
-            legacyInvestmentsPending.current=false;
-            try{const raw=window.localStorage.getItem(LEGACY_INVESTMENTS_KEY);if(raw){window.localStorage.setItem(LEGACY_INVESTMENTS_KEY+"-migrado",raw);window.localStorage.removeItem(LEGACY_INVESTMENTS_KEY);}}catch{}
-          }
-          setCloudStatus("Salvo no Supabase");
-        }
-        if(!cloudQueued.current)saveState.pending=false;
-      }catch(e){
-        cloudBlocked.current=true;
-        saveState.error=true;
-        setCloudStatus("Erro ao salvar");
-        setCloudError((e instanceof Error?e.message:"Falha ao salvar")+". Não continue editando; preserve esta aba e recarregue somente após conferir os dados.");
-      }finally{cloudSaving.current=false;}
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[cloudPayload,storageLoaded]);
+  const cloud = useCloudState({ token: cloudToken, payload: cloudPayload, applyLoaded: applyLoadedState, onSaved: afterCloudSave });
+  const { loaded: storageLoaded, status: cloudStatus, setStatus: setCloudStatus, error: cloudError, blocked: cloudBlocked } = cloud;
 
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null;
@@ -752,12 +688,8 @@ const accountsWithBalance = accounts.filter(
     if (!file || !storageLoaded) return;
     setBackupError("");
     setBackupMessage("");
-    let savingStarted = false;
     try {
-      if (isMobilePreview()) throw new Error("Na pré-visualização do celular nada é salvo. Restaure o backup na janela principal.");
-      if (!cloudUrl || !cloudKey || cloudRevision.current === null) throw new Error("Banco online não carregado. Recarregue a página antes de restaurar.");
-      if (cloudBlocked.current) throw new Error("O salvamento online está interrompido por um erro anterior. Recarregue a página e confira os dados antes de restaurar.");
-      if (cloudSaving.current || cloudQueued.current || lastPayload.current !== cloudPayload) throw new Error("Há alterações sendo salvas no Supabase. Aguarde a mensagem \"Salvo no Supabase\" e tente de novo.");
+      cloud.assertCanRestore();
       if (file.size > 10 * 1024 * 1024) throw new Error("O arquivo excede 10 MB.");
       const parsed: unknown = JSON.parse(await file.text());
       if (!parsed || typeof parsed !== "object") throw new Error("Arquivo inválido.");
@@ -846,24 +778,7 @@ const accountsWithBalance = accounts.filter(
       };
       const restoredPayload = JSON.stringify(restored);
       // Grava no Supabase primeiro; a tela só muda depois da confirmação do banco.
-      cloudSaving.current = true;
-      savingStarted = true;
-      setCloudStatus("Salvando no Supabase…");
-      try {
-        const response = await fetch(cloudUrl + "/rest/v1/rpc/moneo_save_app_state", {
-          method: "POST",
-          headers: { apikey: cloudKey, Authorization: "Bearer " + cloudToken, "Content-Type": "application/json" },
-          body: JSON.stringify({ p_expected_revision: cloudRevision.current, p_payload: restored }),
-        });
-        if (!response.ok) {
-          const details = await response.json().catch(() => ({}));
-          throw new Error("O Supabase não confirmou a restauração (HTTP " + response.status + "). " + (details.message || "") + " Nenhum dado foi alterado.");
-        }
-        cloudRevision.current = await response.json() as number;
-      } finally {
-        cloudSaving.current = false;
-      }
-      lastPayload.current = restoredPayload;
+      await cloud.saveRestored(restored, restoredPayload);
       setAccounts(restored.accounts);
       setCategories(restored.categories);
       setTransactions(restored.transactions);
@@ -881,7 +796,6 @@ const accountsWithBalance = accounts.filter(
       setCloudStatus("Salvo no Supabase");
       setBackupMessage("Backup restaurado e confirmado pelo Supabase.");
     } catch (error) {
-      if (savingStarted) setCloudStatus("Restauração não aplicada");
       setBackupError(error instanceof Error ? error.message : "Não foi possível restaurar o backup.");
     }
   }
@@ -1285,7 +1199,7 @@ if (amountCents <= 0) {
     accountTransactions
   );
 
-  if (!storageLoaded || cloudBlocked.current) {
+  if (!storageLoaded || cloudBlocked) {
     return <main className="moneo-app flex min-h-screen items-center justify-center p-6 text-ink">
       <div className="surface w-full max-w-md p-8">
         <div className="flex items-center gap-3">
