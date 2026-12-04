@@ -9,8 +9,8 @@ import { useEffect, useState } from "react";
 export const THEME_KEY = "moneo-theme";
 export type Theme = "light" | "dark";
 
-/** Roda no <head>, antes do React: mesma regra de `readTheme`. */
-export const themeBootScript = `try{if(localStorage.getItem("${THEME_KEY}")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}`;
+/** Roda no <head>, antes do React. O padrão é o modo noturno: só fica claro quem escolheu "Modo claro" neste aparelho. */
+export const themeBootScript = `try{if(localStorage.getItem("${THEME_KEY}")!=="light")document.documentElement.dataset.theme="dark"}catch(e){document.documentElement.dataset.theme="dark"}`;
 
 function readTheme(): Theme {
   return typeof document !== "undefined" && document.documentElement.dataset.theme === "dark" ? "dark" : "light";
