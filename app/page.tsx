@@ -12,7 +12,7 @@ import { mergeExcelCategories, classifyExcelTransaction, normalizeCategories, mi
 import { normalizeKey, normalizeLoose } from "./lib/text";
 import { todayISO, displayDate } from "./lib/dates";
 
-import CardsManager, { type CardEntry } from "./cards-manager";
+import CardsManager, { GlassSelect, type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings, { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./drive-settings";
 import MonthInput from "./lib/month-input";
@@ -627,6 +627,9 @@ function Home() {
   const [transactionGroup, setTransactionGroup] = useState("");
   const [transactionSubcategory, setTransactionSubcategory] = useState("");
   const [paidFor, setPaidFor] = useState("");
+  /** Novo lançamento de receita marcado como reembolso: usa categorias de despesa e pode apontar a despesa reembolsada. */
+  const [newIsReimbursement, setNewIsReimbursement] = useState(false);
+  const [newReimbursesId, setNewReimbursesId] = useState("");
   const [transactionError, setTransactionError] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"debit" | "credit">("debit");
   const [selectedCreditCard, setSelectedCreditCard] = useState<CardEntry["card"]>("Nubank Crédito");
@@ -979,6 +982,8 @@ const newAccount: Account = {
     setTransactionGroup("");
     setTransactionSubcategory("");
     setPaidFor("");
+    setNewIsReimbursement(false);
+    setNewReimbursesId("");
     setPaymentMethod("debit");
     setInstallmentCount(1);
     setInvoiceCompetenceOverride("");
@@ -989,6 +994,8 @@ const newAccount: Account = {
   function changeTransactionType(type: TransactionType) {
     setTransactionType(type);
     setTransactionError("");
+    setNewIsReimbursement(false);
+    setNewReimbursesId("");
 
     setTransactionGroup("");
     setTransactionSubcategory("");
@@ -1009,14 +1016,16 @@ const newAccount: Account = {
 
     // Confirma e cadastra novas classificações antes de salvar o lançamento.
     let resolvedCategories=categories;
+    // Reembolso é uma receita classificada na categoria de despesa que ele abate.
+    const categoryKind: TransactionType = transactionType === "income" && newIsReimbursement ? "expense" : transactionType;
     if(transactionType!=="transfer"){
       const group=transactionGroup.trim();
       const sub=transactionSubcategory.trim();
       if(!group||!sub){setTransactionError("Informe a categoria e a subcategoria.");return;}
-      let category=resolvedCategories.find(c=>c.type===transactionType&&normalizeKey(c.name)===normalizeKey(group));
+      let category=resolvedCategories.find(c=>c.type===categoryKind&&normalizeKey(c.name)===normalizeKey(group));
       if(!category){
         if(!window.confirm(`A categoria "${group}" não existe. Quer criar uma categoria nova?`))return;
-        category={id:"category-"+crypto.randomUUID(),name:group,type:transactionType,subcategories:[]};
+        category={id:"category-"+crypto.randomUUID(),name:group,type:categoryKind,subcategories:[]};
         resolvedCategories=[...resolvedCategories,category];
       }
       if(!category.subcategories.some(x=>normalizeKey(x.name)===normalizeKey(sub))){
@@ -1097,8 +1106,8 @@ if (amountCents <= 0) {
           ? "Entre contas"
           : transactionSubcategory,
       source: "manual" as const,
-      categoryId: resolvedCategories.find((category) => category.type === transactionType && normalizeKey(category.name) === normalizeKey(transactionType === "transfer" ? "Transferência" : transactionGroup))?.id,
-      subcategoryId: resolvedCategories.find((category) => category.type === transactionType && normalizeKey(category.name) === normalizeKey(transactionType === "transfer" ? "Transferência" : transactionGroup))?.subcategories.find((subcategory) => normalizeKey(subcategory.name) === normalizeKey(transactionType === "transfer" ? "Entre contas" : transactionSubcategory))?.id,
+      categoryId: resolvedCategories.find((category) => category.type === categoryKind && normalizeKey(category.name) === normalizeKey(transactionType === "transfer" ? "Transferência" : transactionGroup))?.id,
+      subcategoryId: resolvedCategories.find((category) => category.type === categoryKind && normalizeKey(category.name) === normalizeKey(transactionType === "transfer" ? "Transferência" : transactionGroup))?.subcategories.find((subcategory) => normalizeKey(subcategory.name) === normalizeKey(transactionType === "transfer" ? "Entre contas" : transactionSubcategory))?.id,
       ...(paidFor.trim() ? { paidFor: paidFor.trim() } : {}),
     };
 
@@ -1128,6 +1137,7 @@ if (amountCents <= 0) {
         ...common,
         type: "income",
         accountId,
+        ...(newIsReimbursement ? { isReimbursement: true, reimbursesId: newReimbursesId || undefined } : {}),
       };
     } else {
       newTransaction = {
@@ -1499,30 +1509,9 @@ if (amountCents <= 0) {
                       })}
                     </div>
                   </div>
-                  {transactionType === "expense" && paymentMethod === "credit" && (
-                    <div className="mb-5 grid gap-4 md:grid-cols-2">
-                      <label className="space-y-2">
-                    <span className="text-xs font-medium text-muted">{transactionType === "expense" && paymentMethod === "credit" ? "Data da compra" : "Data"}</span>
-                    <input
-                      type="date"
-                      value={transactionDate}
-                      onChange={(e) => { setTransactionDate(e.target.value); setInvoiceCompetenceOverride(""); }}
-                      className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle"
-                    />
-                  </label>
-                      <label className="space-y-2">
-                        <span className="text-xs font-medium text-muted">Competência da fatura (MM/AAAA)</span>
-                        <input value={invoiceCompetence.length > 2 ? invoiceCompetence.slice(0, 2) + "/" + invoiceCompetence.slice(2) : invoiceCompetence}
-                          onChange={(e) => setInvoiceCompetenceOverride(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                          inputMode="numeric" maxLength={7} placeholder="MMAAAA"
-                          className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle" />
-                      </label>
-                    </div>
-                  )}
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-
-                  <div className={`grid gap-4 ${transactionType === "expense" && paymentMethod === "credit" ? "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]" : "md:grid-cols-2"} md:col-span-2`}>
-                    <label className="space-y-2">
+                  {/* Linha 1: descrição */}
+                  <label className="space-y-2 md:col-span-2">
                     <span className="text-xs font-medium text-muted">Descrição</span>
                     <input
                       value={transactionDescription}
@@ -1532,8 +1521,9 @@ if (amountCents <= 0) {
                         const rule=matchDescriptionRule(description,descriptionRules,categories,transactionDate);
                         const category=categories.find(c=>c.id===rule?.categoryId);
                         const subcategory=category?.subcategories.find(sub=>sub.id===rule?.subcategoryId);
-                        if(category&&subcategory){
-                          setTransactionType(category.type);
+                        // Num reembolso, só vale regra de despesa: o tipo continua Receita.
+                        if(category&&subcategory&&(!newIsReimbursement||category.type==="expense")){
+                          if(!newIsReimbursement)setTransactionType(category.type);
                           setTransactionGroup(category.name);
                           setTransactionSubcategory(subcategory.name);
                         }
@@ -1542,34 +1532,70 @@ if (amountCents <= 0) {
                       className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle"
                     />
                   </label>
-                    <label className="space-y-2">
+
+                  {/* Linha 2: valor e data */}
+                  <label className="space-y-2">
                     <span className="text-xs font-medium text-muted">Valor (R$)</span>
-                    <input
-                      value={transactionAmount}
-                      onChange={(e) => setTransactionAmount(e.target.value)}
-                      placeholder="Ex.: 150,00"
-                      inputMode="decimal"
-                      className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle"
-                    />
+                    <input value={transactionAmount} onChange={(e) => setTransactionAmount(e.target.value)} placeholder="Ex.: 150,00" inputMode="decimal" className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle" />
                   </label>
-                    {transactionType === "expense" && paymentMethod === "credit" && <div className="space-y-2">
+                  <label className="space-y-2">
+                    <span className="text-xs font-medium text-muted">{transactionType === "expense" && paymentMethod === "credit" ? "Data da compra" : "Data"}</span>
+                    <input type="date" value={transactionDate} onChange={(e) => { setTransactionDate(e.target.value); setInvoiceCompetenceOverride(""); }} className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle" />
+                  </label>
+
+                  {/* Cartão: competência da fatura e parcelas */}
+                  {transactionType === "expense" && paymentMethod === "credit" && <>
+                    <label className="space-y-2">
+                      <span className="text-xs font-medium text-muted">Competência da fatura (MM/AAAA)</span>
+                      <input value={invoiceCompetence.length > 2 ? invoiceCompetence.slice(0, 2) + "/" + invoiceCompetence.slice(2) : invoiceCompetence}
+                        onChange={(e) => setInvoiceCompetenceOverride(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        inputMode="numeric" maxLength={7} placeholder="MMAAAA"
+                        className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle" />
+                    </label>
+                    <div className="space-y-2">
                       <span className="block text-xs font-medium text-muted">Parcelado?</span>
                       <div className="flex gap-2">
                         {([false, true] as const).map((choice) => <button type="button" key={String(choice)} onClick={() => { setIsInstallment(choice); setInstallmentCount(choice ? 2 : 1); }} aria-pressed={isInstallment === choice}
                           className={`flex-1 rounded-full border px-3 py-3 text-sm backdrop-blur-xl ${isInstallment === choice ? "border-sky-300 bg-sky-100/80 text-sky-900" : "border-white/80 bg-white/60 text-muted"}`}>{choice ? "Sim" : "Não"}</button>)}
                       </div>
                       {isInstallment && <label className="block space-y-1"><span className="text-xs text-muted">Quantidade de parcelas</span><input type="number" min={2} max={48} value={installmentCount < 2 ? 2 : installmentCount} onChange={(e) => setInstallmentCount(Number(e.target.value))} className="w-full rounded-xl border border-line bg-white/80 px-3 py-2 text-sm" /></label>}
-                    </div>}
-                  </div>
-                  {!(transactionType === "expense" && paymentMethod === "credit") && <label className="space-y-2">
-                    <span className="text-xs font-medium text-muted">{transactionType === "expense" && paymentMethod === "credit" ? "Data da compra" : "Data"}</span>
-                    <input
-                      type="date"
-                      value={transactionDate}
-                      onChange={(e) => { setTransactionDate(e.target.value); setInvoiceCompetenceOverride(""); }}
-                      className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle"
-                    />
-                  </label>}
+                    </div>
+                  </>}
+
+                  {/* Receita: comum ou reembolso de uma despesa */}
+                  {transactionType === "income" && <div className="space-y-2 md:col-span-2">
+                    <span className="block text-xs font-medium text-muted">Tipo de receita</span>
+                    <div className="flex flex-wrap gap-2">
+                      {([[false, "Receita comum"], [true, "Reembolso"]] as const).map(([value, label]) => <button key={label} type="button" aria-pressed={newIsReimbursement === value}
+                        onClick={() => { setNewIsReimbursement(value); setNewReimbursesId(""); setTransactionGroup(""); setTransactionSubcategory(""); setTransactionError(""); }}
+                        className={`rounded-full border px-4 py-2 text-sm font-medium ${newIsReimbursement === value ? "border-sky-300 bg-sky-100/80 text-sky-900" : "border-white/80 bg-white/60 text-muted"}`}>{label}</button>)}
+                    </div>
+                    {newIsReimbursement && <p className="text-xs text-subtle">Abate a despesa na categoria escolhida, em vez de contar como receita.</p>}
+                  </div>}
+                  {transactionType === "income" && newIsReimbursement && (() => {
+                    // Despesas dos 90 dias anteriores (e até 3 dias depois), de contas e do cartão, da mais recente para a mais antiga.
+                    const from = new Date(Date.parse(transactionDate + "T12:00:00Z") - 90 * 86400000).toISOString().slice(0, 10);
+                    const to = new Date(Date.parse(transactionDate + "T12:00:00Z") + 3 * 86400000).toISOString().slice(0, 10);
+                    const accountName = (id: number) => accounts.find((account) => account.id === id)?.name ?? "Conta";
+                    const candidates = [
+                      ...transactions.filter((item) => item.type === "expense" && !item.internalTransferPairId && item.date >= from && item.date <= to)
+                        .map((item) => ({ key: "t:" + item.id, date: item.date, description: item.displayDescription || item.description, origin: item.type === "expense" ? accountName(item.accountId) : "", cents: item.amountCents, categoryId: item.categoryId, subcategoryId: item.subcategoryId })),
+                      ...cardEntries.filter((entry) => (entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase")) === "purchase" && (entry.purchaseDate || entry.date) >= from && (entry.purchaseDate || entry.date) <= to)
+                        .map((entry) => ({ key: "c:" + entry.id, date: entry.purchaseDate || entry.date, description: entry.description, origin: entry.card, cents: entry.amountCents, categoryId: entry.categoryId, subcategoryId: entry.subcategoryId })),
+                    ].sort((x, y) => y.date.localeCompare(x.date));
+                    return <div className="md:col-span-2">
+                      <GlassSelect label="Reembolsa qual despesa? (opcional)" value={newReimbursesId}
+                        options={[{ value: "", label: "Nenhuma em especial" }, ...candidates.map((item) => ({ value: item.key, label: item.description, detail: displayDate(item.date) + " · " + item.origin + " · " + formatBalance(item.cents) }))]}
+                        onChange={(value) => {
+                          setNewReimbursesId(value);
+                          // Escolher a despesa já traz a categoria dela.
+                          const target = candidates.find((item) => item.key === value);
+                          const category = categories.find((item) => item.type === "expense" && item.id === target?.categoryId);
+                          const subcategory = category?.subcategories.find((item) => item.id === target?.subcategoryId);
+                          if (category && subcategory) { setTransactionGroup(category.name); setTransactionSubcategory(subcategory.name); setTransactionError(""); }
+                        }} />
+                    </div>;
+                  })()}
                   {transactionType === "transfer" ? (
                     <label className="space-y-2 md:col-span-2">
                       <span className="text-xs font-medium text-muted">Conta de destino</span>
@@ -1589,7 +1615,7 @@ if (amountCents <= 0) {
                     <>
                       {(() => {
                         // Mesmos seletores da edição; o formulário guarda nomes, então traduzimos id ⇄ nome.
-                        const pool = categories.filter((category) => category.type === transactionType);
+                        const pool = categories.filter((category) => category.type === (transactionType === "income" && newIsReimbursement ? "expense" : transactionType));
                         const picked = pool.find((category) => normalizeKey(category.name) === normalizeKey(transactionGroup));
                         const pickedSub = picked?.subcategories.find((item) => normalizeKey(item.name) === normalizeKey(transactionSubcategory));
                         return <>
