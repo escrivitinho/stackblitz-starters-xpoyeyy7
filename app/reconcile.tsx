@@ -20,6 +20,8 @@ export type ReconcileItem = {
   date: string; description: string; amountCents: number; type: "income" | "expense";
   side: string; sideLabel: string;
   categoryId?: string; subcategoryId?: string; paidFor?: string;
+  /** Compra manual parcelada no cartão: data da compra original (a parcela usa a data do mês dela em `date`). */
+  purchaseDate?: string;
 };
 export type ReconcileResult = {
   manual: { kind: Kind; id: number | string };
@@ -35,12 +37,34 @@ const shiftMonth = (month: string, delta: number) => { const d = new Date(Date.U
 const bankOfCard = (card: string) => card.replace(/\s*Cr[ée]dito$/i, "");
 const installment = (text: string) => text.match(/(\d{1,2})\s*\/\s*(\d{1,2})\s*$/)?.slice(1).join("/") ?? null;
 
+/** Mesma data N meses depois; dia 31 vira o último dia do mês quando ele não existe. */
+function addMonths(date: string, months: number) {
+  const [year, month, day] = date.split("-").map(Number);
+  const last = new Date(Date.UTC(year, month - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1 + months, Math.min(day, last))).toISOString().slice(0, 10);
+}
+
+/**
+ * Data de uma compra manual no cartão para conciliar: a parcela k/N cai k-1 meses depois da compra,
+ * como na fatura. Sem isso, todas as parcelas apareciam juntas no mês da compra.
+ */
+function manualCardDate(entry: CardEntry) {
+  const purchase = entry.purchaseDate || entry.date;
+  const part = installment(entry.description);
+  const index = part ? Number(part.split("/")[0]) : 1;
+  return index > 1 ? addMonths(purchase, index - 1) : purchase;
+}
+
 /** Candidatos automáticos: mesma conta ou cartão, mesmo tipo e valor exato, data próxima (ou a mesma parcela). */
 function isCandidate(manual: ReconcileItem, imported: ReconcileItem) {
   if (manual.side !== imported.side || manual.type !== imported.type || manual.amountCents !== imported.amountCents) return false;
+  const part = installment(manual.description), importedPart = installment(imported.description);
+  // Parcelas diferentes da mesma compra nunca formam par, mesmo com valor e data iguais.
+  if (part && importedPart && part !== importedPart) return false;
   if (dayDiff(manual.date, imported.date) <= (manual.kind === "conta" ? 3 : 5)) return true;
-  const part = installment(manual.description);
-  return Boolean(part && part !== "1/" + part.split("/")[1] && installment(imported.description) === part && dayDiff(manual.date, imported.date) <= 45);
+  if (!part || part === "1/" + part.split("/")[1] || importedPart !== part) return false;
+  // A mesma parcela: perto do mês dela ou, se o banco repetir a data da compra em todas as parcelas, perto da compra.
+  return dayDiff(manual.date, imported.date) <= 45 || (manual.purchaseDate !== undefined && dayDiff(manual.purchaseDate, imported.date) <= 5);
 }
 
 export default function Reconcile(props: {
@@ -70,7 +94,7 @@ export default function Reconcile(props: {
       if (kind === "payment") continue;
       const isManual = e.importKey.startsWith("manual-card:");
       if (!isManual && e.reviewed) continue;
-      const item: ReconcileItem = { kind: "cartao", id: e.id, key: "c" + e.id, date: isManual ? e.purchaseDate || e.date : e.date, description: e.description,
+      const item: ReconcileItem = { kind: "cartao", id: e.id, key: "c" + e.id, date: isManual ? manualCardDate(e) : e.date, purchaseDate: isManual ? e.purchaseDate || e.date : undefined, description: e.description,
         amountCents: Math.abs(e.amountCents), type: e.amountCents < 0 ? "income" : "expense", side: "c:" + e.card, sideLabel: e.card,
         categoryId: e.categoryId, subcategoryId: e.subcategoryId, paidFor: e.paidFor };
       (isManual ? manualItems : importedItems).push(item);
