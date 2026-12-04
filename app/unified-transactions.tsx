@@ -62,6 +62,9 @@ type Props = {
   onClassifyTransaction: (id: number, categoryId: string, subcategoryId: string, isReimbursement: boolean, reimbursesId?: string) => void;
   onToggleLock: (id: number, locked: boolean) => void;
   onClassifyCard: (id: string, categoryId: string, subcategoryId: string) => void;
+  /** Cria uma categoria ou subcategoria digitada no editor (Enter num nome que não existe) e devolve o id. */
+  onCreateCategory?: (name: string, type: "income" | "expense") => string;
+  onCreateSubcategory?: (name: string, categoryId: string) => string;
   onToggleCardReview: (id: string, reviewed: boolean) => void;
   onConfirmMany: (transactionIds: number[], cardIds: string[]) => void;
   onOpenFull: (kind: "conta" | "cartao", id: number | string) => void;
@@ -257,7 +260,8 @@ export default function UnifiedTransactions(props: Props) {
             {visible.map((row) => {
               const open = editing === row.key;
               // Na despesa de conta, "reimbursement" no rascunho quer dizer repasse: usa categorias de receita.
-              const pool = sorted.filter((c) => c.type === (row.kind === "conta" && (row.isIncome ? !draft.reimbursement : draft.reimbursement) ? "income" : "expense"));
+              const poolType = row.kind === "conta" && (row.isIncome ? !draft.reimbursement : draft.reimbursement) ? "income" : "expense";
+              const pool = sorted.filter((c) => c.type === poolType);
               const sub = pool.find((c) => c.id === draft.categoryId)?.subcategories ?? [];
               return (
                 <li key={row.key} className={`rounded-[14px] ${open ? "bg-white/80" : ""}`}>
@@ -308,11 +312,14 @@ export default function UnifiedTransactions(props: Props) {
                       })()}
                       <div className="grid gap-2 sm:grid-cols-2">
                         <GlassSelect label="Categoria" value={draft.categoryId} options={[{ value: "", label: "Categoria" }, ...pool.map((c) => ({ value: c.id, label: c.name }))]}
+                          onCreate={props.onCreateCategory ? (name) => { const id = props.onCreateCategory!(name, poolType); setDraft((current) => ({ ...current, categoryId: id, subcategoryId: "" })); } : undefined}
                           onChange={(value) => setDraft((current) => ({ ...current, categoryId: value, subcategoryId: "" }))} />
                         {/* A subcategoria lista todas, com a categoria ao lado: escolher uma já preenche a categoria. As da categoria escolhida vêm primeiro. */}
                         <GlassSelect label="Subcategoria" value={draft.categoryId && draft.subcategoryId ? draft.categoryId + "::" + draft.subcategoryId : ""}
                           options={[{ value: "", label: "Subcategoria" }, ...[...sub.map((s) => ({ value: draft.categoryId + "::" + s.id, label: s.name, detail: pool.find((c) => c.id === draft.categoryId)?.name })),
                             ...pool.filter((c) => c.id !== draft.categoryId).flatMap((c) => c.subcategories.map((s) => ({ value: c.id + "::" + s.id, label: s.name, detail: c.name }))).sort((x, y) => x.label.localeCompare(y.label, "pt-BR"))]]}
+                          createLabel="subcategoria"
+                          onCreate={props.onCreateSubcategory ? (name) => { if (!draft.categoryId) { window.alert("Escolha a categoria antes de criar a subcategoria \"" + name + "\"."); return; } const id = props.onCreateSubcategory!(name, draft.categoryId); setDraft((current) => ({ ...current, subcategoryId: id })); } : undefined}
                           onChange={(value) => { const [categoryId, subcategoryId] = value ? value.split("::") : [draft.categoryId, ""]; setDraft((current) => ({ ...current, categoryId, subcategoryId })); }} />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">

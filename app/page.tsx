@@ -482,6 +482,24 @@ function Home() {
   const editItem = transactions.find((item) => item.id === editId);
   // Receita comum e repasse (despesa que abate uma receita) usam categorias de receita; despesa e reembolso, de despesa.
   const editCategories = categories.filter((item) => item.type === ((editItem?.type === "income" && !editIsReimbursement) || (editItem?.type === "expense" && editIsPassThrough) ? "income" : "expense"));
+  /** Tipo das categorias oferecidas no editor (receita comum ou repasse: receita; despesa ou reembolso: despesa). */
+  const editCategoryType: "income" | "expense" = (editItem?.type === "income" && !editIsReimbursement) || (editItem?.type === "expense" && editIsPassThrough) ? "income" : "expense";
+  /** Cria (ou reaproveita, se já existir com outro nome de caixa) uma categoria e devolve o id. */
+  function createCategory(name: string, type: "income" | "expense"): string {
+    const existing = categories.find((item) => item.type === type && normalizeKey(item.name) === normalizeKey(name));
+    if (existing) return existing.id;
+    const id = "category-" + crypto.randomUUID();
+    setCategories((current) => [...current, { id, name, type, subcategories: [] }]);
+    return id;
+  }
+  /** Cria (ou reaproveita) uma subcategoria e devolve o id. */
+  function createSubcategory(name: string, categoryId: string): string {
+    const existing = categories.find((item) => item.id === categoryId)?.subcategories.find((item) => normalizeKey(item.name) === normalizeKey(name));
+    if (existing) return existing.id;
+    const id = "subcategory-" + crypto.randomUUID();
+    setCategories((current) => current.map((item) => item.id === categoryId ? { ...item, subcategories: [...item.subcategories, { id, name }] } : item));
+    return id;
+  }
   const editCategory = editCategories.find((item) => item.id === editCategoryId);
   function startEdit(item: Transaction) {
     if (isTransactionLocked(item.id)) return;
@@ -1619,7 +1637,7 @@ if (amountCents <= 0) {
                         const picked = pool.find((category) => normalizeKey(category.name) === normalizeKey(transactionGroup));
                         const pickedSub = picked?.subcategories.find((item) => normalizeKey(item.name) === normalizeKey(transactionSubcategory));
                         return <>
-                          <GlassCategoryPicker categories={pool} categoryId={picked?.id ?? ""} onPick={(id) => { setTransactionGroup(pool.find((category) => category.id === id)?.name ?? ""); setTransactionSubcategory(""); setTransactionError(""); }} />
+                          <GlassCategoryPicker categories={pool} categoryId={picked?.id ?? ""} onPick={(id) => { setTransactionGroup(pool.find((category) => category.id === id)?.name ?? ""); setTransactionSubcategory(""); setTransactionError(""); }} onCreate={(name) => { createCategory(name, transactionType === "income" && !newIsReimbursement ? "income" : "expense"); setTransactionGroup(name); setTransactionSubcategory(""); setTransactionError(""); }} />
                           <GlassSubcategoryPicker categories={pool} categoryId={picked?.id ?? ""} subcategoryId={pickedSub?.id ?? ""}
                             onPick={(categoryId, subcategoryId) => { const category = pool.find((item) => item.id === categoryId); setTransactionGroup(category?.name ?? ""); setTransactionSubcategory(category?.subcategories.find((item) => item.id === subcategoryId)?.name ?? ""); setTransactionError(""); }}
                             onCreate={(name, categoryId) => { const category = categories.find((item) => item.id === categoryId); if (!category) return; if (!category.subcategories.some((item) => normalizeKey(item.name) === normalizeKey(name))) { const id = "subcategory-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7); setCategories((current) => current.map((item) => item.id === categoryId ? { ...item, subcategories: [...item.subcategories, { id, name }] } : item)); } setTransactionSubcategory(name); setTransactionError(""); }} />
@@ -1881,7 +1899,7 @@ if (amountCents <= 0) {
                           {editTransferError && <p role="alert" className="text-xs font-semibold text-rose-700">{editTransferError}</p>}
                         </div>}
                         {editItem.type !== "transfer" && !editAsTransfer && <div className="grid gap-3 sm:grid-cols-2">
-                          <GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={(categoryId) => {setEditCategoryId(categoryId);setEditSubcategoryId("");}} />
+                          <GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={(categoryId) => {setEditCategoryId(categoryId);setEditSubcategoryId("");}} onCreate={(name) => {setEditCategoryId(createCategory(name, editCategoryType));setEditSubcategoryId("");}} />
                           <GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(categoryId, subcategoryId) => {setEditCategoryId(categoryId);setEditSubcategoryId(subcategoryId);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }} />
                         </div>}
                         <label className="block space-y-1"><span className="text-xs text-muted">Por conta de quem? (opcional)</span><input value={editPaidFor} onChange={(event) => setEditPaidFor(event.target.value)} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm" /></label>
@@ -2004,7 +2022,7 @@ if (amountCents <= 0) {
                         <label className="block text-xs text-muted">Descrição exibida<input value={editDescription} onChange={event=>setEditDescription(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
                         {transaction.type==="expense"&&<div className="flex gap-2">{["Despesa","Repasse"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsPassThrough(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsPassThrough===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
                         {transaction.type==="income"&&<div className="flex gap-2">{["Receita","Reembolso"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsReimbursement(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsReimbursement===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
-                        {transaction.type!=="transfer"&&<div className="grid gap-3 md:grid-cols-2"><GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={id=>{setEditCategoryId(id);setEditSubcategoryId("");}}/><GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(cat,sub)=>{setEditCategoryId(cat);setEditSubcategoryId(sub);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }}/></div>}
+                        {transaction.type!=="transfer"&&<div className="grid gap-3 md:grid-cols-2"><GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={id=>{setEditCategoryId(id);setEditSubcategoryId("");}} onCreate={(name) => {setEditCategoryId(createCategory(name, editCategoryType));setEditSubcategoryId("");}}/><GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(cat,sub)=>{setEditCategoryId(cat);setEditSubcategoryId(sub);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }}/></div>}
                         <label className="block text-xs text-muted">Por conta de quem? (opcional)<input value={editPaidFor} onChange={event=>setEditPaidFor(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
                         <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEditId(null)} className="rounded-full bg-white/70 px-4 py-2 text-xs">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">Salvar e conferir</button></div>
                       </div>}
@@ -2277,7 +2295,7 @@ if (amountCents <= 0) {
         {active === "Investimentos" && <InvestmentsManager accounts={accounts.map(({ id, name }) => ({ id, name }))} items={investments} onChange={setInvestments} />}
 
         {active === "Lançamentos" && (
-          <UnifiedTransactions transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
+          <UnifiedTransactions onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
             focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { setReportFocus(null); setActive("Relatórios"); }}
             onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement, reimbursesId) => {
               const category = categories.find((item) => item.id === categoryId);
