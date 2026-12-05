@@ -6,6 +6,7 @@ import { excelRules } from "./classification-preview";
 import { formatCents, parseMoneyToCents } from "./lib/money";
 import { familyMember, FAMILY_CATEGORIES, ASSUMED_SUBCATEGORY, type FamilyAssumptions } from "./lib/report-items";
 import { normalizeKey } from "./lib/text";
+import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
 
 const monthNames=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const money=(n:number)=>formatCents(n);
@@ -25,7 +26,14 @@ function AssumedInput({value,onCommit}:{value:number;onCommit:(cents:number)=>vo
  return <input inputMode="decimal" aria-label="Valor assumido" placeholder="0,00" value={text} onChange={e=>setText(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==="Enter")(e.target as HTMLInputElement).blur();}} className={`w-24 rounded-lg border px-2 py-1 text-right text-xs ${invalid?"border-rose-400 bg-rose-50":"border-line bg-white"}`}/>;
 }
 
-export default function MonthlyReport({transactions,categories,familyAssumptions={},onFamilyAssumptionsChange,onOpenItems}:{transactions:Transaction[];categories:Category[];familyAssumptions?:FamilyAssumptions;onFamilyAssumptionsChange?:(value:FamilyAssumptions)=>void;onOpenItems?:(target:"all"|"transactions"|"cards",label:string,transactionIds:number[],cardIds:string[])=>void}){
+/** Alvo de uma edição feita na janela de lançamentos do relatório. */
+export type ReportEditTarget={kind:"conta";id:number}|{kind:"cartao";id:string};
+
+export default function MonthlyReport({transactions,categories,familyAssumptions={},onFamilyAssumptionsChange,onOpenItems,onEditItem,onCreateCategory,onCreateSubcategory}:{transactions:Transaction[];categories:Category[];familyAssumptions?:FamilyAssumptions;onFamilyAssumptionsChange?:(value:FamilyAssumptions)=>void;onOpenItems?:(target:"all"|"transactions"|"cards",label:string,transactionIds:number[],cardIds:string[])=>void;
+ /** Salva categoria, subcategoria e (só em conta) a descrição exibida, e marca como conferido. */
+ onEditItem?:(target:ReportEditTarget,changes:{categoryId:string;subcategoryId:string;displayDescription?:string})=>void;
+ onCreateCategory?:(name:string,type:"income"|"expense")=>string;
+ onCreateSubcategory?:(name:string,categoryId:string)=>string}){
  const years=useMemo(()=>Array.from(new Set(transactions.filter(t=>/^\d{4}-\d{2}-\d{2}$/.test(t.date)).map(t=>Number(t.date.slice(0,4))))).sort((a,b)=>b-a),[transactions]);
  const [selectedYear,setSelectedYear]=useState<number|null>(null);
  const [reportTab,setReportTab]=useState<"charts"|"analytic"|"monthly"|"family">("analytic");
@@ -134,9 +142,15 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
   onFamilyAssumptionsChange(next);
  };
  // Detalhe de um valor do analítico: os lançamentos que somam aquele número (conta e cartão).
- type Drill={title:string;items:typeof classified;assumedCents:number;total:number};
- const [drill,setDrill]=useState<Drill|null>(null);
- const openDrill=(type:"income"|"expense",category:string,sub:string|null,month:number|null,shown:number)=>{
+ type DrillQuery={type:"income"|"expense";category:string;sub:string|null;month:number|null;shown:number};
+ type Drill={title:string;type:"income"|"expense";items:typeof classified;assumedCents:number;total:number};
+ const [drillQuery,setDrillQuery]=useState<DrillQuery|null>(null);
+ // Edição dentro da janela: chave do item aberto e rascunho.
+ const [drillEdit,setDrillEdit]=useState<{key:string;categoryId:string;subcategoryId:string;description:string}|null>(null);
+ const [drillNotice,setDrillNotice]=useState("");
+ const openDrill=(type:"income"|"expense",category:string,sub:string|null,month:number|null,shown:number)=>{setDrillQuery({type,category,sub,month,shown});setDrillEdit(null);setDrillNotice("");};
+ const setDrill=(value:null)=>{setDrillQuery(value);setDrillEdit(null);setDrillNotice("");};
+ const buildDrill=({type,category,sub,month,shown}:DrillQuery):Drill=>{
   const inPeriod=(date:string)=>month===null?date.startsWith(year+"-"):date.startsWith(year+"-"+String(month+1).padStart(2,"0"));
   const items=classified.filter(item=>inPeriod(item.transaction.date)&&!item.transaction.internalTransferPairId&&item.transaction.type!=="transfer"&&item.type!=="transfer"&&!item.family&&item.type===type
    &&((item.group||"Sem categoria").trim()||"Sem categoria")===category&&(sub===null||((item.subcategory||"Sem subcategoria").trim()||"Sem subcategoria")===sub))
@@ -144,8 +158,9 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
   const person=type==="expense"&&FAMILY_CATEGORIES.includes(category)&&(sub===null||sub===ASSUMED_SUBCATEGORY)?category:null;
   const assumedCents=person?Object.entries(familyAssumptions[person]??{}).filter(([key])=>inPeriod(key+"-01")).reduce((n,[,v])=>n+v,0):0;
   const period=month===null?String(year):String(month+1).padStart(2,"0")+"/"+year;
-  setDrill({title:category+(sub?" › "+sub:"")+" · "+period,items,assumedCents,total:shown});
+  return {title:category+(sub?" › "+sub:"")+" · "+period,type,items,assumedCents,total:shown};
  };
+ const drill=drillQuery?buildDrill(drillQuery):null;
  const cell=(value:number,open:()=>void,bold=false)=>value?<button type="button" onClick={open} title={money(value)+" · ver os lançamentos"} className={`rounded-md px-1 tabular-nums underline-offset-4 lg:px-0.5 hover:bg-white/80 hover:underline ${bold?"font-semibold":""}`}>{num(value)}</button>:"—";
  const [collapsedCategories,setCollapsedCategories]=useState<string[]>([]);
  const allCategoryKeys=categoryRows.flatMap(section=>section.rows.map(row=>section.type+"-"+row.name));
@@ -217,15 +232,42 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
   </div>}
   {drill&&<div className="fixed inset-0 z-[75] flex items-end justify-center bg-[rgba(20,30,48,0.28)] backdrop-blur-[3px] md:items-center" onClick={()=>setDrill(null)} role="dialog" aria-modal="true" aria-label={"Lançamentos de "+drill.title}>
    <div className="glass-strong flex max-h-[85vh] w-full max-w-2xl flex-col rounded-t-[28px] !bg-[rgba(250,251,253,0.95)] p-5 md:rounded-[28px]" onClick={event=>event.stopPropagation()}>
-    <div className="flex items-start justify-between gap-3"><div><h3 className="text-[17px] font-semibold text-ink">{drill.title}</h3><p className="mt-0.5 text-xs text-muted">{drill.items.length} lançamento(s){drill.assumedCents?" · inclui valor assumido por você":""}</p></div><button type="button" onClick={()=>setDrill(null)} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium">Fechar</button></div>
+    <div className="flex items-start justify-between gap-3"><div><h3 className="text-[17px] font-semibold text-ink">{drill.title}</h3><p className="mt-0.5 text-xs text-muted">{drill.items.length} lançamento(s){drill.assumedCents?" · inclui valor assumido por você":""}</p>{drillNotice&&<p role="status" className="mt-1 text-xs font-medium text-income">{drillNotice}</p>}</div><button type="button" onClick={()=>setDrill(null)} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium">Fechar</button></div>
     <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
      <table className="w-full text-xs"><tbody>
-      {drill.items.map(item=>{const card=item.transaction.source==="csv";return <tr key={(card?"c":"t")+(item.transaction.externalId??item.transaction.id)} className="border-b border-line/60">
+      {drill.items.map(item=>{const card=item.transaction.source==="csv";const key=(card?"c":"t")+(item.transaction.externalId??item.transaction.id);const editing=drillEdit?.key===key;const pool=categories.filter(category=>category.type===drill.type);return <Fragment key={key}><tr className={`border-b border-line/60 ${editing?"bg-white/40":""}`}>
        <td className="whitespace-nowrap py-2 pr-2 text-muted">{item.transaction.date.split("-").reverse().join("/")}</td>
        <td className="py-2 pr-2"><span className="block text-[13px] text-ink">{item.transaction.displayDescription||item.transaction.description}</span><span className="text-[11px] text-subtle">{card?"Cartão":"Conta"}{item.subcategory?" · "+item.subcategory:""}</span></td>
        <td className={`whitespace-nowrap py-2 text-right text-[13px] font-semibold tabular-nums ${item.signedAmount<0?"text-income":"text-ink"}`}>{money(item.signedAmount)}</td>
-       {onOpenItems&&<td className="py-2 pl-2 text-right"><button type="button" onClick={()=>{setDrill(null);onOpenItems("all",drill.title,card?[]:[item.transaction.id],card?[String(item.transaction.externalId)]:[]);}} className="rounded-full px-2 py-1 text-[11px] font-medium text-muted hover:bg-white hover:text-ink" title="Abrir em Lançamentos">Abrir ›</button></td>}
-      </tr>;})}
+       {(onOpenItems||onEditItem)&&<td className="whitespace-nowrap py-2 pl-2 text-right">
+        {onEditItem&&<button type="button" aria-expanded={editing} onClick={()=>{setDrillNotice("");setDrillEdit(editing?null:{key,categoryId:item.transaction.categoryId??"",subcategoryId:item.transaction.subcategoryId??"",description:item.transaction.displayDescription||item.transaction.description});}} className={`rounded-full px-2 py-1 text-[11px] font-medium hover:bg-white hover:text-ink ${editing?"text-ink":"text-muted"}`}>Editar</button>}
+        {onOpenItems&&<button type="button" onClick={()=>{setDrill(null);onOpenItems("all",drill.title,card?[]:[item.transaction.id],card?[String(item.transaction.externalId)]:[]);}} className="rounded-full px-2 py-1 text-[11px] font-medium text-muted hover:bg-white hover:text-ink" title="Abrir em Lançamentos">Abrir ›</button>}
+       </td>}
+      </tr>
+      {editing&&drillEdit&&onEditItem&&<tr className="border-b border-line/60 bg-white/40"><td colSpan={4} className="px-1 pb-4 pt-2">
+       <div className="space-y-3">
+        {!card&&<label className="block space-y-1"><span className="text-xs text-muted">Descrição exibida</span><input value={drillEdit.description} onChange={event=>setDrillEdit({...drillEdit,description:event.target.value})} className="w-full rounded-xl border border-line bg-white/80 px-3 py-2.5 text-sm text-ink outline-none focus:border-subtle"/></label>}
+        <div className="grid gap-3 sm:grid-cols-2">
+         <GlassCategoryPicker categories={pool} categoryId={drillEdit.categoryId} onPick={id=>setDrillEdit({...drillEdit,categoryId:id,subcategoryId:""})}
+          onCreate={onCreateCategory?name=>setDrillEdit({...drillEdit,categoryId:onCreateCategory(name,drill.type),subcategoryId:""}):undefined}/>
+         <GlassSubcategoryPicker categories={pool} categoryId={drillEdit.categoryId} subcategoryId={drillEdit.subcategoryId} onPick={(categoryId,subcategoryId)=>setDrillEdit({...drillEdit,categoryId,subcategoryId})}
+          onCreate={onCreateSubcategory?(name,categoryId)=>setDrillEdit({...drillEdit,categoryId,subcategoryId:onCreateSubcategory(name,categoryId)}):undefined}/>
+        </div>
+        <div className="flex justify-end gap-2">
+         <button type="button" onClick={()=>setDrillEdit(null)} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium text-muted">Cancelar</button>
+         <button type="button" disabled={!drillEdit.categoryId||!drillEdit.subcategoryId} onClick={()=>{
+          const target:ReportEditTarget=card?{kind:"cartao",id:String(item.transaction.externalId)}:{kind:"conta",id:item.transaction.id};
+          const description=drillEdit.description.trim();
+          onEditItem(target,{categoryId:drillEdit.categoryId,subcategoryId:drillEdit.subcategoryId,...(!card&&description?{displayDescription:description}:{})});
+          const category=categories.find(c=>c.id===drillEdit.categoryId);const sub=category?.subcategories.find(x=>x.id===drillEdit.subcategoryId);
+          const stays=category?.name===drillQuery?.category&&(drillQuery?.sub===null||sub?.name===drillQuery?.sub);
+          setDrillNotice(stays?"Salvo e conferido.":"Salvo e conferido. O lançamento foi para "+(category?.name??"")+" › "+(sub?.name??"")+" e saiu desta lista.");
+          setDrillEdit(null);
+         }} className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40">Salvar e conferir</button>
+        </div>
+       </div>
+      </td></tr>}
+      </Fragment>;})}
       {drill.assumedCents>0&&<tr className="border-b border-line/60"><td className="py-2 pr-2 text-muted">—</td><td className="py-2 pr-2 text-[13px] text-ink">Assumido por você (aba Família)</td><td className="whitespace-nowrap py-2 text-right text-[13px] font-semibold tabular-nums">{money(drill.assumedCents)}</td>{onOpenItems&&<td />}</tr>}
      </tbody><tfoot><tr><td className="pt-3 text-[13px] font-semibold text-ink" colSpan={2}>Total</td><td className="pt-3 text-right text-[13px] font-bold tabular-nums text-ink">{money(drill.items.reduce((n,item)=>n+item.signedAmount,0)+drill.assumedCents)}</td>{onOpenItems&&<td />}</tr></tfoot></table>
      {drill.items.some(item=>item.signedAmount<0)&&<p className="mt-2 text-[11px] text-subtle">Valores em verde são reembolsos ou estornos, que abatem do total.</p>}

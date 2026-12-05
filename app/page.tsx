@@ -23,7 +23,7 @@ import MobilePreview from "./lib/mobile-preview";
 import { isMobilePreview } from "./lib/preview";
 import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumptions } from "./lib/report-items";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
-import MonthlyReport from "./monthly-report";
+import MonthlyReport, { type ReportEditTarget } from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
 import TopExpenses from "./top-expenses";
 import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
@@ -436,6 +436,22 @@ function Home() {
   const [transactionSearch, setTransactionSearch] = useState("");
   // Vindo do relatório: mostra exatamente os lançamentos que compõem um valor.
   const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[] } | null>(null);
+  /** Edição feita direto na janela de lançamentos do relatório: classifica e marca como conferido. */
+  function editFromReport(target: ReportEditTarget, changes: { categoryId: string; subcategoryId: string; displayDescription?: string }) {
+    const category = categories.find((item) => item.id === changes.categoryId);
+    const subcategory = category?.subcategories.find((item) => item.id === changes.subcategoryId);
+    if (!category || !subcategory) return;
+    if (target.kind === "cartao") {
+      setCardEntries((current) => current.map((entry) => entry.id === target.id ? { ...entry, categoryId: category.id, subcategoryId: subcategory.id, reviewed: true } : entry));
+      return;
+    }
+    // Reembolso e repasse continuam como estão: a lista de categorias oferecida já é a do lado em que aparecem no relatório.
+    setTransactions((current) => current.map((item) => item.id === target.id && item.type !== "transfer" ? {
+      ...item, categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name,
+      displayDescription: changes.displayDescription && changes.displayDescription !== item.description ? changes.displayDescription : undefined,
+    } : item));
+    setLockedTransactionIds((current) => Array.from(new Set([...current, target.id])));
+  }
   function openFromReport(target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[]) {
     setReportFocus({ label, transactionIds, cardIds });
     setReconciliationFilter("all"); setTransactionTypeFilter("all"); setTransactionMonthFilter("");
@@ -2340,7 +2356,7 @@ if (amountCents <= 0) {
           </div>
         )}
 
-        {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} onOpenItems={openFromReport} />}
+        {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} onOpenItems={openFromReport} onEditItem={editFromReport} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} />}
 
         {active === "Configurações" && (
           <div className="surface p-6">
