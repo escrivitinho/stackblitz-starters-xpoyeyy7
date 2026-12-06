@@ -1390,14 +1390,14 @@ if (amountCents <= 0) {
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
             <div className="min-w-0 space-y-5">
             <div className="flex flex-wrap gap-2.5">
-              {([["income", "Nova receita"], ["expense", "Nova despesa"]] as [TransactionType, string][]).map(([type, label]) => (
+              {([["income", "Nova receita"], ["expense", "Nova despesa"], ["transfer", "Nova transferência"]] as [TransactionType, string][]).map(([type, label]) => (
                 <button key={type} type="button" onClick={() => {
                   resetTransactionForm();
                   changeTransactionType(type);
                   setShowTransactionForm(true);
                   setActive("Lançamentos · Extratos");
                 }} className="glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-[14px] font-semibold text-ink hover:bg-white/70">
-                  <span aria-hidden="true" className={`flex h-5 w-5 items-center justify-center rounded-full text-[13px] font-bold text-white ${type === "income" ? "bg-income" : "bg-expense"}`}>+</span>{label}
+                  <span aria-hidden="true" className={`flex h-5 w-5 items-center justify-center rounded-full text-[13px] font-bold text-white ${type === "income" ? "bg-income" : type === "expense" ? "bg-expense" : "bg-primary"}`}>{type === "transfer" ? "⇄" : "+"}</span>{label}
                 </button>
               ))}
             </div>
@@ -1408,7 +1408,6 @@ if (amountCents <= 0) {
                 <div>
                   <p className="text-[13px] text-muted">Disponível nas contas</p>
                   <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(totalBalanceCents)}</p>
-                  {excludedAccountNames.length > 0 && <p className="mt-0.5 text-xs text-subtle">Sem {excludedAccountNames.join(", ")}</p>}
                 </div>
                 <button type="button" onClick={() => goToPage("Investimentos")} className="text-left">
                   <p className="text-[13px] text-muted">Investido</p>
