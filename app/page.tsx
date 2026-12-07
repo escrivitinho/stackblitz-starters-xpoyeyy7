@@ -1849,13 +1849,15 @@ if (amountCents <= 0) {
                 <div className="space-y-1">
                   <div className="sticky top-0 z-40 mb-3 flex min-h-12 flex-wrap items-center gap-2 rounded-xl border border-white/85 bg-[#F1F3F8]/95 px-3 py-2 text-xs text-muted shadow-[0_6px_20px_rgba(65,85,115,0.10)] backdrop-blur-2xl">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={filteredTransactions.length > 0 && filteredTransactions.every(t => selectedTransactionIds.includes(t.id))} onChange={event => setSelectedTransactionIds(event.target.checked ? filteredTransactions.map(t => t.id) : [])} /> Selecionar visíveis</label>
-                    <span>{selectedTransactionIds.length} selecionado(s)</span>
+                    {selectedTransactionIds.length > 0 && <span>{selectedTransactionIds.length} selecionado(s)</span>}
+                    {selectedTransactionIds.length > 1 && <>
                     <button type="button" disabled={!selectedTransactionIds.some(id => !lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => !lockedTransactionIds.includes(id)), true)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Conferir selecionados</button>
                     <button type="button" disabled={!selectedTransactionIds.some(id => lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => lockedTransactionIds.includes(id)), false)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Reabrir selecionados</button>
                 <button type="button" disabled={!selectedTransactionIds.length} onClick={() => setBulkCategoryOpen(open => !open)} className="rounded-full border border-indigo-200 bg-indigo-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Editar categoria em lote</button>
                 <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-full border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
+                    </>}
                   </div>
-                  {bulkCategoryOpen && (
+                  {bulkCategoryOpen && selectedTransactionIds.length > 1 && (
                     <div className="relative z-40 mb-3 flex flex-wrap items-end gap-3 rounded-2xl border border-white/90 bg-white/85 p-4 shadow-lg backdrop-blur-2xl">
                       <div className="relative z-50 min-w-[240px] flex-[2]">
                         <GlassSubcategoryPicker categories={categories.filter(category => category.type === "income" || category.type === "expense")} categoryId={bulkCategoryId} subcategoryId={bulkSubcategoryId} onPick={(categoryId, subcategoryId) => { setBulkCategoryId(categoryId); setBulkSubcategoryId(subcategoryId); }} />
@@ -2002,12 +2004,14 @@ if (amountCents <= 0) {
                 <button type="button" onClick={() => setSelectedTransactionIds(accountTransactions.filter(item=>!isTransactionLocked(item.id)).map(item=>item.id))} className="rounded-full border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Selecionar a conferir</button>
                 <button type="button" onClick={() => setSelectedTransactionIds([])} className="rounded-full border border-white/90 bg-white/65 px-3 py-2 text-xs text-muted">Limpar seleção</button>
               </div>
+              {accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)).length > 1 && (
               <div className="glass sticky top-2 z-40 mt-3 flex items-center gap-2 overflow-x-auto whitespace-nowrap rounded-[14px] px-3 py-2 text-[11px] md:flex-wrap md:text-xs">
                 <span className="text-muted">{accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)).length} selecionado(s)</span>
                 <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&!isTransactionLocked(item.id)).map(item=>item.id),true)} className="rounded-full bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Conferir</button>
                 <button type="button" disabled={!accountTransactions.some(item=>selectedTransactionIds.includes(item.id)&&isTransactionLocked(item.id))} onClick={() => setTransactionLock(accountTransactions.filter(item=>selectedTransactionIds.includes(item.id)&&isTransactionLocked(item.id)).map(item=>item.id),false)} className="rounded-full bg-white/90 px-3 py-2 font-semibold text-muted disabled:opacity-40">Reabrir selecionados</button>
                 <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-full border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
               </div>
+              )}
               <div className="sticky top-12 z-30 mt-3 hidden gap-3 rounded-xl border border-white/80 bg-[#F1F3F8]/95 px-3 py-3 text-[10px] font-semibold uppercase tracking-wider text-subtle backdrop-blur-2xl md:grid md:grid-cols-[28px_110px_105px_minmax(0,2fr)_minmax(0,1fr)_105px]">
                 <span>✓</span><span>Situação</span><span>Data</span><span>Descrição</span><span>Categoria</span><span className="text-right">Valor</span>
               </div>
