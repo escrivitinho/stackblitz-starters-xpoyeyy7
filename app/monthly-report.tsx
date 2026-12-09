@@ -7,6 +7,7 @@ import { formatCents, parseMoneyToCents } from "./lib/money";
 import { familyMember, FAMILY_CATEGORIES, ASSUMED_SUBCATEGORY, type FamilyAssumptions } from "./lib/report-items";
 import { normalizeKey } from "./lib/text";
 import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
+import ReportSummary from "./report-summary";
 
 const monthNames=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const money=(n:number)=>formatCents(n);
@@ -36,7 +37,7 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
  onCreateSubcategory?:(name:string,categoryId:string)=>string}){
  const years=useMemo(()=>Array.from(new Set(transactions.filter(t=>/^\d{4}-\d{2}-\d{2}$/.test(t.date)).map(t=>Number(t.date.slice(0,4))))).sort((a,b)=>b-a),[transactions]);
  const [selectedYear,setSelectedYear]=useState<number|null>(null);
- const [reportTab,setReportTab]=useState<"charts"|"analytic"|"monthly"|"family">("analytic");
+ const [reportTab,setReportTab]=useState<"summary"|"charts"|"analytic"|"monthly"|"family">("summary");
  const year=selectedYear!==null&&years.includes(selectedYear)?selectedYear:(years[0]??new Date().getFullYear());
  const classified=useMemo(()=>{
   // A planilha é a fonte da natureza das categorias: algumas entradas OFX
@@ -171,7 +172,8 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
  const max=Math.max(1,...monthly.flatMap(m=>[m.income,m.expense]));
  return <div className="space-y-6">
   <div className="flex flex-wrap items-center justify-between gap-4"><div><p className="max-w-3xl text-sm text-subtle">Extratos bancários e compras no cartão. Transferências entre contas próprias, pagamentos de fatura e as contas com Mainha e Painho (aba Família) não entram nos totais, exceto o que você assumiu.</p></div><label className="flex items-center gap-2 text-sm text-muted">Ano <select value={year} onChange={e=>setSelectedYear(Number(e.target.value))} className="rounded-xl border border-line bg-white px-4 py-2">{(years.length?years:[year]).map(y=><option key={y} value={y}>{y}</option>)}</select></label></div>
-  <div className="glass flex w-full max-w-full gap-0.5 rounded-full p-1 sm:w-fit sm:gap-1" role="tablist" aria-label="Visualização do relatório">{([{id:"analytic",name:"Analítico",short:"Analítico"},{id:"charts",name:"Gráficos",short:"Gráficos"},{id:"monthly",name:"Detalhamento mensal",short:"Mensal"},{id:"family",name:"Família",short:"Família"}] as const).map(tab=><button key={tab.id} type="button" role="tab" aria-selected={reportTab===tab.id} onClick={()=>setReportTab(tab.id)} className={`min-w-0 flex-1 whitespace-nowrap rounded-full px-2 py-2 text-[12.5px] font-semibold sm:flex-none sm:px-4 sm:text-[13px] ${reportTab===tab.id?"nav-item-active text-ink":"text-muted hover:text-ink"}`}><span className="sm:hidden">{tab.short}</span><span className="hidden sm:inline">{tab.name}</span></button>)}</div>
+  <div className="glass flex w-full max-w-full gap-0.5 rounded-full p-1 sm:w-fit sm:gap-1" role="tablist" aria-label="Visualização do relatório">{([{id:"summary",name:"Resumo",short:"Resumo"},{id:"analytic",name:"Analítico",short:"Analítico"},{id:"charts",name:"Gráficos",short:"Gráficos"},{id:"monthly",name:"Detalhamento mensal",short:"Mensal"},{id:"family",name:"Família",short:"Família"}] as const).map(tab=><button key={tab.id} type="button" role="tab" aria-selected={reportTab===tab.id} onClick={()=>setReportTab(tab.id)} className={`min-w-0 flex-1 whitespace-nowrap rounded-full px-2 py-2 text-[12.5px] font-semibold sm:flex-none sm:px-4 sm:text-[13px] ${reportTab===tab.id?"nav-item-active text-ink":"text-muted hover:text-ink"}`}><span className="sm:hidden">{tab.short}</span><span className="hidden sm:inline">{tab.name}</span></button>)}</div>
+  {reportTab==="summary"&&<ReportSummary items={classified} year={year} familyAssumptions={familyAssumptions}/>}
   {reportTab==="charts"&&<>
   <div className="grid gap-4 sm:grid-cols-3">{[{name:"Receitas no ano",value:totalIncome,color:"text-emerald-700"},{name:"Despesas no ano",value:totalExpense,color:"text-rose-700"},{name:"Resultado no ano",value:totalIncome-totalExpense,color:totalIncome>=totalExpense?"text-emerald-700":"text-rose-700"}].map(item=><div key={item.name} className="rounded-2xl border border-white bg-white/70 p-5 shadow-sm"><p className="text-sm text-subtle">{item.name}</p><p className={`mt-2 text-xl font-semibold ${item.color}`}>{money(item.value)}</p></div>)}</div>
   <section className="surface p-5"><h3 className="font-semibold text-ink">Comparativo mensal</h3><div className="mt-2 flex gap-5 text-xs text-muted"><span>🟢 Receitas</span><span>🔴 Despesas</span></div><div className="mt-6 grid grid-cols-12 gap-1.5 sm:gap-3">{monthly.map(m=><div key={m.month} className="min-w-0 text-center" title={`${m.month}: receitas ${money(m.income)}; despesas ${money(m.expense)}`}><div className="flex h-40 items-end justify-center gap-0.5 sm:gap-1"><div className="w-2.5 rounded-t bg-emerald-500 sm:w-4" style={{height:`${m.income/max*100}%`}}/><div className="w-2.5 rounded-t bg-rose-400 sm:w-4" style={{height:`${m.expense/max*100}%`}}/></div><p className="mt-2 text-[10px] text-muted sm:text-xs">{m.month}</p></div>)}</div></section>
