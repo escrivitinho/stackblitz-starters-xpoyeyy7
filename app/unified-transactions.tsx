@@ -56,7 +56,7 @@ type Props = {
   accounts: Array<{ id: number; name: string }>;
   categories: Category[];
   lockedTransactionIds: number[];
-  focus?: { label: string; transactionIds: number[]; cardIds: string[] } | null;
+  focus?: { label: string; transactionIds: number[]; cardIds: string[]; from?: string } | null;
   onClearFocus?: () => void;
   onBackToReport?: () => void;
   onClassifyTransaction: (id: number, categoryId: string, subcategoryId: string, isReimbursement: boolean, reimbursesId?: string) => void;
@@ -174,8 +174,8 @@ export default function UnifiedTransactions(props: Props) {
     <div className="space-y-4">
       {focus ? (
         <div className="flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-[13px] text-ink">
-          <span className="min-w-0 flex-1">Do relatório: <b>{focus.label}</b></span>
-          {props.onBackToReport && <button type="button" onClick={props.onBackToReport} className="rounded-full border border-line bg-white px-3 py-1 text-[12px] font-medium">‹ Voltar ao relatório</button>}
+          <span className="min-w-0 flex-1">Do {focus.from === "Orçamento" ? "orçamento" : "relatório"}: <b>{focus.label}</b></span>
+          {props.onBackToReport && <button type="button" onClick={props.onBackToReport} className="rounded-full border border-line bg-white px-3 py-1 text-[12px] font-medium">‹ Voltar ao {focus.from === "Orçamento" ? "orçamento" : "relatório"}</button>}
           {props.onClearFocus && <button type="button" onClick={props.onClearFocus} className="rounded-full px-3 py-1 text-[12px] font-medium text-muted hover:text-ink">Ver o mês inteiro</button>}
         </div>
       ) : (

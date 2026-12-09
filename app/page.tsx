@@ -186,11 +186,12 @@ function transactionRowStyle(type: TransactionType, locked: boolean): React.CSSP
 }
 
 /** Aviso de filtro vindo do relatório, com volta ao relatório e opção de ver tudo. */
-function ReportFocusChip({ label, onBack, onClear }: { label: string; onBack: () => void; onClear: () => void }) {
+function ReportFocusChip({ label, onBack, onClear, origin = "Relatórios" }: { label: string; onBack: () => void; onClear: () => void; origin?: string }) {
+  const name = origin === "Orçamento" ? "orçamento" : "relatório";
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-[13px] text-ink">
-      <span className="min-w-0 flex-1">Do relatório: <b>{label}</b></span>
-      <button type="button" onClick={onBack} className="rounded-full border border-line bg-white px-3 py-1 text-[12px] font-medium">‹ Voltar ao relatório</button>
+      <span className="min-w-0 flex-1">Do {name}: <b>{label}</b></span>
+      <button type="button" onClick={onBack} className="rounded-full border border-line bg-white px-3 py-1 text-[12px] font-medium">‹ Voltar ao {name}</button>
       <button type="button" onClick={onClear} className="rounded-full px-3 py-1 text-[12px] font-medium text-muted hover:text-ink">Ver todos</button>
     </div>
   );
@@ -440,7 +441,7 @@ function Home() {
   const [transactionColumnFilters, setTransactionColumnFilters] = useState({ date: "", description: "", category: "", amount: "" });
   const [transactionSearch, setTransactionSearch] = useState("");
   // Vindo do relatório: mostra exatamente os lançamentos que compõem um valor.
-  const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[] } | null>(null);
+  const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[]; from?: "Relatórios" | "Orçamento" } | null>(null);
   /** Edição feita direto na janela de lançamentos do relatório: classifica e marca como conferido. */
   function editFromReport(target: ReportEditTarget, changes: { categoryId: string; subcategoryId: string; displayDescription?: string }) {
     const category = categories.find((item) => item.id === changes.categoryId);
@@ -457,8 +458,8 @@ function Home() {
     } : item));
     setLockedTransactionIds((current) => Array.from(new Set([...current, target.id])));
   }
-  function openFromReport(target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[]) {
-    setReportFocus({ label, transactionIds, cardIds });
+  function openFromReport(target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[], from: "Relatórios" | "Orçamento" = "Relatórios") {
+    setReportFocus({ label, transactionIds, cardIds, from });
     setReconciliationFilter("all"); setTransactionTypeFilter("all"); setTransactionMonthFilter("");
     setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" });
     setTransactionTab("all"); setSelectedTransactionIds([]); setSelectedAccountId(null);
@@ -1801,7 +1802,7 @@ if (amountCents <= 0) {
                 <p className="mt-1 text-xs text-subtle">
                   Exibindo {filteredTransactions.length} de {transactions.length} movimentação(ões)
                 </p>
-                {reportFocus && <ReportFocusChip label={reportFocus.label} onBack={() => { setReportFocus(null); setActive("Relatórios"); }} onClear={() => setReportFocus(null)} />}
+                {reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A conferir" : "Conferidos"}</button>)}</div>
                   <input type="search" aria-label="Pesquisar lançamentos" value={transactionSearch} onChange={event => { setTransactionSearch(event.target.value); setSelectedTransactionIds([]); }} placeholder="Descrição, categoria, data ou valor"
@@ -2324,7 +2325,7 @@ if (amountCents <= 0) {
 
         {active === "Lançamentos" && (
           <UnifiedTransactions onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
-            focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { setReportFocus(null); setActive("Relatórios"); }}
+            focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { const back = reportFocus?.from ?? "Relatórios"; setReportFocus(null); setActive(back); }}
             onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement, reimbursesId) => {
               const category = categories.find((item) => item.id === categoryId);
               const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
@@ -2349,7 +2350,7 @@ if (amountCents <= 0) {
 
         {active === "Lançamentos · Cartões" && (
           <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories}
-            focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} onBack={() => { setReportFocus(null); setActive("Relatórios"); }} onClear={() => setReportFocus(null)} />} />
+            focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />} />
         )}
         {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} />}
 
@@ -2368,7 +2369,7 @@ if (amountCents <= 0) {
           </div>
         )}
 
-        {active === "Orçamento" && <BudgetScreen transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} budget={budget} onBudgetChange={setBudget} />}
+        {active === "Orçamento" && <BudgetScreen transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} budget={budget} onBudgetChange={setBudget} onOpenItems={(label, transactionIds, cardIds) => openFromReport("all", label, transactionIds, cardIds, "Orçamento")} />}
 
         {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} onOpenItems={openFromReport} onEditItem={editFromReport} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} />}
 

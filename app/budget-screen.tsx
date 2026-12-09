@@ -36,8 +36,10 @@ function Bar({ spent, limit }: { spent: number; limit: number }) {
   return <div className="h-2.5 overflow-hidden rounded-full bg-white/60 shadow-inner"><div className={`h-full rounded-full ${color} transition-all duration-300`} style={{ width: Math.min(100, Math.round(ratio * 100)) + "%" }} /></div>;
 }
 
-export default function BudgetScreen({ transactions, categories, familyAssumptions = {}, budget, onBudgetChange }: {
+export default function BudgetScreen({ transactions, categories, familyAssumptions = {}, budget, onBudgetChange, onOpenItems }: {
   transactions: Transaction[]; categories: Category[]; familyAssumptions?: FamilyAssumptions; budget: Budget | null; onBudgetChange: (value: Budget | null) => void;
+  /** Abre Lançamentos mostrando só estes lançamentos (conta por id, cartão pelo id da compra). */
+  onOpenItems?: (label: string, transactionIds: number[], cardIds: string[]) => void;
 }) {
   const plan = budget ?? DEFAULT_BUDGET;
   const now = new Date();
@@ -53,11 +55,15 @@ export default function BudgetScreen({ transactions, categories, familyAssumptio
     const groups = plan.groups.map((group) => {
       const keys = new Set(group.subcategories.map((s) => { const [c, sub] = s.split(" › "); return budgetKey(c ?? "", sub ?? ""); }));
       const mine = items.filter((item) => keys.has(budgetKey(item.group || "", item.subcategory || "")));
-      return { ...group, spent: mine.reduce((n, item) => n + item.signedAmount, 0), times: mine.filter((item) => item.signedAmount > 0).length };
+      return { ...group, spent: mine.reduce((n, item) => n + item.signedAmount, 0), times: mine.filter((item) => item.signedAmount > 0).length,
+        transactionIds: mine.filter((item) => !fromCard(item.transaction)).map((item) => item.transaction.id),
+        cardIds: mine.filter((item) => fromCard(item.transaction)).map((item) => String(item.transaction.externalId)) };
     });
     const inGroups = groups.reduce((n, g) => n + g.spent, 0);
+    const groupKeys = new Set(plan.groups.flatMap((group) => group.subcategories.map((s) => { const [c, sub] = s.split(" › "); return budgetKey(c ?? "", sub ?? ""); })));
+    const restRefunds = items.filter((item) => item.signedAmount < 0 && !groupKeys.has(budgetKey(item.group || "", item.subcategory || ""))).reduce((n, item) => n + item.signedAmount, 0);
     const lastCard = classified.filter(({ transaction: t }) => fromCard(t)).map(({ transaction: t }) => t.date).sort().pop() ?? null;
-    return { total, groups, rest: total - inGroups, lastCard };
+    return { total, groups, rest: total - inGroups, restRefunds, lastCard };
   }, [classified, month, plan, familyAssumptions]);
 
   const isCurrent = month === currentKey;
@@ -104,7 +110,9 @@ export default function BudgetScreen({ transactions, categories, familyAssumptio
       <h3 className="font-semibold text-ink">Tetos por categoria</h3>
       <div className="mt-4 space-y-5">{data.groups.map((group) => <div key={group.id}>
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <div className="min-w-0"><p className="text-sm font-semibold text-ink">{group.name}</p><p className="text-xs text-subtle">{group.times} {group.times === 1 ? "compra" : "compras"}{group.note ? " · " + group.note : ""}</p></div>
+          <div className="min-w-0"><p className="text-sm font-semibold text-ink">{group.name}</p><p className="text-xs text-subtle">{onOpenItems && group.times > 0
+            ? <button type="button" onClick={() => onOpenItems(group.name + " · " + monthLabel(month), group.transactionIds, group.cardIds)} title="Ver em Lançamentos" className="font-medium text-muted underline underline-offset-4 hover:text-ink">{group.times} {group.times === 1 ? "compra" : "compras"} ›</button>
+            : <>{group.times} {group.times === 1 ? "compra" : "compras"}</>}{group.note ? " · " + group.note : ""}</p></div>
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm font-semibold tabular-nums text-ink">{money(group.spent)}{group.limitCents !== null && <span className="font-normal text-subtle"> de {money(group.limitCents)}</span>}</span>
             {group.limitCents !== null && <LimitInput label={"Teto de " + group.name} value={group.limitCents} onCommit={(cents) => edit((d) => { const g = d.groups.find((x) => x.id === group.id); if (g) g.limitCents = cents; })} />}
@@ -121,6 +129,7 @@ export default function BudgetScreen({ transactions, categories, familyAssumptio
         <span className="text-muted">Todo o resto do gasto, sem teto próprio</span>
         <span className="font-semibold tabular-nums text-ink">{money(data.rest)}</span>
       </div>
+      {data.restRefunds < 0 && <p className="mt-1 text-xs text-subtle">Já descontados {money(-data.restRefunds)} de reembolsos e estornos deste mês{data.rest < 0 ? ", que passaram do resto do gasto. Isso costuma acontecer quando o reembolso chega num mês e a compra foi em outro" : ""}.</p>}
     </section>
 
     <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-subtle">
