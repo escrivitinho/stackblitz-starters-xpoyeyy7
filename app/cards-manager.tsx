@@ -1,5 +1,6 @@
 "use client";
 
+import { manualInstallments, anticipable, anticipateInstallments, restoreInstallments, originalDate } from "./lib/installments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { sortCategories } from "./lib/sort-categories";
 import { formatCents } from "./lib/money";
@@ -123,6 +124,51 @@ export function parseNubankCsv(text: string): Draft[] {
     occurrences.set(signature, occurrence);
     return { card: "Nubank Crédito" as const, date, description, amountCents, importKey: "nubank-csv:" + signature + ":" + occurrence };
   });
+}
+
+/** Antecipação de parcelas de uma compra parcelada lançada à mão: move as últimas para a fatura escolhida. */
+function AnticipatePanel({ entry, entries, onChange }: { entry: CardEntry; entries: CardEntry[]; onChange: (entries: CardEntry[]) => void }) {
+  const list = manualInstallments(entries, entry);
+  const invoices = Array.from(new Set(list.map((item) => item.entry.date))).sort();
+  const today = new Date().toISOString().slice(0, 10);
+  const choices = invoices.filter((date) => anticipable(list, date).length > 0);
+  const [invoice, setInvoice] = useState(() => choices.find((date) => date >= today) ?? choices[0] ?? "");
+  const available = invoice ? anticipable(list, invoice) : [];
+  const [count, setCount] = useState(1);
+  const [notice, setNotice] = useState("");
+  if (!list.length) return null;
+  const safeCount = Math.min(Math.max(1, count), Math.max(1, available.length));
+  const preview = invoice && available.length ? anticipateInstallments(entries, list, invoice, safeCount) : entries;
+  const previewList = manualInstallments(preview, entry);
+  const byInvoice = Array.from(previewList.reduce((map, item) => { const row = map.get(item.entry.date) ?? { count: 0, cents: 0 }; row.count += 1; row.cents += item.entry.amountCents; map.set(item.entry.date, row); return map; }, new Map<string, { count: number; cents: number }>())).sort((a, b) => a[0].localeCompare(b[0]));
+  const moved = list.some((item) => item.entry.date !== originalDate(list, item));
+  const show = (date: string) => date.split("-").reverse().join("/");
+  return <div className="space-y-3 rounded-xl border border-white/80 bg-white/45 p-3">
+    <div>
+      <p className="text-sm font-semibold text-ink">Antecipar parcelas</p>
+      <p className="mt-0.5 text-xs text-muted">Compra em {list.length} parcelas. Antecipou no banco? Escolha quantas e em qual fatura elas entraram: as últimas parcelas mudam para essa fatura, como o banco faz.</p>
+    </div>
+    {choices.length === 0
+      ? <p className="text-xs text-subtle">Todas as parcelas já estão na mesma fatura.</p>
+      : <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs font-medium text-muted">Fatura que recebeu as parcelas
+            <select value={invoice} onChange={(e) => { setInvoice(e.target.value); setCount(1); setNotice(""); }} className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm">{choices.map((date) => <option key={date} value={date}>{show(date)}</option>)}</select>
+          </label>
+          <label className="text-xs font-medium text-muted">Quantas parcelas
+            <select value={safeCount} onChange={(e) => { setCount(Number(e.target.value)); setNotice(""); }} className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm">{available.map((_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}</select>
+          </label>
+          <button type="button" onClick={() => { onChange(preview); setNotice(safeCount + (safeCount === 1 ? " parcela antecipada" : " parcelas antecipadas") + " para a fatura de " + show(invoice) + "."); }} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Antecipar</button>
+        </div>}
+    {choices.length > 0 && <div className="text-xs text-muted">
+      <p className="mb-1 font-medium text-subtle">Como as faturas ficam:</p>
+      <ul className="space-y-0.5 tabular-nums">{byInvoice.map(([date, row]) => <li key={date}>{show(date)} · {row.count} {row.count === 1 ? "parcela" : "parcelas"} · {formatCents(row.cents)}</li>)}</ul>
+    </div>}
+    {notice && <p role="status" className="text-xs font-medium text-emerald-700">{notice}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-[11px] text-subtle">Ao importar a fatura, concilie as parcelas em Conciliação. O valor final é o do banco, então um desconto da antecipação entra por lá.</p>
+      {moved && <button type="button" onClick={() => { onChange(restoreInstallments(entries, list)); setNotice("Parcelas de volta às faturas originais."); }} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium text-muted">Voltar às datas originais</button>}
+    </div>
+  </div>;
 }
 
 export default function CardsManager({ entries, onChange, categories, onCategoriesChange, descriptionRules = [], importOnly = false, driveFile, focusIds, focusNotice }: { focusIds?: string[]; focusNotice?: ReactNode;  entries: CardEntry[]; onChange: (entries: CardEntry[]) => void; categories: Category[]; onCategoriesChange?: (categories: Category[]) => void; descriptionRules?: DescriptionRule[]; importOnly?: boolean; driveFile?: File | null }) {
@@ -504,6 +550,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
                   <GlassSelect label="Categoria" onCreate={onCategoriesChange ? (name) => { const existing=categories.find(item=>item.type==="expense" && item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){updateEntry(entry.id,{categoryId:existing.id,subcategoryId:undefined});return;} const id="category-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);onCategoriesChange([...categories,{id,name,type:"expense",subcategories:[]}]);updateEntry(entry.id,{categoryId:id,subcategoryId:undefined}); } : undefined} disabled={kind!=="purchase" && !(kind==="credit" && entry.creditNature==="refund")} value={entry.categoryId??""} options={[{value:"",label:"Não classificada"},...expenseCategories.map(item=>({value:item.id,label:item.name}))]} onChange={value=>updateEntry(entry.id,{categoryId:value||undefined,subcategoryId:undefined})}/>
                   <GlassSelect label="Subcategoria" createLabel="subcategoria" onCreate={onCategoriesChange ? (name) => { const target=expenseCategories.find(item=>item.id===entry.categoryId); if(!target){return;} const existing=target.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){updateEntry(entry.id,{subcategoryId:existing.id});return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);onCategoriesChange(categories.map(item=>item.id===target.id?{...item,subcategories:[...item.subcategories,{id,name}]}:item));updateEntry(entry.id,{subcategoryId:id}); } : undefined} disabled={kind!=="purchase" && !(kind==="credit" && entry.creditNature==="refund")} value={entry.subcategoryId??""} options={[{value:"",label:"Não selecionada"},...(category ? category.subcategories.map(item=>({value:item.id,label:item.name})) : expenseCategories.flatMap(cat=>cat.subcategories.map(item=>({value:cat.id+"::"+item.id,label:item.name,detail:cat.name}))))]} onChange={value=>{if(value.includes("::")){const [catId,subId]=value.split("::");updateEntry(entry.id,{categoryId:catId,subcategoryId:subId})}else updateEntry(entry.id,{subcategoryId:value||undefined})}}/>
                 </div>
+                {kind === "purchase" && <AnticipatePanel key={entry.id} entry={entry} entries={entries} onChange={onChange} />}
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {/* As alterações já são salvas ao mudar cada campo; aqui você só fecha, ou fecha e marca como conferido. */}
                   {kind !== "payment" && !entry.importKey.startsWith("manual-card:") && !entry.reviewed && !entryIsComplete(entry) && <span className="text-xs text-subtle">Classifique para poder conferir.</span>}

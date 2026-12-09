@@ -52,7 +52,11 @@ function manualCardDate(entry: CardEntry) {
   const purchase = entry.purchaseDate || entry.date;
   const part = installment(entry.description);
   const index = part ? Number(part.split("/")[0]) : 1;
-  return index > 1 ? addMonths(purchase, index - 1) : purchase;
+  const natural = index > 1 ? addMonths(purchase, index - 1) : purchase;
+  // Parcela antecipada (Cartões › Antecipar parcelas): a fatura dela ficou antes do mês natural.
+  // O banco lança a antecipação perto do mês anterior a essa fatura, então a data para conciliar segue a fatura.
+  if (entry.purchaseDate && index > 1 && entry.date < natural) return addMonths(entry.date, -1);
+  return natural;
 }
 
 /** Candidatos automáticos: mesma conta ou cartão, mesmo tipo e valor exato, data próxima (ou a mesma parcela). */
