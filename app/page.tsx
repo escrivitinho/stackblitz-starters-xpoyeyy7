@@ -26,6 +26,8 @@ import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./i
 import MonthlyReport, { type ReportEditTarget } from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
 import TopExpenses from "./top-expenses";
+import BudgetScreen from "./budget-screen";
+import { sanitizeBudget, type Budget } from "./lib/budget";
 import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
 import {
   calculateTransactionTotals,
@@ -128,7 +130,7 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "Central de Importações": "Extratos e faturas do Google Drive ou por arquivo.",
   "Investimentos": "Sua carteira e a evolução do que está investido.",
   "Configurações": "Backup e restauração dos seus dados.",
-  "Orçamento": "Em breve.",
+  "Orçamento": "Tetos do mês e quanto ainda dá para gastar.",
 };
 
 const PAGE_SLUGS: Record<string, string> = {
@@ -144,6 +146,7 @@ const PAGE_SLUGS: Record<string, string> = {
   "Central de Importações": "importacoes",
   "Investimentos": "investimentos",
   "Relatórios": "relatorios",
+  "Orçamento": "orcamento",
 };
 
 /** Ícones de traço fino, no espírito dos SF Symbols. */
@@ -388,6 +391,8 @@ function Home() {
   // Itens de extrato excluídos ou descartados por você: a importação do Drive não os traz de volta.
   const [dismissedImportKeys, setDismissedImportKeys] = useState<string[]>([]);
   const [familyAssumptions, setFamilyAssumptions] = useState<FamilyAssumptions>({});
+  /** Tetos do Orçamento; null enquanto você não edita (a tela mostra os valores sugeridos). */
+  const [budget, setBudget] = useState<Budget | null>(null);
   function dismissImported(item: Transaction) {
     if (item.type === "transfer" || item.source !== "ofx") return;
     const isCaixa = accounts.find((account) => account.id === item.accountId)?.name.toLocaleUpperCase("pt-BR") === "CAIXA";
@@ -609,6 +614,7 @@ function Home() {
     setPendingTransactions(Array.isArray(stored.pendingTransactions) ? stored.pendingTransactions as Transaction[] : []);
     setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
     setFamilyAssumptions(sanitizeFamilyAssumptions(stored.familyAssumptions));
+    setBudget(sanitizeBudget(stored.budget));
     setDismissedImportKeys(Array.isArray(stored.dismissedImportKeys) ? (stored.dismissedImportKeys as unknown[]).filter((key): key is string => typeof key === "string") : []);
     const cloudInvestments = Array.isArray(stored.investments) ? stored.investments as Investment[] : [];
     const legacyInvestments = readLegacyInvestments();
@@ -631,7 +637,7 @@ function Home() {
     }
   }
 
-  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions});
+  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{})});
   const cloud = useCloudState({ token: cloudToken, payload: cloudPayload, applyLoaded: applyLoadedState, onSaved: afterCloudSave });
   const { loaded: storageLoaded, status: cloudStatus, setStatus: setCloudStatus, error: cloudError, blocked: cloudBlocked } = cloud;
 
@@ -714,6 +720,7 @@ const accountsWithBalance = accounts.filter(
       investments,
       dismissedImportKeys,
       familyAssumptions,
+      ...(budget ? { budget } : {}),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -819,6 +826,7 @@ const accountsWithBalance = accounts.filter(
         investments: (Array.isArray(data.investments) ? data.investments : investments) as Investment[],
         dismissedImportKeys: (Array.isArray(data.dismissedImportKeys) ? data.dismissedImportKeys.filter((key: unknown): key is string => typeof key === "string") : []) as string[],
         familyAssumptions: sanitizeFamilyAssumptions(data.familyAssumptions),
+        ...(sanitizeBudget(data.budget) ? { budget: sanitizeBudget(data.budget) as Budget } : {}),
       };
       const restoredPayload = JSON.stringify(restored);
       // Grava no Supabase primeiro; a tela só muda depois da confirmação do banco.
@@ -834,6 +842,7 @@ const accountsWithBalance = accounts.filter(
       setInvestments(restored.investments);
       setDismissedImportKeys(restored.dismissedImportKeys);
       setFamilyAssumptions(restored.familyAssumptions);
+      setBudget("budget" in restored ? (restored.budget as Budget) : null);
       setSelectedTransactionIds([]);
       setSelectedAccountId(null);
       setEditId(null);
@@ -2359,6 +2368,8 @@ if (amountCents <= 0) {
           </div>
         )}
 
+        {active === "Orçamento" && <BudgetScreen transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} budget={budget} onBudgetChange={setBudget} />}
+
         {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} onOpenItems={openFromReport} onEditItem={editFromReport} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} />}
 
         {active === "Configurações" && (
@@ -2387,7 +2398,7 @@ if (amountCents <= 0) {
         )}
 
 
-        {!["Visão geral", "Contas", "Lançamentos", "Lançamentos · Extratos", "Lançamentos · Cartões", "Lançamentos · Conciliação", "Cartões", "Categorias", "Configurações", "Central de Importações", "Investimentos", "Relatórios"].includes(active) && (
+        {!["Visão geral", "Contas", "Lançamentos", "Lançamentos · Extratos", "Lançamentos · Cartões", "Lançamentos · Conciliação", "Cartões", "Categorias", "Configurações", "Central de Importações", "Investimentos", "Relatórios", "Orçamento"].includes(active) && (
           <div className="flex min-h-[420px] flex-col items-center justify-center surface p-8 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E7EEF7] text-3xl text-muted">✧</div>
             <h3 className="mt-5 text-xl font-semibold text-ink">{active}</h3>
