@@ -143,10 +143,14 @@ function AnticipatePanel({ entry, entries, onChange }: { entry: CardEntry; entri
   const byInvoice = Array.from(previewList.reduce((map, item) => { const row = map.get(item.entry.date) ?? { count: 0, cents: 0 }; row.count += 1; row.cents += item.entry.amountCents; map.set(item.entry.date, row); return map; }, new Map<string, { count: number; cents: number }>())).sort((a, b) => a[0].localeCompare(b[0]));
   const moved = list.some((item) => item.entry.date !== originalDate(list, item));
   const show = (date: string) => date.split("-").reverse().join("/");
-  return <div className="space-y-3 rounded-xl border border-white/80 bg-white/45 p-3">
+  return <details onClick={(event) => event.stopPropagation()} className="group rounded-xl border border-white/80 bg-white/45 p-3">
+    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+      <span>Antecipar parcelas{moved ? <span className="ml-2 text-xs font-normal text-subtle">· parcelas antecipadas</span> : null}</span>
+      <span aria-hidden="true" className="text-xs text-subtle transition group-open:rotate-180">⌄</span>
+    </summary>
+    <div className="mt-3 space-y-3">
     <div>
-      <p className="text-sm font-semibold text-ink">Antecipar parcelas</p>
-      <p className="mt-0.5 text-xs text-muted">Compra em {list.length} parcelas. Antecipou no banco? Escolha quantas e em qual fatura elas entraram: as últimas parcelas mudam para essa fatura, como o banco faz.</p>
+      <p className="text-xs text-muted">Compra em {list.length} parcelas. Antecipou no banco? Escolha quantas e em qual fatura elas entraram: as últimas parcelas mudam para essa fatura, como o banco faz.</p>
     </div>
     {choices.length === 0
       ? <p className="text-xs text-subtle">Todas as parcelas já estão na mesma fatura.</p>
@@ -168,7 +172,8 @@ function AnticipatePanel({ entry, entries, onChange }: { entry: CardEntry; entri
       <p className="text-[11px] text-subtle">Ao importar a fatura, concilie as parcelas em Conciliação. O valor final é o do banco, então um desconto da antecipação entra por lá.</p>
       {moved && <button type="button" onClick={() => { onChange(restoreInstallments(entries, list)); setNotice("Parcelas de volta às faturas originais."); }} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium text-muted">Voltar às datas originais</button>}
     </div>
-  </div>;
+    </div>
+  </details>;
 }
 
 export default function CardsManager({ entries, onChange, categories, onCategoriesChange, descriptionRules = [], importOnly = false, driveFile, focusIds, focusNotice }: { focusIds?: string[]; focusNotice?: ReactNode;  entries: CardEntry[]; onChange: (entries: CardEntry[]) => void; categories: Category[]; onCategoriesChange?: (categories: Category[]) => void; descriptionRules?: DescriptionRule[]; importOnly?: boolean; driveFile?: File | null }) {
