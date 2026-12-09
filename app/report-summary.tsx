@@ -141,11 +141,11 @@ export default function ReportSummary({ items, year, familyAssumptions = {} }: {
 
     <section className="surface p-5 sm:p-6">
       <h3 className="font-semibold text-ink">Quanto sobrou ou faltou em cada mês</h3>
-      <p className="mt-1 text-xs text-subtle">O selo <span className="rounded-full bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">+ extra</span> marca os meses com receita pelo menos 25% acima do salário de sempre. Meses mais claros ficam fora das médias.</p>
+      <p className="mt-1 text-xs text-subtle">Meses mais claros ficam fora das médias.</p>
       <div className="mt-5 space-y-2">{data.months.filter((m) => m.count > 0).map((m) => {
         const width = Math.max(2, Math.round((Math.abs(m.balance) / maxAbs) * 100));
-        return <div key={m.key} className={`grid grid-cols-[4.5rem_1fr_6.5rem] items-center gap-3 text-sm sm:grid-cols-[6rem_1fr_8rem] ${m.complete ? "" : "opacity-40"}`} title={`Receita ${money(m.income)} · Gasto ${money(m.expense)}`}>
-          <span className="flex items-center gap-1.5 font-medium text-muted">{short(m.key)}{m.boosted && <span className="whitespace-nowrap rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">+ extra</span>}</span>
+        return <div key={m.key} className={`grid grid-cols-[2.5rem_1fr_6.5rem] items-center gap-3 text-sm sm:grid-cols-[3rem_1fr_8rem] ${m.complete ? "" : "opacity-40"}`} title={`Receita ${money(m.income)} · Gasto ${money(m.expense)}`}>
+          <span className="font-medium text-muted">{short(m.key)}</span>
           <div className="grid grid-cols-2 items-center">
             <div className="flex justify-end">{m.balance < 0 && <div className="h-3.5 rounded-l-md bg-rose-400" style={{ width: width + "%" }} />}</div>
             <div className="flex items-center gap-2 border-l border-line">{m.balance >= 0 && <div className="h-3.5 rounded-r-md bg-emerald-500" style={{ width: width + "%" }} />}</div>
