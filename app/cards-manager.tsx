@@ -19,6 +19,8 @@ export type CardEntry = {
   paidFor?: string;
   /** Quanto a pessoa de `paidFor` vai devolver, quando é só uma parte. Sem ele, o valor inteiro. */
   receivableCents?: number;
+  /** Quanto cada pessoa devolve, quando são duas ou mais e não é dividido igualmente. */
+  receivableShares?: Array<{ person: string; cents: number }>;
   description: string;
   amountCents: number;
   importKey: string;

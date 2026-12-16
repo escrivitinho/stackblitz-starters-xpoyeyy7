@@ -36,6 +36,7 @@ import TopExpenses from "./top-expenses";
 import BudgetScreen from "./budget-screen";
 import { sanitizeBudget, type Budget } from "./lib/budget";
 import { installmentGroups } from "./lib/installments";
+import { planShares } from "./lib/receivables";
 import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
 import {
   calculateTransactionTotals,
@@ -349,6 +350,12 @@ function Home() {
     // Reembolsos ligados ao lançamento manual passam a apontar para o lançamento do banco que ficou.
     const linkKey = (side: ReconcileResult["manual"]) => (side.kind === "conta" ? "t:" : "c:") + side.id;
     const relink = new Map(results.map((r) => [linkKey(r.manual), linkKey(r.imported)]));
+    // Valores a receber acompanham a pessoa escolhida: vêm do lançamento (manual ou do banco) que tinha esse "pago por".
+    const receivableFrom = (r: ReconcileResult) => {
+      const find = (side: ReconcileResult["manual"]) => side.kind === "conta" ? transactions.find((t) => t.id === side.id) : cardEntries.find((e) => e.id === side.id);
+      const source = [find(r.manual), find(r.imported)].find((item) => item && r.paidFor && item.paidFor === r.paidFor);
+      return { receivableCents: source?.receivableCents, receivableShares: source?.receivableShares };
+    };
     const nextTransactions = transactions.filter((item) => !removeTx.has(item.id)).map((original) => {
       const item = original.type !== "transfer" && original.reimbursesId && relink.has(original.reimbursesId) ? { ...original, reimbursesId: relink.get(original.reimbursesId) } : original;
       const transferName = transferNames.get(item.id);
@@ -356,12 +363,12 @@ function Home() {
       const r = txUpdates.get(item.id);
       if (!r || item.type === "transfer") return item;
       const category = names(r.categoryId, r.subcategoryId);
-      return { ...item, date: r.date, ...(category ?? {}), displayDescription: r.description !== item.description ? r.description : item.displayDescription, paidFor: r.paidFor || undefined };
+      return { ...item, date: r.date, ...(category ?? {}), displayDescription: r.description !== item.description ? r.description : item.displayDescription, paidFor: r.paidFor || undefined, ...receivableFrom(r) };
     });
     const nextCards = cardEntries.filter((entry) => !removeCards.has(entry.id)).map((entry) => {
       const r = cardUpdates.get(entry.id);
       if (!r) return entry;
-      return { ...entry, purchaseDate: r.date !== entry.date ? r.date : entry.purchaseDate, description: r.description, categoryId: r.categoryId ?? entry.categoryId, subcategoryId: r.subcategoryId ?? entry.subcategoryId, paidFor: r.paidFor || undefined, reviewed: true };
+      return { ...entry, purchaseDate: r.date !== entry.date ? r.date : entry.purchaseDate, description: r.description, categoryId: r.categoryId ?? entry.categoryId, subcategoryId: r.subcategoryId ?? entry.subcategoryId, paidFor: r.paidFor || undefined, ...receivableFrom(r), reviewed: true };
     });
     commitWithUndo(results.length === 1 ? "Lançamento conciliado." : results.length + " lançamentos conciliados.", {
       transactions: nextTransactions,
@@ -2544,20 +2551,13 @@ if (amountCents <= 0) {
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
             onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, reviewed: true } : entry))}
             onToggleCardReview={(id, reviewed) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, reviewed } : entry))}
-            onSetReceivable={(kind, id, person, cents) => {
-              if (kind === "conta") setTransactions((current) => current.map((item) => item.id === id && item.type === "expense" ? { ...item, paidFor: person, receivableCents: cents } : item));
-              // Compra parcelada: a marcação vale para todas as parcelas, e "Quanto" é do total da compra, repartido entre elas.
+            onSetReceivable={(kind, id, people) => {
+              if (kind === "conta") setTransactions((current) => current.map((item) => item.id === id && item.type === "expense" ? { ...item, ...planShares([item], people).get(item.id) } : item));
+              // Compra parcelada: a marcação vale para todas as parcelas, e os valores são da compra toda, repartidos entre elas.
               else setCardEntries((current) => {
                 const members = installmentGroups(current).get(id as string) ?? current.filter((entry) => entry.id === id);
-                const total = members.reduce((n, entry) => n + entry.amountCents, 0);
-                const share = new Map<string, number | undefined>();
-                let given = 0;
-                members.forEach((entry, i) => {
-                  const part = cents === undefined ? undefined : i === members.length - 1 ? Math.max(1, cents - given) : Math.max(1, Math.floor(cents * entry.amountCents / total));
-                  if (part !== undefined) given += part;
-                  share.set(entry.id, part);
-                });
-                return current.map((entry) => share.has(entry.id) ? { ...entry, paidFor: person, receivableCents: share.get(entry.id) } : entry);
+                const plan = planShares(members, people);
+                return current.map((entry) => plan.has(entry.id) ? { ...entry, ...plan.get(entry.id) } : entry);
               });
             }}
             onSetCardCredit={(id, nature) => commitWithUndo(nature === "payment" ? "Marcado como pagamento da fatura." : nature === "cashback" ? "Marcado como cashback e conferido." : "Marcado como ajuste de fatura e conferido.", {

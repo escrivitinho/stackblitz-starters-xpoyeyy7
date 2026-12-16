@@ -13,13 +13,17 @@ type TransactionBase = {
   subcategory: string;
   categoryId?: string;
   subcategoryId?: string;
-  /** Pessoa por conta de quem foi o gasto: com ela preenchida, o gasto fica "a receber" até os reembolsos vinculados cobrirem o valor. */
+  /** Pessoa(s) por conta de quem foi o gasto ("Claris e Ana"): o gasto fica "a receber" até os reembolsos vinculados cobrirem o valor. */
   paidFor?: string;
-  /** Quanto dessa despesa a pessoa vai devolver, quando é só uma parte. Sem ele, o valor inteiro. */
+  /** Quanto dessa despesa vai voltar, quando é só uma parte. Sem ele, o valor inteiro (dividido igualmente entre as pessoas). */
   receivableCents?: number;
+  /** Quanto cada pessoa devolve, quando não é dividido igualmente (só com duas pessoas ou mais). */
+  receivableShares?: Array<{ person: string; cents: number }>;
   isReimbursement?: boolean;
   /** Despesa que este reembolso paga: "t:<id>" (conta) ou "c:<id>" (cartão). */
   reimbursesId?: string;
+  /** Quem pagou este reembolso, quando o gasto é dividido entre várias pessoas. */
+  reimbursesPerson?: string;
   /** Despesa que é repasse (ex.: parte do ingresso que vai para outra pessoa): fica numa categoria de receita e abate essa receita. */
   isPassThrough?: boolean;
   internalTransferPairId?: string;

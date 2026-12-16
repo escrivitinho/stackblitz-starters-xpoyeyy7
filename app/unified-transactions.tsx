@@ -7,7 +7,7 @@ import { formatCents } from "./lib/money";
 import { sortCategories } from "./lib/sort-categories";
 import { foldText } from "./lib/text";
 import { installmentGroups } from "./lib/installments";
-import { findReceivables, type Receivable } from "./lib/receivables";
+import { findReceivables, personKey, splitPeople, type Receivable } from "./lib/receivables";
 
 /**
  * Lista única de lançamentos do mês: contas (débito, Pix, transferências) e compras no cartão juntas,
@@ -44,6 +44,8 @@ type Row = {
   isPassThrough?: boolean;
   /** Reembolso: a despesa que ele paga ("t:<id>" ou "c:<id>"). */
   reimbursesId?: string;
+  /** Reembolso de gasto dividido: quem pagou. */
+  reimbursesPerson?: string;
   /** Gasto por conta de alguém (fica a receber) e quanto dele a pessoa devolve. */
   paidFor?: string;
   receivableCents?: number;
@@ -60,12 +62,22 @@ const shiftMonth = (month: string, delta: number) => {
 const monthLabel = (month: string) => month.slice(5) + "/" + month.slice(0, 4);
 /** Gasto que pode ficar a receber: despesa de conta (não repasse) ou compra no cartão. */
 const receivableField = (row: Row) => !row.isIncome && !row.internal && !row.cardCredit && !(row.kind === "conta" && row.isPassThrough);
-/** "Quanto" a receber: vazio ou igual ao gasto = valor inteiro (undefined). */
-function parseReceivable(text: string, totalCents: number): number | undefined {
+/** Valor digitado em "A receber de": vazio = undefined; texto inválido = NaN. */
+function parseAmount(text: string): number | undefined {
   const raw = text.trim().replace(/\s|R\$/gi, "");
   if (!raw) return undefined;
   const cents = Math.round(Number(raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw) * 100);
-  return Number.isFinite(cents) && cents > 0 && cents < totalCents ? cents : undefined;
+  return Number.isFinite(cents) && cents > 0 ? cents : NaN;
+}
+type PersonDraft = { name: string; amount: string };
+const amountText = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+/** Prévia de quanto cada pessoa devolve: o valor digitado, ou o que sobra dividido igualmente. */
+function previewShares(people: PersonDraft[], totalCents: number): number[] {
+  const parsed = people.map((p) => parseAmount(p.amount));
+  const fixed = parsed.reduce<number>((n, c) => n + (c && !Number.isNaN(c) ? c : 0), 0);
+  const open = parsed.filter((c) => c === undefined || Number.isNaN(c)).length;
+  const each = open ? Math.max(0, totalCents - fixed) / open : 0;
+  return parsed.map((c) => (c && !Number.isNaN(c) ? c : Math.round(each)));
 }
 const dateLabel = (date: string) => date.slice(8, 10) + "/" + date.slice(5, 7);
 
@@ -88,7 +100,7 @@ type Props = {
   /** Define o que é um crédito no cartão: pagamento da fatura, cashback ou ajuste. */
   onSetCardCredit?: (id: string, nature: "payment" | "cashback" | "adjustment") => void;
   /** Marca o gasto como por conta de alguém (a receber) e, se for só uma parte, quanto. Sem pessoa, deixa de ser a receber. */
-  onSetReceivable?: (kind: "conta" | "cartao", id: number | string, person: string | undefined, cents: number | undefined) => void;
+  onSetReceivable?: (kind: "conta" | "cartao", id: number | string, people: Array<{ person: string; cents?: number }>) => void;
   onConfirmMany: (transactionIds: number[], cardIds: string[]) => void;
   onOpenFull: (kind: "conta" | "cartao", id: number | string) => void;
   /** Abre o formulário de novo lançamento. */
@@ -134,7 +146,7 @@ export default function UnifiedTransactions(props: Props) {
       out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
         signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
         status: paired || ignored ? "neutro" : locked && !broken ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : ignored ? "Ignorada" : broken ? "Sem categoria" : locked ? "Conferido" : "Conferir",
-        ignored, editable: !paired && (!locked || ignored || broken), internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined,
+        ignored, editable: !paired && (!locked || ignored || broken), internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined, reimbursesPerson: t.type === "income" && t.isReimbursement ? t.reimbursesPerson : undefined,
         paidFor: t.type === "expense" ? t.paidFor : undefined, receivableCents: t.type === "expense" ? t.receivableCents : undefined });
     }
     for (const entry of cardEntries) {
@@ -169,7 +181,8 @@ export default function UnifiedTransactions(props: Props) {
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState<"origem" | "status" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "", paidFor: "", receivable: "" });
+  const [draft, setDraft] = useState<{ categoryId: string; subcategoryId: string; reimbursement: boolean; reimbursesId: string; people: PersonDraft[] }>({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "", people: [] });
+  const [initialPeople, setInitialPeople] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [showTransfers, setShowTransfers] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -184,17 +197,18 @@ export default function UnifiedTransactions(props: Props) {
   }, [rows]);
   // Falta receber de cada gasto marcado (compra parcelada conta como uma só, em todas as parcelas).
   const receivableByKey = useMemo(() => {
-    const map = new Map<string, Receivable>();
-    for (const item of findReceivables(transactions, cardEntries, accounts)) for (const key of item.memberKeys) map.set(key, item);
+    const map = new Map<string, Receivable[]>();
+    for (const item of findReceivables(transactions, cardEntries, accounts)) for (const key of item.memberKeys) map.set(key, [...(map.get(key) ?? []), item]);
     return map;
   }, [transactions, cardEntries, accounts]);
   const groups = useMemo(() => installmentGroups(cardEntries), [cardEntries]);
-  /** Valor de referência do "Quanto": numa compra parcelada, o total da compra; senão, o próprio gasto. */
+  /** Base dos valores a receber: numa compra parcelada, o total da compra; senão, o próprio gasto. Diz também se há valor escolhido. */
   const receivableBase = (row: Row) => {
     const members = row.kind === "cartao" ? groups.get(row.id as string) : undefined;
-    return members ? { total: members.reduce((n, m) => n + m.amountCents, 0), count: members.length, set: members.some((m) => m.receivableCents) ? members.reduce((n, m) => n + (m.receivableCents ?? m.amountCents), 0) : undefined }
-      : { total: -row.signedCents, count: 1, set: row.receivableCents };
+    return members ? { total: members.reduce((n, m) => n + m.amountCents, 0), count: members.length, custom: members.some((m) => m.receivableCents || m.receivableShares?.length) }
+      : { total: -row.signedCents, count: 1, custom: Boolean(row.receivableCents) || Boolean(row.kind === "cartao" ? cardEntries.find((e) => e.id === row.id)?.receivableShares?.length : transactions.find((t) => t.id === row.id)?.receivableShares?.length) };
   };
+  const peopleKey = (people: PersonDraft[]) => JSON.stringify(people.filter((p) => p.name.trim()).map((p) => [personKey(p.name), parseAmount(p.amount) ?? null]));
   const expenseByKey = useMemo(() => new Map(rows.filter((row) => !row.isIncome && !row.internal).map((row) => [targetKey(row), row])), [rows]);
   const banks = useMemo(() => Array.from(new Set([...accounts.map((a) => a.name), ...cardEntries.map((e) => bankOfCard(e.card))])).sort((a, b) => a.localeCompare(b, "pt-BR")), [accounts, cardEntries]);
 
@@ -240,17 +254,31 @@ export default function UnifiedTransactions(props: Props) {
     if (editing === row.key) { setEditing(null); return; }
     setEditing(row.key);
     setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement || row.isPassThrough === true, reimbursesId: row.reimbursesId ?? "",
-      paidFor: row.paidFor ?? "", receivable: (() => { const set = receivableBase(row).set; return set ? (set / 100).toFixed(2).replace(".", ",") : ""; })() });
+      people: [] });
+    const items = receivableByKey.get(targetKey(row));
+    const custom = receivableBase(row).custom;
+    const people = items?.length ? items.map((i) => ({ name: i.person, amount: custom ? amountText(i.owedCents) : "" })) : splitPeople(row.paidFor).map((name) => ({ name, amount: "" }));
+    setDraft((current) => ({ ...current, people }));
+    setInitialPeople(peopleKey(people));
   }
+  /** Erro nos valores de "A receber de", ou null. */
+  const peopleError = (row: Row) => {
+    const people = draft.people.filter((p) => p.name.trim());
+    if (people.some((p) => Number.isNaN(parseAmount(p.amount)))) return "Valor inválido em “A receber de”.";
+    const total = receivableBase(row).total;
+    const fixed = people.reduce((n, p) => n + (parseAmount(p.amount) ?? 0), 0);
+    if (fixed > total) return "Os valores somam " + formatCents(fixed) + ", mais que o gasto (" + formatCents(total) + ").";
+    if (people.some((p) => parseAmount(p.amount) === undefined) && people.some((p) => parseAmount(p.amount) !== undefined) && fixed >= total) return "Não sobra nada para quem ficou sem valor.";
+    return null;
+  };
   function save(row: Row) {
     if (!draft.categoryId || !draft.subcategoryId) return;
+    if (receivableField(row) && peopleError(row)) return;
     if (row.kind === "conta") props.onClassifyTransaction(row.id as number, draft.categoryId, draft.subcategoryId, row.isIncome && draft.reimbursement, row.isIncome && draft.reimbursement ? draft.reimbursesId || undefined : undefined);
     else props.onClassifyCard(row.id as string, draft.categoryId, draft.subcategoryId);
     if (receivableField(row) && props.onSetReceivable) {
-      const person = draft.paidFor.trim().replace(/\s+/g, " ");
-      const base = receivableBase(row);
-      const cents = person ? parseReceivable(draft.receivable, base.total) : undefined;
-      if (person !== (row.paidFor ?? "") || cents !== base.set) props.onSetReceivable(row.kind, row.id, person || undefined, cents);
+      if (peopleKey(draft.people) !== initialPeople)
+        props.onSetReceivable(row.kind, row.id, draft.people.filter((p) => p.name.trim()).map((p) => ({ person: p.name.trim().replace(/\s+/g, " "), cents: parseAmount(p.amount) })));
     }
     setEditing(null);
   }
@@ -381,7 +409,7 @@ export default function UnifiedTransactions(props: Props) {
       )}
 
       {/* Lista */}
-      <datalist id="moneo-pessoas">{Array.from(new Set(rows.map((row) => row.paidFor?.trim()).filter((name): name is string => Boolean(name)))).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => <option key={name} value={name} />)}</datalist>
+      <datalist id="moneo-pessoas">{Array.from(new Set(rows.flatMap((row) => splitPeople(row.paidFor)))).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => <option key={name} value={name} />)}</datalist>
       <div className="surface p-2 md:p-3">
         {status === "ignorados" && !focus && <p className="px-3 pb-2 pt-1 text-xs text-muted">Ignorados de todos os meses. Continuam no extrato, na fatura e no saldo, mas ficam fora de relatórios e totais. Para voltar a contar, abra o lançamento e toque em “Voltar a contar nos relatórios”, ou selecione vários.</p>}
         {visible.length === 0 ? <p className="px-3 py-10 text-center text-sm text-muted">{status === "ignorados" ? "Nenhum lançamento ignorado." : "Nenhum lançamento com esses filtros."}</p> :
@@ -409,15 +437,20 @@ export default function UnifiedTransactions(props: Props) {
                         {row.group && <span className="basis-full md:hidden">{row.group + (row.subcategory ? " › " + row.subcategory : "")}</span>}
                       </p>
                       {!row.isIncome && row.paidFor ? (() => {
-                        const item = receivableByKey.get(targetKey(row));
-                        const got = item ? item.receivedCents : reimbursed.get(targetKey(row)) ?? 0;
-                        const left = item ? item.remainingCents : Math.max(0, (row.receivableCents ?? -row.signedCents) - got);
-                        const whole = item?.installments ? " (compra em " + item.installments + " parcelas, " + formatCents(item.expenseCents) + ")" : "";
-                        const cost = got ? " · seu custo " + formatCents(Math.max(0, (item ? item.expenseCents : -row.signedCents) - got)) : "";
-                        return <p className={`mt-0.5 text-xs ${left ? "text-amber-700" : "text-income"}`}>{left ? `A receber de ${row.paidFor}: falta ${formatCents(left)}${got ? " (já devolveu " + formatCents(got) + ")" : ""}` : `${row.paidFor} já devolveu ${formatCents(got)}`}{whole}{cost}</p>;
+                        const items = receivableByKey.get(targetKey(row));
+                        if (!items?.length) return null;
+                        const got = items.reduce((n, i) => n + i.receivedCents, 0);
+                        const left = items.reduce((n, i) => n + i.remainingCents, 0);
+                        const whole = items[0].installments ? " (compra em " + items[0].installments + " parcelas, " + formatCents(items[0].expenseCents) + ")" : "";
+                        const cost = got ? " · seu custo " + formatCents(Math.max(0, items[0].expenseCents - got)) : "";
+                        const text = items.length === 1
+                          ? (left ? `A receber de ${items[0].person}: falta ${formatCents(left)}${got ? " (já devolveu " + formatCents(got) + ")" : ""}` : `${items[0].person} já devolveu ${formatCents(got)}`)
+                          : left ? "A receber: " + items.map((i) => i.person + (i.remainingCents ? " falta " + formatCents(i.remainingCents) : " pagou")).join(" · ")
+                          : "Devolvido: " + items.map((i) => i.person + " " + formatCents(i.receivedCents)).join(" · ");
+                        return <p className={`mt-0.5 text-xs ${left ? "text-amber-700" : "text-income"}`}>{text}{whole}{cost}</p>;
                       })() : null}
                       {!row.isIncome && !row.paidFor && reimbursed.get(targetKey(row)) ? <p className="mt-0.5 text-xs text-income">Reembolsado {formatCents(reimbursed.get(targetKey(row))!)} · seu custo {formatCents(Math.max(0, -row.signedCents - reimbursed.get(targetKey(row))!))}</p> : null}
-                      {row.reimbursesId && expenseByKey.get(row.reimbursesId) ? <p className="mt-0.5 text-xs text-muted">Reembolso de {receivableByKey.get(row.reimbursesId)?.installments ? receivableByKey.get(row.reimbursesId)!.description : expenseByKey.get(row.reimbursesId)!.description} ({dateLabel(expenseByKey.get(row.reimbursesId)!.date)})</p> : null}
+                      {row.reimbursesId && expenseByKey.get(row.reimbursesId) ? <p className="mt-0.5 text-xs text-muted">Reembolso de {receivableByKey.get(row.reimbursesId)?.[0]?.installments ? receivableByKey.get(row.reimbursesId)![0].description : expenseByKey.get(row.reimbursesId)!.description} ({dateLabel(expenseByKey.get(row.reimbursesId)!.date)}){row.reimbursesPerson ? " · pago por " + row.reimbursesPerson : ""}</p> : null}
                     </div>
                     <span className="hidden min-w-0 truncate text-xs text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : <span className="text-subtle">—</span>}</span>
                     <div className="flex flex-col items-end gap-1">
@@ -475,19 +508,37 @@ export default function UnifiedTransactions(props: Props) {
                           onCreate={props.onCreateSubcategory ? (name) => { if (!draft.categoryId) { window.alert("Escolha a categoria antes de criar a subcategoria \"" + name + "\"."); return; } const id = props.onCreateSubcategory!(name, draft.categoryId); setDraft((current) => ({ ...current, subcategoryId: id })); } : undefined}
                           onChange={(value) => { const [categoryId, subcategoryId] = value ? value.split("::") : [draft.categoryId, ""]; setDraft((current) => ({ ...current, categoryId, subcategoryId })); }} />
                       </div>}
-                      {receivableField(row) && (
-                        <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                          <label className="block text-xs text-muted">A receber de <span className="text-subtle">(opcional: alguém vai te devolver)</span>
-                            <input list="moneo-pessoas" value={draft.paidFor} onChange={(event) => setDraft((current) => ({ ...current, paidFor: event.target.value }))} placeholder="Ex.: Ana"
-                              className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm" />
-                          </label>
-                          <label className="block text-xs text-muted">Quanto <span className="text-subtle">{receivableBase(row).count > 1 ? "(da compra toda; vazio = tudo)" : "(vazio = tudo)"}</span>
-                            <input value={draft.receivable} disabled={!draft.paidFor.trim()} onChange={(event) => setDraft((current) => ({ ...current, receivable: event.target.value }))} inputMode="decimal" placeholder={formatCents(receivableBase(row).total)}
-                              className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm disabled:opacity-50" />
-                          </label>
-                          {receivableBase(row).count > 1 && <p className="text-[11px] text-subtle sm:col-span-2">Compra parcelada: vale para as {receivableBase(row).count} parcelas lançadas ({formatCents(receivableBase(row).total)}). Um recebimento vinculado a qualquer parcela abate o total.</p>}
-                        </div>
-                      )}
+                      {receivableField(row) && (() => {
+                        const base = receivableBase(row);
+                        const preview = previewShares(draft.people.filter((p) => p.name.trim()), base.total);
+                        const named = draft.people.filter((p) => p.name.trim()).length;
+                        const error = peopleError(row);
+                        const setPerson = (index: number, patch: Partial<PersonDraft>) => setDraft((current) => ({ ...current, people: current.people.map((p, i) => i === index ? { ...p, ...patch } : p) }));
+                        let shown = 0;
+                        return (
+                          <div className="space-y-2" role="group" aria-label="A receber de">
+                            <p className="text-xs text-muted">A receber de <span className="text-subtle">(opcional: quem vai te devolver)</span></p>
+                            {draft.people.map((person, index) => {
+                              const slot = person.name.trim() ? preview[shown++] : undefined;
+                              return (
+                                <div key={index} className="flex items-center gap-2">
+                                  <input list="moneo-pessoas" aria-label={"Pessoa " + (index + 1)} value={person.name} onChange={(event) => setPerson(index, { name: event.target.value })} placeholder="Nome"
+                                    className="min-w-0 flex-[2] rounded-xl border border-line bg-white px-3 py-2.5 text-sm" />
+                                  <input aria-label={"Valor de " + (person.name.trim() || "pessoa " + (index + 1))} value={person.amount} disabled={!person.name.trim()} onChange={(event) => setPerson(index, { amount: event.target.value })} inputMode="decimal"
+                                    placeholder={slot !== undefined ? formatCents(slot) : "Valor"} className="min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2.5 text-sm disabled:opacity-50" />
+                                  <button type="button" aria-label={"Tirar " + (person.name.trim() || "pessoa")} onClick={() => setDraft((current) => ({ ...current, people: current.people.filter((_, i) => i !== index) }))}
+                                    className="shrink-0 rounded-full px-2 py-1 text-base leading-none text-subtle hover:text-ink">×</button>
+                                </div>
+                              );
+                            })}
+                            <button type="button" onClick={() => setDraft((current) => ({ ...current, people: [...current.people, { name: "", amount: "" }] }))} className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted hover:text-ink">
+                              {draft.people.length ? "+ outra pessoa" : "+ alguém vai te devolver"}
+                            </button>
+                            {named > 0 && <p className="text-[11px] text-subtle">{named > 1 ? "Sem valor, a pessoa fica com o que sobra, dividido igualmente." : "Sem valor, a pessoa devolve tudo."}{base.count > 1 ? ` Compra parcelada: vale para as ${base.count} parcelas lançadas (${formatCents(base.total)}); um recebimento vinculado a qualquer parcela abate o total.` : ""}</p>}
+                            {error && <p className="text-xs font-medium text-amber-800">{error}</p>}
+                          </div>
+                        );
+                      })()}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1">
                           <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink">Editor completo ›</button>

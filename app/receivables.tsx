@@ -5,7 +5,7 @@ import type { Transaction } from "./transactions";
 import { GlassSelect, type CardEntry } from "./cards-manager";
 import type { Category } from "./categories-manager";
 import { formatCents } from "./lib/money";
-import { findReceivables, receiptCandidates, type Receivable } from "./lib/receivables";
+import { findReceivables, receiptCandidates, sharesOf, encodeShares, personKey, joinPeople, type Receivable } from "./lib/receivables";
 
 const show = (date: string) => date.split("-").reverse().join("/");
 
@@ -29,6 +29,7 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
   const total = pending.reduce((n, item) => n + item.remainingCents, 0);
   const [open, setOpen] = useState<string | null>(null);
   const [choice, setChoice] = useState<Record<string, string>>({});
+  const slot = (item: Receivable) => item.key + "|" + personKey(item.person);
 
   const expenseClass = (item: Receivable) => {
     const category = categories.find((c) => c.id === item.categoryId && c.type === "expense");
@@ -43,16 +44,18 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
     if (!income || income.type !== "income") return;
     const left = Math.max(0, item.remainingCents - income.amountCents);
     onApply(left === 0 ? `Recebido de ${item.person}: gasto quitado.` : `Recebimento vinculado. Ainda falta ${formatCents(left)} de ${item.person}.`, {
-      transactions: transactions.map((t) => t.id === incomeId && t.type === "income" ? { ...t, isReimbursement: true, reimbursesId: item.key, ...classification } : t),
+      transactions: transactions.map((t) => t.id === incomeId && t.type === "income" ? { ...t, isReimbursement: true, reimbursesId: item.key, reimbursesPerson: item.person, ...classification } : t),
       locked: Array.from(new Set([...lockedTransactionIds, incomeId])),
     });
-    setChoice((current) => ({ ...current, [item.key]: "" }));
+    setChoice((current) => ({ ...current, [slot(item)]: "" }));
   }
+  // Tira só esta pessoa; as outras continuam devendo a parte delas.
   function forgive(item: Receivable) {
-    const clear = { paidFor: undefined, receivableCents: undefined };
+    const without = <T extends { amountCents: number; paidFor?: string; receivableCents?: number; receivableShares?: Array<{ person: string; cents: number }> }>(x: T): T =>
+      ({ ...x, ...encodeShares(x.amountCents, sharesOf(x).filter((s) => personKey(s.person) !== personKey(item.person))) });
     onApply(`${item.description}: não fica mais a receber de ${item.person}.`, item.kind === "conta"
-      ? { transactions: transactions.map((t) => t.id === item.id ? { ...t, ...clear } : t) }
-      : { cards: cardEntries.map((e) => item.memberIds.includes(e.id) ? { ...e, ...clear } : e) });
+      ? { transactions: transactions.map((t) => t.id === item.id ? without(t) : t) }
+      : { cards: cardEntries.map((e) => item.memberIds.includes(e.id) ? without(e) : e) });
   }
 
   return (
@@ -61,7 +64,7 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
         <div className="min-w-0">
           <p className="text-sm font-medium text-muted">Falta receber</p>
           <p className="mt-1 text-[26px] font-bold tracking-tight text-ink tabular-nums">{formatCents(total)}</p>
-          <p className="mt-0.5 text-xs text-subtle">{pending.length === 0 ? "Nada pendente." : pending.length === 1 ? "1 gasto que alguém vai te devolver." : pending.length + " gastos que outras pessoas vão te devolver."}</p>
+          <p className="mt-0.5 text-xs text-subtle">{(() => { const count = new Set(pending.map((item) => item.key)).size; return count === 0 ? "Nada pendente." : count === 1 ? "1 gasto que alguém vai te devolver." : count + " gastos que outras pessoas vão te devolver."; })()}</p>
         </div>
       </div>
       {people.length > 0 && (
@@ -77,13 +80,13 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
                   {items.map((item) => {
                     const candidates = receiptCandidates(item, transactions, accounts);
                     const classification = expenseClass(item);
-                    const picked = choice[item.key] ?? "";
+                    const picked = choice[slot(item)] ?? "";
                     return (
-                      <li key={item.key} className="rounded-[14px] border border-line/70 bg-white/70 p-3">
+                      <li key={slot(item)} className="rounded-[14px] border border-line/70 bg-white/70 p-3">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="break-words text-sm font-medium text-ink">{item.description}</p>
-                            <p className="mt-0.5 text-xs text-muted">{show(item.date)} · {item.origin}{item.owedCents < item.expenseCents ? " · parte de " + formatCents(item.expenseCents) : item.installments ? " · total da compra" : ""}</p>
+                            <p className="mt-0.5 text-xs text-muted">{show(item.date)} · {item.origin}{item.sharedWith.length ? " · dividido com " + joinPeople(item.sharedWith) + " (total " + formatCents(item.expenseCents) + ")" : item.owedCents < item.expenseCents ? " · parte de " + formatCents(item.expenseCents) : item.installments ? " · total da compra" : ""}</p>
                           </div>
                           <div className="shrink-0 text-right">
                             <p className="text-sm font-semibold tabular-nums text-ink">{formatCents(item.remainingCents)}</p>
@@ -95,7 +98,7 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
                             <div className="min-w-[200px] flex-1">
                               <GlassSelect label="Entrada que pagou" value={picked}
                                 options={[{ value: "", label: "Escolher entrada recebida" }, ...candidates.map((c) => ({ value: String(c.id), label: formatCents(c.amountCents) + " · " + c.description, detail: show(c.date) + " · " + c.origin + (c.flagged ? " · já marcada como reembolso" : "") }))]}
-                                onChange={(value) => setChoice((current) => ({ ...current, [item.key]: value }))} />
+                                onChange={(value) => setChoice((current) => ({ ...current, [slot(item)]: value }))} />
                             </div>
                             <button type="button" disabled={!picked} onClick={() => link(item, Number(picked))} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Vincular</button>
                           </> : <p className="flex-1 text-xs text-subtle">Nenhuma entrada recebida até 180 dias depois. Quando o dinheiro cair na conta, ela aparece aqui.</p>)
