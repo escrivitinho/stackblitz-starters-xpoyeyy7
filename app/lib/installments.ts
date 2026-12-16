@@ -110,6 +110,33 @@ export function installmentPurchases(entries: CardEntry[]): Array<{ card: string
     }
     flush();
   }
+  return mergeRenamed(out);
+}
+
+/**
+ * O banco às vezes muda o nome no meio da compra (ex.: passa a mandar "Boleto no Crédito - " antes da descrição).
+ * Junta compras do mesmo cartão e mesmo total de parcelas quando um nome contém o outro, as parcelas se completam
+ * (nenhuma repetida), a 1ª fatura bate (1 mês de folga) e o valor da parcela é o mesmo (até 2 centavos).
+ */
+function mergeRenamed(list: ReturnType<typeof installmentPurchases>): ReturnType<typeof installmentPurchases> {
+  const norm = (label: string) => label.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const start = (p: (typeof list)[number]) => Math.min(...p.members.map((m) => monthNumber(m.entry.date) - m.index));
+  const amount = (p: (typeof list)[number]) => p.members[p.members.length - 1].entry.amountCents;
+  const out = [...list];
+  for (let i = 0; i < out.length; i++) {
+    for (let j = i + 1; j < out.length; j++) {
+      const a = out[i], b = out[j];
+      const [na, nb] = [norm(a.label), norm(b.label)];
+      if (a.card !== b.card || a.total !== b.total || na === nb || !(na.endsWith(nb) || nb.endsWith(na) || na.startsWith(nb) || nb.startsWith(na))) continue;
+      if (Math.abs(start(a) - start(b)) > 1 || Math.abs(amount(a) - amount(b)) > 2) continue;
+      const indexes = new Set(a.members.map((m) => m.index));
+      if (b.members.some((m) => indexes.has(m.index))) continue;
+      const label = na.length <= nb.length ? a.label : b.label;
+      out[i] = { ...a, label, members: [...a.members, ...b.members].sort((x, y) => x.index - y.index) };
+      out.splice(j, 1);
+      j = i;
+    }
+  }
   return out;
 }
 

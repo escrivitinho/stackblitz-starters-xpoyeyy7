@@ -2585,7 +2585,7 @@ if (amountCents <= 0) {
           <CardsManager entries={cardEntries} onChange={setCardEntries} onUndoableChange={(next, message) => commitWithUndo(message, { cards: next })} categories={categories} onCategoriesChange={setCategories} cards={cards} onCardsChange={changeCards}
             focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />} />
         )}
-        {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} cards={cards} onCardsChange={changeCards} />}
+        {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} cards={cards} onCardsChange={changeCards} categories={categories} onApply={(message, next) => commitWithUndo(message, { cards: next })} />}
 
         {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries} cards={cards} importDestinations={importDestinations} onImportDestinations={setImportDestinations}
           onImport={addImportedTransactions} onCardImport={addImportedCards} onPending={addPendingTransactions} />}

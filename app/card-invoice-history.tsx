@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { CardEntry } from "./cards-manager";
 import CardRegistry from "./card-registry";
 import InstallmentPurchases from "./installment-purchases";
+import type { Category } from "./categories-manager";
 import { swatchStyle, type CreditCard } from "./lib/cards";
 import { formatCents } from "./lib/money";
 
@@ -21,7 +22,7 @@ function monthLabel(month: string): string {
   });
 }
 
-export default function CardInvoiceHistory({ entries, cards, onCardsChange }: { entries: CardEntry[]; cards: CreditCard[]; onCardsChange: (cards: CreditCard[], entries?: CardEntry[]) => void }) {
+export default function CardInvoiceHistory({ entries, cards, onCardsChange, categories, onApply }: { entries: CardEntry[]; cards: CreditCard[]; onCardsChange: (cards: CreditCard[], entries?: CardEntry[]) => void; categories: Category[]; onApply: (message: string, entries: CardEntry[]) => void }) {
   const [showRegistry, setShowRegistry] = useState(false);
   const [tab, setTab] = useState<"faturas" | "parceladas">("faturas");
   const tabs = (
@@ -32,7 +33,7 @@ export default function CardInvoiceHistory({ entries, cards, onCardsChange }: { 
       ))}
     </div>
   );
-  if (tab === "parceladas") return <div className="space-y-5">{tabs}<InstallmentPurchases entries={entries} cards={cards} /></div>;
+  if (tab === "parceladas") return <div className="space-y-5">{tabs}<InstallmentPurchases entries={entries} cards={cards} categories={categories} onApply={onApply} /></div>;
   return (
     <div className="space-y-6">
       {tabs}

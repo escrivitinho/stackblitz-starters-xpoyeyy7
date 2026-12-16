@@ -7,6 +7,7 @@ import { formatCents } from "./lib/money";
 import { sortCategories } from "./lib/sort-categories";
 import { foldText } from "./lib/text";
 import { installmentGroups } from "./lib/installments";
+import PeopleEditor, { amountText, peopleError, peopleKey, peopleToShares, type PersonDraft } from "./people-editor";
 import { findReceivables, personKey, splitPeople, type Receivable } from "./lib/receivables";
 
 /**
@@ -62,23 +63,6 @@ const shiftMonth = (month: string, delta: number) => {
 const monthLabel = (month: string) => month.slice(5) + "/" + month.slice(0, 4);
 /** Gasto que pode ficar a receber: despesa de conta (não repasse) ou compra no cartão. */
 const receivableField = (row: Row) => !row.isIncome && !row.internal && !row.cardCredit && !(row.kind === "conta" && row.isPassThrough);
-/** Valor digitado em "A receber de": vazio = undefined; texto inválido = NaN. */
-function parseAmount(text: string): number | undefined {
-  const raw = text.trim().replace(/\s|R\$/gi, "");
-  if (!raw) return undefined;
-  const cents = Math.round(Number(raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw) * 100);
-  return Number.isFinite(cents) && cents > 0 ? cents : NaN;
-}
-type PersonDraft = { name: string; amount: string };
-const amountText = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
-/** Prévia de quanto cada pessoa devolve: o valor digitado, ou o que sobra dividido igualmente. */
-function previewShares(people: PersonDraft[], totalCents: number): number[] {
-  const parsed = people.map((p) => parseAmount(p.amount));
-  const fixed = parsed.reduce<number>((n, c) => n + (c && !Number.isNaN(c) ? c : 0), 0);
-  const open = parsed.filter((c) => c === undefined || Number.isNaN(c)).length;
-  const each = open ? Math.max(0, totalCents - fixed) / open : 0;
-  return parsed.map((c) => (c && !Number.isNaN(c) ? c : Math.round(each)));
-}
 const dateLabel = (date: string) => date.slice(8, 10) + "/" + date.slice(5, 7);
 
 type Props = {
@@ -208,7 +192,6 @@ export default function UnifiedTransactions(props: Props) {
     return members ? { total: members.reduce((n, m) => n + m.amountCents, 0), count: members.length, custom: members.some((m) => m.receivableCents || m.receivableShares?.length) }
       : { total: -row.signedCents, count: 1, custom: Boolean(row.receivableCents) || Boolean(row.kind === "cartao" ? cardEntries.find((e) => e.id === row.id)?.receivableShares?.length : transactions.find((t) => t.id === row.id)?.receivableShares?.length) };
   };
-  const peopleKey = (people: PersonDraft[]) => JSON.stringify(people.filter((p) => p.name.trim()).map((p) => [personKey(p.name), parseAmount(p.amount) ?? null]));
   const expenseByKey = useMemo(() => new Map(rows.filter((row) => !row.isIncome && !row.internal).map((row) => [targetKey(row), row])), [rows]);
   const banks = useMemo(() => Array.from(new Set([...accounts.map((a) => a.name), ...cardEntries.map((e) => bankOfCard(e.card))])).sort((a, b) => a.localeCompare(b, "pt-BR")), [accounts, cardEntries]);
 
@@ -261,24 +244,14 @@ export default function UnifiedTransactions(props: Props) {
     setDraft((current) => ({ ...current, people }));
     setInitialPeople(peopleKey(people));
   }
-  /** Erro nos valores de "A receber de", ou null. */
-  const peopleError = (row: Row) => {
-    const people = draft.people.filter((p) => p.name.trim());
-    if (people.some((p) => Number.isNaN(parseAmount(p.amount)))) return "Valor inválido em “A receber de”.";
-    const total = receivableBase(row).total;
-    const fixed = people.reduce((n, p) => n + (parseAmount(p.amount) ?? 0), 0);
-    if (fixed > total) return "Os valores somam " + formatCents(fixed) + ", mais que o gasto (" + formatCents(total) + ").";
-    if (people.some((p) => parseAmount(p.amount) === undefined) && people.some((p) => parseAmount(p.amount) !== undefined) && fixed >= total) return "Não sobra nada para quem ficou sem valor.";
-    return null;
-  };
   function save(row: Row) {
     if (!draft.categoryId || !draft.subcategoryId) return;
-    if (receivableField(row) && peopleError(row)) return;
+    if (receivableField(row) && peopleError(draft.people, receivableBase(row).total)) return;
     if (row.kind === "conta") props.onClassifyTransaction(row.id as number, draft.categoryId, draft.subcategoryId, row.isIncome && draft.reimbursement, row.isIncome && draft.reimbursement ? draft.reimbursesId || undefined : undefined);
     else props.onClassifyCard(row.id as string, draft.categoryId, draft.subcategoryId);
     if (receivableField(row) && props.onSetReceivable) {
       if (peopleKey(draft.people) !== initialPeople)
-        props.onSetReceivable(row.kind, row.id, draft.people.filter((p) => p.name.trim()).map((p) => ({ person: p.name.trim().replace(/\s+/g, " "), cents: parseAmount(p.amount) })));
+        props.onSetReceivable(row.kind, row.id, peopleToShares(draft.people));
     }
     setEditing(null);
   }
@@ -508,37 +481,7 @@ export default function UnifiedTransactions(props: Props) {
                           onCreate={props.onCreateSubcategory ? (name) => { if (!draft.categoryId) { window.alert("Escolha a categoria antes de criar a subcategoria \"" + name + "\"."); return; } const id = props.onCreateSubcategory!(name, draft.categoryId); setDraft((current) => ({ ...current, subcategoryId: id })); } : undefined}
                           onChange={(value) => { const [categoryId, subcategoryId] = value ? value.split("::") : [draft.categoryId, ""]; setDraft((current) => ({ ...current, categoryId, subcategoryId })); }} />
                       </div>}
-                      {receivableField(row) && (() => {
-                        const base = receivableBase(row);
-                        const preview = previewShares(draft.people.filter((p) => p.name.trim()), base.total);
-                        const named = draft.people.filter((p) => p.name.trim()).length;
-                        const error = peopleError(row);
-                        const setPerson = (index: number, patch: Partial<PersonDraft>) => setDraft((current) => ({ ...current, people: current.people.map((p, i) => i === index ? { ...p, ...patch } : p) }));
-                        let shown = 0;
-                        return (
-                          <div className="space-y-2" role="group" aria-label="A receber de">
-                            <p className="text-xs text-muted">A receber de <span className="text-subtle">(opcional: quem vai te devolver)</span></p>
-                            {draft.people.map((person, index) => {
-                              const slot = person.name.trim() ? preview[shown++] : undefined;
-                              return (
-                                <div key={index} className="flex items-center gap-2">
-                                  <input list="moneo-pessoas" aria-label={"Pessoa " + (index + 1)} value={person.name} onChange={(event) => setPerson(index, { name: event.target.value })} placeholder="Nome"
-                                    className="min-w-0 flex-[2] rounded-xl border border-line bg-white px-3 py-2.5 text-sm" />
-                                  <input aria-label={"Valor de " + (person.name.trim() || "pessoa " + (index + 1))} value={person.amount} disabled={!person.name.trim()} onChange={(event) => setPerson(index, { amount: event.target.value })} inputMode="decimal"
-                                    placeholder={slot !== undefined ? formatCents(slot) : "Valor"} className="min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2.5 text-sm disabled:opacity-50" />
-                                  <button type="button" aria-label={"Tirar " + (person.name.trim() || "pessoa")} onClick={() => setDraft((current) => ({ ...current, people: current.people.filter((_, i) => i !== index) }))}
-                                    className="shrink-0 rounded-full px-2 py-1 text-base leading-none text-subtle hover:text-ink">×</button>
-                                </div>
-                              );
-                            })}
-                            <button type="button" onClick={() => setDraft((current) => ({ ...current, people: [...current.people, { name: "", amount: "" }] }))} className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted hover:text-ink">
-                              {draft.people.length ? "+ outra pessoa" : "+ alguém vai te devolver"}
-                            </button>
-                            {named > 0 && <p className="text-[11px] text-subtle">{named > 1 ? "Sem valor, a pessoa fica com o que sobra, dividido igualmente." : "Sem valor, a pessoa devolve tudo."}{base.count > 1 ? ` Compra parcelada: vale para as ${base.count} parcelas lançadas (${formatCents(base.total)}); um recebimento vinculado a qualquer parcela abate o total.` : ""}</p>}
-                            {error && <p className="text-xs font-medium text-amber-800">{error}</p>}
-                          </div>
-                        );
-                      })()}
+                      {receivableField(row) && <PeopleEditor people={draft.people} onChange={(people) => setDraft((current) => ({ ...current, people }))} totalCents={receivableBase(row).total} installments={receivableBase(row).count} />}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1">
                           <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink">Editor completo ›</button>

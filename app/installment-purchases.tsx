@@ -1,11 +1,13 @@
 "use client";
 
 import { useDeferredValue, useMemo, useState } from "react";
-import type { CardEntry } from "./cards-manager";
+import { GlassSelect, type CardEntry } from "./cards-manager";
+import type { Category } from "./categories-manager";
+import PeopleEditor, { amountText, peopleError, peopleKey, peopleToShares, type PersonDraft } from "./people-editor";
 import { cardColor, type CreditCard } from "./lib/cards";
 import { installmentPurchases } from "./lib/installments";
 import { formatCents } from "./lib/money";
-import { splitPeople, joinPeople } from "./lib/receivables";
+import { splitPeople, joinPeople, sharesOf, planShares, personKey } from "./lib/receivables";
 import { foldText } from "./lib/text";
 
 const MANUAL = "manual-card:";
@@ -19,6 +21,8 @@ type Purchase = {
   key: string; card: string; label: string; total: number; parcels: Parcel[];
   totalCents: number; paidCount: number; remainingCents: number; remainingCount: number;
   firstMonth: string; endMonth: string; next?: Parcel; purchaseDate?: string; estimated: boolean; people: string[]; ignored: boolean;
+  /** Parcelas lançadas (do banco e manuais). */
+  members: CardEntry[];
 };
 
 /** Monta a compra inteira: parcelas lançadas e, para as que ainda não chegaram, uma estimativa pelo valor da parcela conhecida mais próxima. */
@@ -51,7 +55,7 @@ function buildPurchases(entries: CardEntry[], currentMonth: string): Purchase[] 
       totalCents: parcels.reduce((n, p) => n + p.amountCents, 0), paidCount: parcels.length - remaining.length,
       remainingCents: remaining.reduce((n, p) => n + p.amountCents, 0), remainingCount: remaining.length,
       firstMonth: parcels[0].month, endMonth: parcels[parcels.length - 1].month, next: remaining[0], purchaseDate,
-      estimated: parcels.some((p) => p.estimated), people, ignored: members.every((m) => m.ignored),
+      estimated: parcels.some((p) => p.estimated), people, ignored: members.every((m) => m.ignored), members,
     };
   });
 }
@@ -60,7 +64,11 @@ function buildPurchases(entries: CardEntry[], currentMonth: string): Purchase[] 
  * Compras parceladas no cartão, inteiras: quantas parcelas já foram pagas, quantas faltam e quanto ainda vai sair
  * nas próximas faturas. Parcela "paga" é a de fatura de mês anterior; a do mês atual está "nesta fatura".
  */
-export default function InstallmentPurchases({ entries, cards }: { entries: CardEntry[]; cards: CreditCard[] }) {
+export default function InstallmentPurchases({ entries, cards, categories, onApply }: {
+  entries: CardEntry[]; cards: CreditCard[]; categories: Category[];
+  /** Grava as parcelas alteradas (com Desfazer na casca do app). */
+  onApply: (message: string, entries: CardEntry[]) => void;
+}) {
   const currentMonth = new Date().toISOString().slice(0, 7);
   const all = useMemo(() => buildPurchases(entries, currentMonth), [entries, currentMonth]);
   const [view, setView] = useState<"andamento" | "quitadas" | "todas">("andamento");
@@ -68,6 +76,35 @@ export default function InstallmentPurchases({ entries, cards }: { entries: Card
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [open, setOpen] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ classification: string; people: PersonDraft[]; ignored: boolean; initialPeople: string }>({ classification: "", people: [], ignored: false, initialPeople: "" });
+  const expense = useMemo(() => categories.filter((c) => c.type === "expense").sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [categories]);
+  const classificationOptions = useMemo(() => [{ value: "", label: "Sem categoria" }, ...expense.flatMap((c) => c.subcategories.map((sub) => ({ value: c.id + "::" + sub.id, label: sub.name, detail: c.name })))], [expense]);
+
+  function toggle(p: Purchase) {
+    if (open === p.key) { setOpen(null); return; }
+    setOpen(p.key);
+    const classified = p.members.find((m) => m.categoryId && m.subcategoryId && expense.some((c) => c.id === m.categoryId && c.subcategories.some((sub) => sub.id === m.subcategoryId)));
+    // Quem devolve e quanto, somando as parcelas lançadas; valores só aparecem se foram escolhidos (senão, divisão igual).
+    const custom = p.members.some((m) => m.receivableCents || m.receivableShares?.length);
+    const owed = new Map<string, { person: string; cents: number }>();
+    for (const m of p.members) for (const share of sharesOf(m)) {
+      const k = personKey(share.person);
+      owed.set(k, { person: owed.get(k)?.person ?? share.person, cents: (owed.get(k)?.cents ?? 0) + share.cents });
+    }
+    const people = splitPeople(p.members.find((m) => m.paidFor)?.paidFor).map((name) => ({ name, amount: custom ? amountText(owed.get(personKey(name))?.cents ?? 0) : "" }));
+    setDraft({ classification: classified ? classified.categoryId + "::" + classified.subcategoryId : "", people, ignored: p.ignored, initialPeople: peopleKey(people) });
+  }
+  function save(p: Purchase) {
+    const launched = p.members.reduce((n, m) => n + m.amountCents, 0);
+    if (peopleError(draft.people, launched)) return;
+    const [categoryId, subcategoryId] = draft.classification ? draft.classification.split("::") : [undefined, undefined];
+    const ids = new Set(p.members.map((m) => m.id));
+    const plan = peopleKey(draft.people) !== draft.initialPeople ? planShares(p.members, peopleToShares(draft.people)) : null;
+    onApply(`${p.label}: ${p.members.length} ${p.members.length === 1 ? "parcela atualizada" : "parcelas atualizadas"}.`, entries.map((e) => !ids.has(e.id) ? e : {
+      ...e, ...(categoryId ? { categoryId, subcategoryId, reviewed: true } : {}), ...(plan?.get(e.id) ?? {}), ignored: draft.ignored || undefined,
+    }));
+    setOpen(null);
+  }
 
   const cardNames = useMemo(() => Array.from(new Set(all.map((p) => p.card))).sort((a, b) => a.localeCompare(b, "pt-BR")), [all]);
   const active = all.filter((p) => p.remainingCount > 0 && !p.ignored);
@@ -120,6 +157,7 @@ export default function InstallmentPurchases({ entries, cards }: { entries: Card
         </div>
       </section>
 
+      <datalist id="moneo-pessoas">{Array.from(new Set(entries.flatMap((e) => splitPeople(e.paidFor)))).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => <option key={name} value={name} />)}</datalist>
       <section className="surface p-5 sm:p-6" aria-label="Compras parceladas">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-1" role="group" aria-label="Situação">
@@ -138,7 +176,7 @@ export default function InstallmentPurchases({ entries, cards }: { entries: Card
               const each = p.parcels[p.parcels.length - 1].amountCents;
               return (
                 <li key={p.key} className="py-3">
-                  <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.key)} className="w-full rounded-[14px] px-1 py-1 text-left hover:bg-white/60">
+                  <button type="button" aria-expanded={isOpen} onClick={() => toggle(p)} className="w-full rounded-[14px] px-1 py-1 text-left hover:bg-white/60">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="flex items-center gap-2 text-sm font-semibold text-ink"><span aria-hidden className="h-3 w-5 shrink-0 rounded-[3px]" style={{ backgroundColor: cardColor(cards, p.card).hex, boxShadow: "inset 0 0 0 1px rgba(160,170,190,0.35)" }} /><span className="break-words">{p.label}</span>
@@ -174,6 +212,17 @@ export default function InstallmentPurchases({ entries, cards }: { entries: Card
                           </li>
                         ))}
                       </ul>
+                      <div className="mt-3 space-y-3 border-t border-line/60 pt-3" role="group" aria-label={"Editar " + p.label}>
+                        <p className="text-xs font-semibold text-ink">Editar a compra <span className="font-normal text-subtle">(vale para as {p.members.length} {p.members.length === 1 ? "parcela lançada" : "parcelas lançadas"})</span></p>
+                        <GlassSelect label="Categoria" value={draft.classification} options={classificationOptions} onChange={(value) => setDraft((current) => ({ ...current, classification: value }))} />
+                        <PeopleEditor people={draft.people} onChange={(people) => setDraft((current) => ({ ...current, people }))} totalCents={p.members.reduce((n, m) => n + m.amountCents, 0)} installments={p.members.length} />
+                        <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={draft.ignored} onChange={(event) => setDraft((current) => ({ ...current, ignored: event.target.checked }))} /> Ignorar nos relatórios (continua na fatura)</label>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <button type="button" onClick={() => setOpen(null)} className="rounded-full px-3 py-2 text-xs font-medium text-muted hover:text-ink">Cancelar</button>
+                          <button type="button" disabled={Boolean(peopleError(draft.people, p.members.reduce((n, m) => n + m.amountCents, 0)))} onClick={() => save(p)} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{draft.classification ? "Salvar e conferir" : "Salvar"}</button>
+                        </div>
+                        {p.estimated && <p className="text-[11px] text-subtle">As parcelas estimadas ainda não existem no MONEO: quando chegarem na fatura, classifique-as ou abra a compra aqui de novo e salve.</p>}
+                      </div>
                     </div>
                   )}
                 </li>
