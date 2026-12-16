@@ -112,7 +112,7 @@ export default function ReimbursementReview({ transactions, cardEntries, categor
         })}
       </ul>
       {ready.length > 1 && <button type="button" onClick={() => link(ready)} className="mt-4 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white">Vincular as {ready.length} com despesa escolhida</button>}
-      <p className="mt-3 text-[11px] text-subtle">Para não repetir: ao lançar uma devolução, use "Reembolso (abate uma despesa)" no editor de Lançamentos, em vez da subcategoria Reembolso.</p>
+      <p className="mt-3 text-[11px] text-subtle">Para não repetir: ao lançar uma devolução, use “Reembolso (abate uma despesa)” no editor de Lançamentos, em vez da subcategoria Reembolso.</p>
     </>}
   </section>;
 }
