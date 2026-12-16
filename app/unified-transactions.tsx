@@ -32,6 +32,8 @@ type Row = {
   /** Já tem categoria (ou natureza do crédito) e só falta você conferir. */
   complete?: boolean;
   editable: boolean;
+  /** Crédito no cartão ainda sem natureza ou já com uma: o editor rápido pergunta o que ele é. */
+  cardCredit?: boolean;
   /** Fora dos totais do mês: transferência entre contas ou pagamento de fatura. */
   internal: boolean;
   isIncome: boolean;
@@ -69,6 +71,8 @@ type Props = {
   onCreateCategory?: (name: string, type: "income" | "expense") => string;
   onCreateSubcategory?: (name: string, categoryId: string) => string;
   onToggleCardReview: (id: string, reviewed: boolean) => void;
+  /** Define o que é um crédito no cartão: pagamento da fatura, cashback ou ajuste. */
+  onSetCardCredit?: (id: string, nature: "payment" | "cashback" | "adjustment") => void;
   onConfirmMany: (transactionIds: number[], cardIds: string[]) => void;
   onOpenFull: (kind: "conta" | "cartao", id: number | string) => void;
   /** Abre o formulário de novo lançamento. */
@@ -125,7 +129,7 @@ export default function UnifiedTransactions(props: Props) {
         signedCents: -entry.amountCents, categoryId: entry.categoryId, subcategoryId: entry.subcategoryId, group: category?.name ?? "", subcategory: sub?.name ?? "",
         status: kind === "payment" || ignored ? "neutro" : done ? "concluido" : "a-tratar", complete,
         statusLabel: kind === "payment" ? "Pagamento" : ignored ? "Ignorada" : done ? "Conferido" : complete ? "Conferir" : "Sem categoria",
-        editable: kind === "purchase" || ignored, internal: kind === "payment", isIncome: entry.amountCents < 0, isReimbursement: false });
+        editable: kind === "purchase" || kind === "credit" || ignored, cardCredit: kind === "credit", internal: kind === "payment", isIncome: entry.amountCents < 0, isReimbursement: false });
     }
     return out.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -377,6 +381,18 @@ export default function UnifiedTransactions(props: Props) {
                   </div>
                   {open && (
                     <div className="space-y-3 px-3 pb-4" onClick={(event) => event.stopPropagation()}>
+                      {row.cardCredit && (
+                        <div className="space-y-2">
+                          <p className="text-xs text-muted">O que é este crédito no cartão?</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {props.onSetCardCredit && ([["payment", "Pagamento da fatura"], ["cashback", "Cashback / recompensa"], ["adjustment", "Ajuste de fatura"]] as const).map(([nature, label]) => (
+                              <button key={nature} type="button" onClick={() => { setEditing(null); props.onSetCardCredit!(row.id as string, nature); }} className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary">{label}</button>
+                            ))}
+                            <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary">Estorno de compra ›</button>
+                          </div>
+                          <p className="text-xs text-subtle">Pagamento da fatura sai da lista a conferir e dos relatórios. Estorno abre o editor de cartões para ligar à compra.</p>
+                        </div>
+                      )}
                       {row.kind === "conta" && row.isIncome && (
                         <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
                       )}
@@ -393,7 +409,7 @@ export default function UnifiedTransactions(props: Props) {
                           options={[{ value: "", label: "Nenhuma em especial" }, ...options]}
                           onChange={(value) => { const target = expenseByKey.get(value); setDraft((current) => ({ ...current, reimbursesId: value, ...(target && subOk(target.categoryId, target.subcategoryId) ? { categoryId: target.categoryId!, subcategoryId: target.subcategoryId! } : {}) })); }} />;
                       })()}
-                      <div className="grid gap-2 sm:grid-cols-2">
+                      {!row.cardCredit && <div className="grid gap-2 sm:grid-cols-2">
                         <GlassSelect label="Categoria" value={draft.categoryId} options={[{ value: "", label: "Categoria" }, ...pool.map((c) => ({ value: c.id, label: c.name }))]}
                           onCreate={props.onCreateCategory ? (name) => { const id = props.onCreateCategory!(name, poolType); setDraft((current) => ({ ...current, categoryId: id, subcategoryId: "" })); } : undefined}
                           onChange={(value) => setDraft((current) => ({ ...current, categoryId: value, subcategoryId: "" }))} />
@@ -404,7 +420,7 @@ export default function UnifiedTransactions(props: Props) {
                           createLabel="subcategoria"
                           onCreate={props.onCreateSubcategory ? (name) => { if (!draft.categoryId) { window.alert("Escolha a categoria antes de criar a subcategoria \"" + name + "\"."); return; } const id = props.onCreateSubcategory!(name, draft.categoryId); setDraft((current) => ({ ...current, subcategoryId: id })); } : undefined}
                           onChange={(value) => { const [categoryId, subcategoryId] = value ? value.split("::") : [draft.categoryId, ""]; setDraft((current) => ({ ...current, categoryId, subcategoryId })); }} />
-                      </div>
+                      </div>}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1">
                           <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink">Editor completo ›</button>
@@ -413,7 +429,7 @@ export default function UnifiedTransactions(props: Props) {
                         </div>
                         <div className="flex gap-2">
                           <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-line bg-white px-4 py-2 text-sm font-medium">Cancelar</button>
-                          <button type="button" disabled={!draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{row.kind === "conta" ? "Salvar e conferir" : "Salvar e conferir"}</button>
+                          {!row.cardCredit && <button type="button" disabled={!draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">Salvar e conferir</button>}
                         </div>
                       </div>
                     </div>

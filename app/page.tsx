@@ -2507,6 +2507,11 @@ if (amountCents <= 0) {
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
             onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, reviewed: true } : entry))}
             onToggleCardReview={(id, reviewed) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, reviewed } : entry))}
+            onSetCardCredit={(id, nature) => commitWithUndo(nature === "payment" ? "Marcado como pagamento da fatura." : nature === "cashback" ? "Marcado como cashback e conferido." : "Marcado como ajuste de fatura e conferido.", {
+              cards: cardEntries.map((entry) => entry.id !== id ? entry : nature === "payment"
+                ? { ...entry, kind: "payment" as const, creditNature: undefined, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined }
+                : { ...entry, kind: "credit" as const, creditNature: nature, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined, reviewed: true }),
+            })}
             onConfirmMany={(transactionIds, cardIds) => {
               const ids = new Set(cardIds);
               commitWithUndo((transactionIds.length + cardIds.length) + " lançamento(s) conferido(s).", {

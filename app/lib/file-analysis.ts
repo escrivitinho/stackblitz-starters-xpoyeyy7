@@ -322,6 +322,8 @@ function stageAccountRows(rows: Row[], accountId: number, known: ReturnType<type
   }
 }
 
+const CARD_PAYMENT = /pagamento recebido|pagamento (de |da )?fatura|pagto (de |da )?fatura|pgto (de |da )?fatura|pagamento efetuado|pagamento online|pagamento em conta/;
+
 /**
  * Compras de cartão vindas de OFX ou CSV. No MONEO, compra é valor positivo e pagamento/estorno é negativo.
  * Uma compra igual (mesmo cartão, data, valor e descrição) que já exista, por exemplo importada antes por outro formato, não entra de novo.
@@ -344,7 +346,9 @@ function stageCardRows(rows: Row[], card: CardEntry["card"], source: string, dat
     const same = existing.get(signature) ?? 0;
     if (same > 0) { existing.set(signature, same - 1); result.cardExisting++; continue; }
     knownCards.add(importKey);
-    cardAdditions.push({ id: crypto.randomUUID(), card, date: row.date, description: row.description, amountCents, importKey });
+    // Pagamento da fatura (ex.: "Pagamento recebido" no OFX do Nubank) não é estorno: entra como pagamento, fora dos relatórios.
+    const payment = amountCents < 0 && CARD_PAYMENT.test(normalizeLoose(row.description));
+    cardAdditions.push({ id: crypto.randomUUID(), card, date: row.date, description: row.description, amountCents, importKey, ...(payment ? { kind: "payment" as const } : {}) });
     result.cardNew++;
   }
 }
