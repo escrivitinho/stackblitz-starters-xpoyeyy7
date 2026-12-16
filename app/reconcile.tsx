@@ -17,8 +17,12 @@ type Account = { id: number; name: string };
 type Kind = "conta" | "cartao";
 export type ReconcileItem = {
   kind: Kind; id: number | string; key: string;
-  date: string; description: string; amountCents: number; type: "income" | "expense";
+  date: string; description: string; amountCents: number; type: "income" | "expense" | "transfer";
   side: string; sideLabel: string;
+  /** Bancos para o filtro; a transferência aparece nos dois. */
+  banks: string[];
+  /** Transferência do banco já em pares (saída numa conta, entrada na outra): ids das duas movimentações. */
+  transferIds?: number[];
   categoryId?: string; subcategoryId?: string; paidFor?: string;
   /** Compra manual parcelada no cartão: data da compra original (a parcela usa a data do mês dela em `date`). */
   purchaseDate?: string;
@@ -27,6 +31,8 @@ export type ReconcileResult = {
   manual: { kind: Kind; id: number | string };
   imported: { kind: Kind; id: number | string };
   date: string; description: string; categoryId?: string; subcategoryId?: string; paidFor?: string;
+  /** Transferência manual: ela sai e ficam as movimentações do banco (ids), só com a descrição escolhida. */
+  transferIds?: number[];
 };
 
 const DAY = 86400000;
@@ -62,6 +68,7 @@ function manualCardDate(entry: CardEntry) {
 /** Candidatos automáticos: mesma conta ou cartão, mesmo tipo e valor exato, data próxima (ou a mesma parcela). */
 function isCandidate(manual: ReconcileItem, imported: ReconcileItem) {
   if (manual.side !== imported.side || manual.type !== imported.type || manual.amountCents !== imported.amountCents) return false;
+  if (manual.type === "transfer") return dayDiff(manual.date, imported.date) <= 5;
   const part = installment(manual.description), importedPart = installment(imported.description);
   // Parcelas diferentes da mesma compra nunca formam par, mesmo com valor e data iguais.
   if (part && importedPart && part !== importedPart) return false;
@@ -85,11 +92,39 @@ export default function Reconcile(props: {
 
   const { manual, imported } = useMemo(() => {
     const manualItems: ReconcileItem[] = [], importedItems: ReconcileItem[] = [];
+    const accountName = (id: number) => accounts.find((item) => item.id === id)?.name;
+    const transferItem = (key: string, id: number, date: string, description: string, amountCents: number, from: number, to: number, transferIds?: number[]): ReconcileItem | null => {
+      const fromName = accountName(from), toName = accountName(to);
+      if (!fromName || !toName || from === to) return null; // Só entre as suas contas; dinheiro de terceiros é receita.
+      return { kind: "conta", id, key, date, description, amountCents, type: "transfer", side: "x:" + from + ">" + to, sideLabel: fromName + " → " + toName, banks: [fromName, toName], transferIds };
+    };
+    // Transferências do banco: já registradas como transferência ou em pares (saída numa conta, entrada na outra).
+    const pairGroups = new Map<string, Transaction[]>();
+    for (const t of transactions) {
+      if (t.source === "manual" || !t.internalTransferPairId || t.type === "transfer") continue;
+      pairGroups.set(t.internalTransferPairId, [...(pairGroups.get(t.internalTransferPairId) ?? []), t]);
+    }
+    const importedTransfers: ReconcileItem[] = [];
+    for (const group of Array.from(pairGroups.values())) {
+      const out = group.find((t) => t.type === "expense"), into = group.find((t) => t.type === "income");
+      if (!out || !into || out.type === "transfer" || into.type === "transfer") continue;
+      const item = transferItem("p" + out.id, out.id, out.date, out.displayDescription || out.description, out.amountCents, out.accountId, into.accountId, [out.id, into.id]);
+      if (item) importedTransfers.push(item);
+    }
+    for (const t of transactions) {
+      if (t.type !== "transfer") continue;
+      const item = transferItem("t" + t.id, t.id, t.date, t.displayDescription || t.description, t.amountCents, t.fromAccountId, t.toAccountId, t.source === "manual" ? undefined : [t.id]);
+      if (!item) continue;
+      if (t.source === "manual") manualItems.push(item);
+      else importedTransfers.push(item);
+    }
+    // Transferências do banco só aparecem quando há uma manual parecida, para não encher a lista com o que já está certo.
+    importedItems.push(...importedTransfers.filter((i) => manualItems.some((m) => m.side === i.side && m.amountCents === i.amountCents && dayDiff(m.date, i.date) <= 31)));
     for (const t of transactions) {
       if (t.type === "transfer" || t.internalTransferPairId) continue;
       const account = accounts.find((item) => item.id === t.accountId)?.name ?? "Conta";
       const item: ReconcileItem = { kind: "conta", id: t.id, key: "t" + t.id, date: t.date, description: t.displayDescription || t.description, amountCents: t.amountCents, type: t.type,
-        side: "a:" + t.accountId, sideLabel: "Conta " + account, categoryId: t.categoryId, subcategoryId: t.subcategoryId, paidFor: t.paidFor };
+        side: "a:" + t.accountId, sideLabel: "Conta " + account, banks: [account], categoryId: t.categoryId, subcategoryId: t.subcategoryId, paidFor: t.paidFor };
       if (t.source === "manual") manualItems.push(item);
       else if (!lockedTransactionIds.includes(t.id)) importedItems.push(item);
     }
@@ -99,7 +134,7 @@ export default function Reconcile(props: {
       const isManual = e.importKey.startsWith("manual-card:");
       if (!isManual && e.reviewed) continue;
       const item: ReconcileItem = { kind: "cartao", id: e.id, key: "c" + e.id, date: isManual ? manualCardDate(e) : e.date, purchaseDate: isManual ? e.purchaseDate || e.date : undefined, description: e.description,
-        amountCents: Math.abs(e.amountCents), type: e.amountCents < 0 ? "income" : "expense", side: "c:" + e.card, sideLabel: e.card,
+        amountCents: Math.abs(e.amountCents), type: e.amountCents < 0 ? "income" : "expense", side: "c:" + e.card, sideLabel: e.card, banks: [bankOfCard(e.card)],
         categoryId: e.categoryId, subcategoryId: e.subcategoryId, paidFor: e.paidFor };
       (isManual ? manualItems : importedItems).push(item);
     }
@@ -124,9 +159,8 @@ export default function Reconcile(props: {
   const [month, setMonth] = useState<string | null>(null);
   const currentMonth = month ?? latest;
   const [bank, setBank] = useState("Todos");
-  const banks = Array.from(new Set([...manual, ...imported].map((item) => item.kind === "cartao" ? bankOfCard(item.sideLabel) : item.sideLabel.replace(/^Conta /, "")))).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const bankOf = (item: ReconcileItem) => item.kind === "cartao" ? bankOfCard(item.sideLabel) : item.sideLabel.replace(/^Conta /, "");
-  const shown = (item: ReconcileItem) => item.date.startsWith(currentMonth) && (bank === "Todos" || bankOf(item) === bank);
+  const banks = Array.from(new Set([...manual, ...imported].flatMap((item) => item.banks))).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const shown = (item: ReconcileItem) => item.date.startsWith(currentMonth) && (bank === "Todos" || item.banks.includes(bank));
 
   const monthPairs = pairs.filter((pair) => shown(pair.manual) || shown(pair.imported));
   const left = manual.filter((item) => shown(item) && !paired.has(item.key));
@@ -154,7 +188,7 @@ export default function Reconcile(props: {
   /** Resultado padrão de um par sugerido: data e valor do banco, sua descrição, sua categoria (ou a do banco). */
   function defaultResult(m: ReconcileItem, i: ReconcileItem): ReconcileResult {
     const source = m.categoryId && m.subcategoryId ? m : i;
-    return { manual: { kind: m.kind, id: m.id }, imported: { kind: i.kind, id: i.id }, date: i.date, description: m.description, categoryId: source.categoryId, subcategoryId: source.subcategoryId, paidFor: m.paidFor || i.paidFor };
+    return { manual: { kind: m.kind, id: m.id }, imported: { kind: i.kind, id: i.id }, date: i.date, description: m.description, categoryId: source.categoryId, subcategoryId: source.subcategoryId, paidFor: m.paidFor || i.paidFor, transferIds: i.transferIds };
   }
   function confirmManualPair() {
     if (!selectedManual || !selectedImported || !sameType) return;
@@ -165,12 +199,13 @@ export default function Reconcile(props: {
       description: final.description === "manual" ? selectedManual.description : selectedImported.description,
       categoryId, subcategoryId,
       paidFor: final.paidFor === "manual" ? selectedManual.paidFor : final.paidFor === "banco" ? selectedImported.paidFor : undefined,
+      transferIds: selectedImported.transferIds,
     }]);
     setPickLeft(null); setPickRight(null);
   }
 
   const chip = (active: boolean) => `whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium ${active ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`;
-  const money = (item: ReconcileItem) => <span className={`whitespace-nowrap font-semibold tabular-nums ${item.type === "income" ? "text-income" : "text-expense"}`}>{item.type === "income" ? "+" : "−"}{formatCents(item.amountCents)}</span>;
+  const money = (item: ReconcileItem) => <span className={`whitespace-nowrap font-semibold tabular-nums ${item.type === "income" ? "text-income" : item.type === "transfer" ? "text-ink" : "text-expense"}`}>{item.type === "income" ? "+" : item.type === "transfer" ? "⇄ " : "−"}{formatCents(item.amountCents)}</span>;
   const Line = ({ item, compact = false }: { item: ReconcileItem; compact?: boolean }) => (
     <div className="flex min-w-0 items-start justify-between gap-3">
       <div className="min-w-0">
@@ -201,7 +236,7 @@ export default function Reconcile(props: {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold text-ink">Pares encontrados</h3>
-            <p className="mt-0.5 text-xs text-muted">Mesma conta ou cartão, mesmo valor e data próxima. Ao conciliar, ficam a data e o valor do banco, e a sua descrição e categoria.</p>
+            <p className="mt-0.5 text-xs text-muted">Mesma conta ou cartão, mesmo valor e data próxima. Ao conciliar, ficam a data e o valor do banco, e a sua descrição e categoria. Transferências entre suas contas também entram: a sua sai e ficam as do banco.</p>
           </div>
           {monthPairs.length > 1 && <button type="button" onClick={() => props.onReconcile(monthPairs.map((pair) => defaultResult(pair.manual, pair.imported)))} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conciliar todos ({monthPairs.length})</button>}
         </div>
@@ -229,7 +264,19 @@ export default function Reconcile(props: {
             <h3 className="text-base font-semibold text-ink">Como fica o lançamento</h3>
             <button type="button" onClick={() => { setPickLeft(null); setPickRight(null); }} className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium">Cancelar</button>
           </div>
-          {!sameType ? <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-sm text-amber-800">Um é entrada e o outro é saída. Escolha um par do mesmo tipo.</p> : <>
+          {!sameType ? <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-sm text-amber-800">{selectedManual.type === "transfer" || selectedImported.type === "transfer" ? "Uma transferência só se junta com outra transferência. Escolha um par do mesmo tipo." : "Um é entrada e o outro é saída. Escolha um par do mesmo tipo."}</p> : selectedImported.type === "transfer" ? <>
+            <p className="text-sm text-muted">A sua transferência sai e ficam as movimentações do banco, com o valor e a data delas{selectedImported.transferIds && selectedImported.transferIds.length > 1 ? " (a saída em uma conta e a entrada na outra)" : ""}. Os saldos deixam de contar o valor duas vezes.</p>
+            {(selectedManual.side !== selectedImported.side || selectedManual.amountCents !== selectedImported.amountCents) && <p className="text-xs text-amber-700">Atenção: você lançou {formatCents(selectedManual.amountCents)} de {selectedManual.sideLabel}; o banco registrou {formatCents(selectedImported.amountCents)} de {selectedImported.sideLabel}.</p>}
+            <div><p className="mb-1 text-xs text-muted">Descrição</p>
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" onClick={() => setFinal((f) => ({ ...f, description: "manual" }))} className={choice(final.description === "manual")}>A sua · {selectedManual.description}</button>
+                <button type="button" onClick={() => setFinal((f) => ({ ...f, description: "banco" }))} className={choice(final.description === "banco")}>Do banco · {selectedImported.description}</button>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={confirmManualPair} className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conciliar</button>
+            </div>
+          </> : <>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div><p className="mb-1 text-xs text-muted">Valor (sempre o do banco)</p><p className="text-base">{money(selectedImported)}</p>
                 {selectedManual.amountCents !== selectedImported.amountCents && <p className="mt-1 text-xs text-amber-700">Você lançou {formatCents(selectedManual.amountCents)}. Vai ficar o valor do banco.</p>}
@@ -271,7 +318,7 @@ export default function Reconcile(props: {
 
       {/* Sem par: escolha um de cada lado */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {([["left", "Seus lançamentos", "Lançados por você e ainda sem par no extrato ou na fatura.", left, pickLeft], ["right", "Dos arquivos do banco", "Importados e ainda não conferidos.", right, pickRight]] as const).map(([side, title, hint, items, picked]) => (
+        {([["left", "Seus lançamentos", "Lançados por você e ainda sem par no extrato ou na fatura.", left, pickLeft], ["right", "Dos arquivos do banco", "Importados e ainda não conferidos, e transferências do banco parecidas com as suas.", right, pickRight]] as const).map(([side, title, hint, items, picked]) => (
           <section key={side} className="surface min-w-0 p-3 md:p-4">
             <div className="px-1 pb-2">
               <h3 className="text-base font-semibold text-ink">{title} <span className="text-sm font-normal text-muted">({items.length})</span></h3>

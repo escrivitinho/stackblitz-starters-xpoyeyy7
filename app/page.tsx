@@ -331,7 +331,9 @@ function Home() {
       const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
       return category && subcategory ? { categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name } : null;
     };
-    const txUpdates = new Map(results.filter((r) => r.imported.kind === "conta").map((r) => [r.imported.id as number, r]));
+    // Transferência manual: ela sai e as movimentações do banco ficam como estão, só com a descrição escolhida.
+    const transferNames = new Map(results.flatMap((r) => (r.transferIds ?? []).map((id) => [id, r.description] as const)));
+    const txUpdates = new Map(results.filter((r) => r.imported.kind === "conta" && !r.transferIds).map((r) => [r.imported.id as number, r]));
     const cardUpdates = new Map(results.filter((r) => r.imported.kind === "cartao").map((r) => [r.imported.id as string, r]));
     const removeTx = new Set(results.filter((r) => r.manual.kind === "conta").map((r) => r.manual.id as number));
     const removeCards = new Set(results.filter((r) => r.manual.kind === "cartao").map((r) => r.manual.id as string));
@@ -340,6 +342,8 @@ function Home() {
     const relink = new Map(results.map((r) => [linkKey(r.manual), linkKey(r.imported)]));
     const nextTransactions = transactions.filter((item) => !removeTx.has(item.id)).map((original) => {
       const item = original.type !== "transfer" && original.reimbursesId && relink.has(original.reimbursesId) ? { ...original, reimbursesId: relink.get(original.reimbursesId) } : original;
+      const transferName = transferNames.get(item.id);
+      if (transferName !== undefined) return { ...item, displayDescription: transferName !== item.description ? transferName : undefined };
       const r = txUpdates.get(item.id);
       if (!r || item.type === "transfer") return item;
       const category = names(r.categoryId, r.subcategoryId);
