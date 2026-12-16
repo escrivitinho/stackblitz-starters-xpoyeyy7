@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { CardEntry } from "./cards-manager";
 import CardRegistry from "./card-registry";
+import InstallmentPurchases from "./installment-purchases";
 import { swatchStyle, type CreditCard } from "./lib/cards";
 import { formatCents } from "./lib/money";
 
@@ -22,8 +23,19 @@ function monthLabel(month: string): string {
 
 export default function CardInvoiceHistory({ entries, cards, onCardsChange }: { entries: CardEntry[]; cards: CreditCard[]; onCardsChange: (cards: CreditCard[], entries?: CardEntry[]) => void }) {
   const [showRegistry, setShowRegistry] = useState(false);
+  const [tab, setTab] = useState<"faturas" | "parceladas">("faturas");
+  const tabs = (
+    <div className="flex gap-1" role="tablist" aria-label="Cartões">
+      {([["faturas", "Faturas"], ["parceladas", "Compras parceladas"]] as const).map(([value, label]) => (
+        <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}
+          className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold ${tab === value ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`}>{label}</button>
+      ))}
+    </div>
+  );
+  if (tab === "parceladas") return <div className="space-y-5">{tabs}<InstallmentPurchases entries={entries} cards={cards} /></div>;
   return (
     <div className="space-y-6">
+      {tabs}
       <div className="surface p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1"><h3 className="text-xl font-semibold text-ink">Histórico de faturas</h3>

@@ -136,7 +136,7 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "Lançamentos · Conciliação": "O que você lançou de um lado, o que veio do banco do outro.",
   "Categorias": "Categorias, subcategorias e regras de classificação automática.",
   "Contas": "Suas contas e o dinheiro disponível em cada uma.",
-  "Cartões": "Histórico das faturas de cada cartão.",
+  "Cartões": "Faturas de cada cartão e compras parceladas.",
   "Central de Importações": "Extratos e faturas do Google Drive ou por arquivo.",
   "Investimentos": "Sua carteira e a evolução do que está investido.",
   "Configurações": "Backup e restauração dos seus dados.",

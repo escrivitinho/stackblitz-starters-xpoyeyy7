@@ -23,6 +23,7 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 - `app/page.tsx`: casca do app, navegação, estado, gravação, handlers. Tela Extratos fica aqui.
 - `app/unified-transactions.tsx`: tela Lançamentos (conta + cartão juntos), editor rápido, vínculo de reembolso.
 - `app/cards-manager.tsx`: cartões, faturas, movimentação dos cartões. Exporta `GlassSelect`.
+- `app/card-invoice-history.tsx`: tela Cartões, abas Faturas e Compras parceladas (`app/installment-purchases.tsx`: cada compra inteira, pagas = fatura de mês anterior, parcelas que ainda não chegaram são estimadas; agrupamento em `installmentPurchases`, `app/lib/installments.ts`, o mesmo do Falta receber).
 - `app/reconcile.tsx`: tela Conciliação. `app/monthly-report.tsx`: relatório analítico. `app/top-expenses.tsx`: "Para onde está indo seu dinheiro?" na tela inicial.
 
 ## Termos (não misturar)

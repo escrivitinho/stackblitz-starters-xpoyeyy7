@@ -75,32 +75,51 @@ export function installmentOf(entry: CardEntry): { base: string; label: string; 
 const monthNumber = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
 
 /**
- * Parcelas da mesma compra, venham do banco ou digitadas: mesmo cartão, mesma descrição, mesmo total de parcelas
- * e a mesma 1ª fatura (com 1 mês de folga, porque o fechamento pode empurrar uma delas). Devolve, para cada parcela
- * de uma compra com mais de uma parcela lançada, a lista da compra em ordem.
+ * Compras parceladas no cartão, venham do banco ou digitadas: mesmo cartão, mesma descrição, mesmo total de parcelas
+ * e a mesma 1ª fatura (com 1 mês de folga, porque o fechamento pode empurrar uma delas). A mesma parcela repetida
+ * abre outra compra, a não ser que uma seja manual e a outra do banco (ainda não conciliadas).
+ * Cada compra vem com as parcelas lançadas, em ordem.
  */
-export function installmentGroups(entries: CardEntry[]): Map<string, CardEntry[]> {
-  const buckets = new Map<string, Array<{ entry: CardEntry; index: number; start: number }>>();
+export function installmentPurchases(entries: CardEntry[]): Array<{ card: string; label: string; total: number; members: Array<{ entry: CardEntry; index: number }> }> {
+  const buckets = new Map<string, Array<{ entry: CardEntry; index: number; start: number; label: string; total: number }>>();
   for (const entry of entries) {
     if ((entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase")) !== "purchase") continue;
     const info = installmentOf(entry);
     if (!info) continue;
     const key = entry.card + "|" + info.base + "|" + info.total;
-    buckets.set(key, [...(buckets.get(key) ?? []), { entry, index: info.index, start: monthNumber(entry.date) - info.index }]);
+    buckets.set(key, [...(buckets.get(key) ?? []), { entry, index: info.index, start: monthNumber(entry.date) - info.index, label: info.label, total: info.total }]);
   }
-  const out = new Map<string, CardEntry[]>();
+  const out: ReturnType<typeof installmentPurchases> = [];
+  const isManual = (entry: CardEntry) => entry.importKey.startsWith(MANUAL);
   for (const list of Array.from(buckets.values())) {
-    list.sort((a, b) => a.start - b.start || a.index - b.index);
+    list.sort((a, b) => a.start - b.start || a.index - b.index || Number(isManual(a.entry)) - Number(isManual(b.entry)));
     let cluster: typeof list = [];
     const flush = () => {
-      if (cluster.length > 1) { const members = [...cluster].sort((a, b) => a.index - b.index).map((item) => item.entry); for (const m of members) out.set(m.id, members); }
+      if (cluster.length) {
+        const members = [...cluster].sort((a, b) => a.index - b.index || Number(isManual(a.entry)) - Number(isManual(b.entry)));
+        const named = members.find((m) => !isManual(m.entry)) ?? members[0];
+        out.push({ card: named.entry.card, label: named.label, total: named.total, members: members.map(({ entry, index }) => ({ entry, index })) });
+      }
       cluster = [];
     };
     for (const item of list) {
-      if (cluster.length && (item.start - cluster[0].start > 1 || cluster.some((c) => c.index === item.index))) flush();
+      const same = cluster.filter((c) => c.index === item.index);
+      const repeated = same.length > 0 && (same.length > 1 || isManual(same[0].entry) === isManual(item.entry));
+      if (cluster.length && (item.start - cluster[0].start > 1 || repeated)) flush();
       cluster.push(item);
     }
     flush();
+  }
+  return out;
+}
+
+/** Para cada parcela de uma compra com mais de uma parcela lançada, a lista da compra em ordem. */
+export function installmentGroups(entries: CardEntry[]): Map<string, CardEntry[]> {
+  const out = new Map<string, CardEntry[]>();
+  for (const purchase of installmentPurchases(entries)) {
+    if (purchase.members.length < 2) continue;
+    const members = purchase.members.map((m) => m.entry);
+    for (const m of members) out.set(m.id, members);
   }
   return out;
 }
