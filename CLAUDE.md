@@ -13,7 +13,7 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 
 ## Dados
 - Todo o estado é um JSON único na tabela `moneo_app_state`, gravado pela RPC `moneo_save_app_state` com controle de revisão (ver `app/page.tsx`, efeito do `cloudPayload`).
-- Caixa de entrada do Atalho do iPhone: tabelas `moneo_inbox` e `moneo_inbox_key` com funções em `supabase/caixa-de-entrada.sql` (já aplicado). O Atalho manda o arquivo cru para `moneo_inbox_upload` (chave no cabeçalho `x-moneo-chave`; `moneo_inbox_put` com JSON+Base64 também vale); `app/lib/inbox.ts` importa ao abrir/voltar ao app e só apaga da caixa depois de gravado. Cada envio (inclusive recusados) fica em `moneo_inbox_log` com o resultado; o usuário vê em Configurações › Atalho do iPhone › Últimos envios. A leitura dos arquivos (OFX, CSV Nubank, PDF Caixa) fica em `app/lib/bank-import.ts`, usada também pela Central de Importações e pelo Drive.
+- Importação de arquivos: `app/lib/file-analysis.ts` reconhece OFX (conta e cartão) e CSV de qualquer banco e o PDF da Caixa, sugere o destino e importa depois que o usuário confere na Central de Importações (destinos lembrados em `localStorage`). `app/lib/bank-import.ts` tem as chaves de duplicata e a leitura usada também pelo Drive. Cartões ainda são fixos: "Nubank Crédito" e "Inter Crédito".
 - `app/lib/save-state.ts` diz se há gravação pendente; `app/lib/update-notice.tsx` recarrega a página sozinho quando sai versão nova e não há edição em andamento.
 
 ## Arquivos principais
@@ -29,6 +29,7 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 - Reembolso: receita com `reimbursesId` = `"t:<id>"` (despesa de conta) ou `"c:<id>"` (compra no cartão).
 
 ## Ideias pendentes (só fazer se pedido)
+- Cadastro de cartões (hoje só Nubank e Inter, fixos no código e na carga); ler PDF e Excel de outros bancos (cada banco precisa de um exemplo).
 - Lista mais leve em Extratos e Cartões: mostrar 100 por vez com "Mostrar mais" e esperar uma pausa na digitação da busca (hoje montam mais de 6 mil elementos).
 - Formulário rápido "+" em Lançamentos; controle de "falta receber"; campo de reembolso no editor de Extratos.
 - Corrigir classificações vistas no relatório (Royalties duplicado, Rendimentos espalhados, Outros › Reembolso contado como receita).

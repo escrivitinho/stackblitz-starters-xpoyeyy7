@@ -15,9 +15,7 @@ import { todayISO, displayDate } from "./lib/dates";
 import CardsManager, { GlassSelect, type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import DriveSettings from "./drive-settings";
-import ShortcutSettings from "./shortcut-settings";
-import { useInbox } from "./lib/inbox";
-import { ofxImportKey, caixaImportId, isLegacyCaixaId, readBankFiles, type BankFile, type ImportData } from "./lib/bank-import";
+import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
 import MonthInput from "./lib/month-input";
 import Reconcile, { type ReconcileResult } from "./reconcile";
 import { useCloudState, type StoredState } from "./lib/use-cloud-state";
@@ -133,7 +131,7 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "Cartões": "Histórico das faturas de cada cartão.",
   "Central de Importações": "Extratos e faturas do Google Drive ou por arquivo.",
   "Investimentos": "Sua carteira e a evolução do que está investido.",
-  "Configurações": "Atalho do iPhone, backup e restauração.",
+  "Configurações": "Backup e restauração dos seus dados.",
   "Orçamento": "Tetos do mês e quanto ainda dá para gastar.",
 };
 
@@ -420,7 +418,6 @@ function Home() {
   }
 
   const [cardEntries, setCardEntries] = useState<CardEntry[]>([]);
-  const [driveCardFile,setDriveCardFile]=useState<File|null>(null);
   const [pendingTransactions, setPendingTransactions] = useState<Transaction[]>([]);
   const [transactionTab, setTransactionTab] = useState<"all" | "pending" | "transfers">("all");
   const [transactionTypeFilter, setTransactionTypeFilter] = useState<"all" | "income" | "expense" | "transfer" | "uncategorized">("all");
@@ -786,27 +783,10 @@ const accountsWithBalance = accounts.filter(
     notify("Desfeito.");
   }
 
-  // Importações (Central, Drive e caixa de entrada do Atalho): só entra o que ainda não existe.
+  // Importações (Central de Importações e Drive): só entra o que ainda não existe.
   function addImportedTransactions(items: Transaction[]) { setTransactions((current) => { const known = new Set(current.map((t) => t.importHash).filter(Boolean)); return [...current, ...items.filter((item) => !known.has(item.importHash)).map(classifyImported)]; }); }
   function addPendingTransactions(items: Transaction[]) { setPendingTransactions((current) => { const known = new Set(current.map((t) => t.importHash)); return [...current, ...items.filter((item) => !known.has(item.importHash))]; }); }
   function addImportedCards(items: CardEntry[]) { setCardEntries(current=>[...current,...items.filter(item=>!current.some(entry=>entry.importKey===item.importKey)).map(item=>classifyCardByDescription(item,descriptionRules,categories))]); }
-  const importData: ImportData = { transactions, pendingTransactions, dismissedImportKeys, accounts, categories, cardEntries };
-  async function importInboxFiles(files: BankFile[]) {
-    const read = await readBankFiles(files, importData);
-    const r = read.result;
-    if (read.staged.length) addImportedTransactions(read.staged);
-    if (read.pending.length) addPendingTransactions(read.pending);
-    if (read.cardAdditions.length) addImportedCards(read.cardAdditions);
-    const parts: string[] = [];
-    if (r.ofxNew) parts.push(r.ofxNew + " lançamento(s) novo(s) nas contas");
-    if (r.cardNew) parts.push(r.cardNew + " compra(s) nova(s) no cartão");
-    if (r.ofxPending) parts.push(r.ofxPending + " para verificar em Extratos › Pendentes");
-    const head = "Atalho: " + (files.length === 1 ? files[0].name : files.length + " arquivos") + ". ";
-    const body = parts.length ? parts.join(", ") + "." : "Nada novo, já estava tudo no MONEO.";
-    const problems = r.problems.length ? " Não lido: " + r.problems.join("; ") + "." : "";
-    return { message: head + body + problems, results: r.perFile ?? [] };
-  }
-  const inbox = useInbox({ token: cloudToken, ready: storageLoaded && !cloudBlocked, importFiles: importInboxFiles, notify });
   const overviewTotals = useMemo(() => monthReportTotals(reportClassified, overviewMonth, familyAssumptions), [reportClassified, overviewMonth, familyAssumptions]);
   const shiftOverviewMonth = (delta: number) => setOverviewMonth(current => { const [y, m] = current.split("-").map(Number); const d = new Date(y, m - 1 + delta, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); });
   const overviewMonthLabel = (() => { const [y, m] = overviewMonth.split("-").map(Number); const text = new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return text.charAt(0).toUpperCase() + text.slice(1); })();
@@ -2505,7 +2485,6 @@ if (amountCents <= 0) {
 
         {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries}
           onImport={addImportedTransactions} onCardImport={addImportedCards} onPending={addPendingTransactions} />}
-        {active === "Central de Importações" && <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories} descriptionRules={descriptionRules} importOnly driveFile={driveCardFile} />}
         {active === "Categorias" && (
           <div className="space-y-5">
             <div className="flex flex-wrap gap-2">
@@ -2520,9 +2499,8 @@ if (amountCents <= 0) {
 
         {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} onOpenItems={openFromReport} onEditItem={editFromReport} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} />}
 
-        {active === "Configurações" && <ShortcutSettings token={cloudToken} onCheckNow={inbox.checkNow} />}
         {active === "Configurações" && (
-          <div className="mt-5 surface p-6">
+          <div className="surface p-6">
             <h2 className="text-xl font-semibold text-ink">Backup e restauração</h2>
             <p className="mt-2 text-sm text-subtle">Exporte seus dados para levar o MONEO entre navegadores e dispositivos. O arquivo contém informações financeiras pessoais: guarde-o em local seguro.</p>
             <div className="mt-6 flex flex-wrap gap-3">

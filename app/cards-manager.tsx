@@ -3,7 +3,7 @@
 import { manualInstallments, anticipable, anticipateInstallments, restoreInstallments, originalDate } from "./lib/installments";
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { sortCategories } from "./lib/sort-categories";
-import { formatCents } from "./lib/money";
+import { formatCents, parseLooseAmount } from "./lib/money";
 import type { Category } from "./categories-manager";
 import { classifyCardByDescription, type DescriptionRule } from "./description-rules";
 import { foldText, normalizeLoose } from "./lib/text";
@@ -98,10 +98,9 @@ function parseCsv(text: string): string[][] {
 }
 
 function parseAmount(raw: string): number {
-  const cleaned = raw.trim().replace(/\s/g, "").replace(/^R\$/, "");
-  const normalized = cleaned.replace(/\./g, "").replace(",", ".");
-  if (!/^[+-]?\d+(?:\.\d{1,2})?$/.test(normalized)) throw new Error("Valor inválido: " + raw);
-  const cents = Math.round(Number(normalized) * 100);
+  // Aceita "1.234,56" e também "59.90" (ponto decimal), que a leitura antiga tomava por milhar e multiplicava por 100.
+  const cents = parseLooseAmount(raw);
+  if (cents === undefined) throw new Error("Valor inválido: " + raw);
   if (!Number.isSafeInteger(cents)) throw new Error("Valor fora do limite.");
   return cents;
 }

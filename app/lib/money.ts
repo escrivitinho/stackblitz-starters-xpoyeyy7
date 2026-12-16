@@ -37,3 +37,21 @@ export function formatBalance(cents: number | null): string {
 
   return formatCents(cents);
 }
+
+/** Valor em reais nos formatos dos bancos: "-1.234,56", "R$ 1.234,56 D", "(12,34)", "1234.56", "12,34-". Em centavos, com sinal. */
+export function parseLooseAmount(raw: string): number | undefined {
+  let value = raw.trim().replace(/\s|R\$| /gi, "");
+  if (!value) return undefined;
+  let negative = false;
+  if (/^\(.*\)$/.test(value)) { negative = true; value = value.slice(1, -1); }
+  if (/[-]$/.test(value)) { negative = true; value = value.slice(0, -1); }
+  if (/D$/i.test(value)) { negative = true; value = value.slice(0, -1); } else if (/C$/i.test(value)) value = value.slice(0, -1);
+  if (value.startsWith("-")) { negative = !negative; value = value.slice(1); } else if (value.startsWith("+")) value = value.slice(1);
+  let normalized: string;
+  if (/^\d{1,3}(\.\d{3})*,\d{1,2}$/.test(value) || /^\d+,\d{1,2}$/.test(value)) normalized = value.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(value)) normalized = value.replace(/\./g, "");
+  else if (/^\d{1,3}(,\d{3})*\.\d{1,2}$/.test(value) || /^\d+(\.\d{1,2})?$/.test(value)) normalized = value.replace(/,/g, "");
+  else return undefined;
+  const cents = Math.round(Number(normalized) * 100);
+  return Number.isFinite(cents) ? (negative ? -cents : cents) : undefined;
+}

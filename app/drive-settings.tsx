@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Transaction } from "./transactions";
 import type { CardEntry } from "./cards-manager";
+import { analyzeFile, importAnalyzed, rememberDestinations, CARDS, accountDestination, cardDestination, type Destination, type FileAnalysis } from "./lib/file-analysis";
 import { extractPdfItems, parseCaixaAppPdf } from "./lib/caixa-pdf";
-import { MAX_FILE_BYTES, buildKnown, decodeText, readBankFiles, stageCaixaPdf, stageNubankCsv, stageOfx, withNewIds, type ImportData, type ImportSummary as Summary } from "./lib/bank-import";
+import { MAX_FILE_BYTES, buildKnown, decodeText, stageCaixaPdf, stageNubankCsv, stageOfx, withNewIds, type ImportData, type ImportSummary as Summary } from "./lib/bank-import";
 
 export { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
 
@@ -91,7 +92,8 @@ export default function DriveSettings(props: Props) {
   const token = useRef<{ value: string; expiresAt: number } | null>(null);
   const [connected, setConnected] = useState(false);
   const [summarySource, setSummarySource] = useState<"drive" | "files">("drive");
-  const [ofxAccountId, setOfxAccountId] = useState<number | "">("");
+  /** Arquivos lidos esperando você conferir o destino. */
+  const [review, setReview] = useState<Array<{ analysis: FileAnalysis; destination?: Destination }> | null>(null);
 
   // A autorização do Google vale cerca de 1 hora. Guardada só nesta aba (sessionStorage), sobrevive a recarregar a página.
   useEffect(() => {
@@ -230,17 +232,31 @@ export default function DriveSettings(props: Props) {
   async function importFiles(list: FileList | null) {
     const files = Array.from(list ?? []);
     if (!files.length || running) return;
-    setRunning(true); setSummary(null); setSummarySource("files"); setError("");
+    setRunning(true); setSummary(null); setSummarySource("files"); setError(""); setReview(null);
     try {
-      const loaded = await Promise.all(files.map(async (file) => ({ name: file.name, buffer: file.size > MAX_FILE_BYTES ? new ArrayBuffer(MAX_FILE_BYTES + 1) : await file.arrayBuffer() })));
-      const read = await readBankFiles(loaded, latest.current, { ofxAccountId: ofxAccountId === "" ? undefined : ofxAccountId, onProgress: setProgress });
-      applyImport(read.staged, read.pending, read.cardAdditions, false);
-      setSummary(read.result);
+      const analyzed: Array<{ analysis: FileAnalysis; destination?: Destination }> = [];
+      for (let index = 0; index < files.length; index++) {
+        setProgress("Lendo " + (index + 1) + " de " + files.length + ": " + files[index].name);
+        const analysis = await analyzeFile(files[index].name, await files[index].arrayBuffer(), latest.current.accounts);
+        analyzed.push({ analysis, destination: analysis.suggestion });
+      }
+      setReview(analyzed);
     } catch (cause) {
-      setError("Não foi possível importar: " + (cause instanceof Error ? cause.message : "erro de leitura") + ". Nada foi importado.");
+      setError("Não foi possível ler os arquivos: " + (cause instanceof Error ? cause.message : "erro de leitura") + ".");
     } finally {
       setRunning(false); setProgress("");
     }
+  }
+
+  /** Importa depois da conferência e lembra o destino escolhido para cada tipo de arquivo. */
+  function confirmReview() {
+    if (!review) return;
+    rememberDestinations(review.map((item) => ({ fingerprint: item.analysis.fingerprint, destination: item.destination })));
+    const read = importAnalyzed(review.filter((item) => !item.analysis.error), latest.current);
+    read.result.problems.push(...review.filter((item) => item.analysis.error).map((item) => item.analysis.name + ": " + item.analysis.error));
+    applyImport(read.staged, read.pending, read.cardAdditions, false);
+    setSummary(read.result);
+    setReview(null);
   }
 
   async function run(accessToken: string, dryRun: boolean) {
@@ -322,7 +338,7 @@ export default function DriveSettings(props: Props) {
     {error && <p role="alert" className="mt-3 text-sm text-rose-600">{error}</p>}
     {s && <div className="mt-4 rounded-2xl border border-line bg-white/90 p-4 text-sm text-ink">
       <p className="font-semibold">{s.dryRun ? "Verificação concluída (nada foi importado)" : nothingNew ? "Tudo em dia: nenhuma movimentação nova" : "Importação concluída"}</p>
-      {s.sent ? <p className="mt-1 break-words text-xs text-subtle">{s.sent.length === 1 ? s.sent[0] : s.sent.length + " arquivos enviados"}</p>
+      {s.sent ? (s.perFile?.length ? <ul className="mt-1 space-y-0.5">{s.perFile.map((line, index) => <li key={index} className="break-words text-xs text-subtle">{line}</li>)}</ul> : <p className="mt-1 break-words text-xs text-subtle">{s.sent.length === 1 ? s.sent[0] : s.sent.length + " arquivos enviados"}</p>)
         : <p className="mt-1 text-xs text-subtle">Anos varridos: {s.years.join(", ")} · {s.files.length} arquivos encontrados</p>}
       <ul className="mt-3 space-y-1">
         <li>Extratos: <b>{s.ofxNew}</b> {s.dryRun ? "a importar" : "importadas"} · {s.ofxExisting} já estavam no MONEO · <b>{s.ofxPending}</b> {s.dryRun ? "iriam" : "foram"} para Pendentes verificação{s.ofxDismissed ? " · " + s.ofxDismissed + " descartadas por você antes (ignoradas)" : ""}</li>
@@ -345,17 +361,40 @@ export default function DriveSettings(props: Props) {
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <label className={`rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white ${running ? "pointer-events-none opacity-50" : "cursor-pointer"}`}>
           {running && summarySource === "files" ? "Importando…" : "Escolher arquivos"}
-          <input type="file" multiple accept=".ofx,.csv,.pdf,application/pdf,text/csv,application/x-ofx,application/vnd.intu.qfx" className="sr-only" disabled={running} onChange={(event) => { const list = event.currentTarget.files; void importFiles(list).finally(() => { event.target.value = ""; }); }} />
-        </label>
-        <label className="flex flex-wrap items-center gap-2 text-sm text-muted">
-          <span className="whitespace-nowrap">Conta do OFX</span>
-          <select value={ofxAccountId} onChange={(event) => setOfxAccountId(event.target.value === "" ? "" : Number(event.target.value))} className="rounded-full border border-line bg-white/80 px-4 py-2.5 text-sm text-ink">
-            <option value="">Reconhecer pelo arquivo</option>
-            {props.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-          </select>
+          <input type="file" multiple className="sr-only" disabled={running} onChange={(event) => { const list = event.currentTarget.files; void importFiles(list).finally(() => { event.target.value = ""; }); }} />
         </label>
       </div>
-      <p className="mt-2 text-xs text-subtle">Aceita OFX de conta (Caixa, Inter e Nubank são reconhecidos sozinhos; de outro banco, escolha a conta), PDF do extrato da Caixa (Extrato por Período) e CSV da fatura do Nubank. Movimentações sem identificador do banco ou iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>
+      <p className="mt-2 text-xs text-subtle">Aceita OFX de qualquer banco (extrato de conta ou fatura de cartão), CSV de qualquer banco e o PDF do extrato da Caixa. Antes de importar, você confere de qual conta ou cartão é cada arquivo; a escolha fica lembrada neste aparelho. Movimentações iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>
+      {review && <div className="mt-4 rounded-[16px] border border-line bg-white/90 p-4">
+        <p className="text-sm font-semibold text-ink">Confira antes de importar</p>
+        <ul className="mt-2 divide-y divide-line">
+          {review.map((item, index) => (
+            <li key={index} className="py-3">
+              <p className="break-words text-xs text-muted">{item.analysis.name}</p>
+              <p className="text-sm font-medium text-ink">{item.analysis.label}</p>
+              {item.analysis.error ? <p className="mt-1 text-xs text-rose-600">Fica de fora: {item.analysis.error}.</p> : <>
+                <p className="text-xs text-subtle">{item.analysis.detail}</p>
+                <select aria-label={"Destino de " + item.analysis.name} value={item.destination ?? ""} onChange={(event) => { const value = event.target.value || undefined; setReview((current) => current && current.map((entry, position) => position === index ? { ...entry, destination: value } : entry)); }}
+                  className={`mt-2 w-full max-w-sm rounded-full border bg-white/80 px-4 py-2.5 text-sm text-ink ${item.destination ? "border-line" : "border-amber-400"}`}>
+                  <option value="">{item.analysis.accepts === "card" ? "De qual cartão é?" : item.analysis.accepts === "both" ? "De qual conta ou cartão é?" : "De qual conta é?"}</option>
+                  {item.analysis.accepts !== "card" && <optgroup label="Contas">{[...props.accounts].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((account) => <option key={account.id} value={accountDestination(account.id)}>{account.name}</option>)}</optgroup>}
+                  {item.analysis.accepts !== "account" && <optgroup label="Cartões">{CARDS.map((card) => <option key={card} value={cardDestination(card)}>{card}</option>)}</optgroup>}
+                </select>
+              </>}
+            </li>
+          ))}
+        </ul>
+        {(() => {
+          const readable = review.filter((item) => !item.analysis.error);
+          const missing = readable.filter((item) => !item.destination).length;
+          return <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" disabled={!readable.length || missing > 0} onClick={confirmReview} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
+              {missing > 0 ? "Escolha o destino de " + missing + (missing === 1 ? " arquivo" : " arquivos") : "Importar " + readable.length + (readable.length === 1 ? " arquivo" : " arquivos")}
+            </button>
+            <button type="button" onClick={() => setReview(null)} className="text-sm font-medium text-muted">Cancelar</button>
+          </div>;
+        })()}
+      </div>}
       {summarySource === "files" && status}
     </section>
     <section className="mt-5 surface p-6">
