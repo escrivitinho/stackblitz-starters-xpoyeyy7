@@ -90,3 +90,21 @@ export function calculateTransactionTotals(
 /** Lado de uma transferência que fica fora das suas contas: dinheiro de outras pessoas que só passa por você. */
 export const THIRD_PARTY_ACCOUNT_ID = 0;
 export const THIRD_PARTY_LABEL = "Terceiros";
+
+/**
+ * A classificação fecha: a subcategoria pertence à categoria, e a categoria é do tipo certo para o lançamento
+ * (despesa em categoria de despesa; receita em categoria de receita; reembolso em despesa; repasse em receita).
+ * Quando não fecha, o lançamento conta como "Sem categoria", mesmo se já estiver conferido.
+ */
+export function classificationOk(
+  transaction: Transaction,
+  categories: { id: string; type: string; subcategories: { id: string }[] }[]
+): boolean {
+  if (transaction.type === "transfer" || transaction.internalTransferPairId) return true;
+  const category = categories.find((item) => item.id === transaction.categoryId);
+  if (!category || !category.subcategories.some((sub) => sub.id === transaction.subcategoryId)) return false;
+  const expected = transaction.type === "income"
+    ? (transaction.isReimbursement ? "expense" : "income")
+    : (transaction.isPassThrough ? "income" : "expense");
+  return category.type === expected;
+}

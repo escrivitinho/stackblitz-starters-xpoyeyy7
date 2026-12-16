@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState, type ReactNode } from "react";
-import { type Transaction, THIRD_PARTY_ACCOUNT_ID, THIRD_PARTY_LABEL } from "./transactions";
+import { type Transaction, THIRD_PARTY_ACCOUNT_ID, THIRD_PARTY_LABEL, classificationOk } from "./transactions";
 import type { Category } from "./categories-manager";
 import { GlassSelect, type CardEntry } from "./cards-manager";
 import { formatCents } from "./lib/money";
@@ -113,10 +113,12 @@ export default function UnifiedTransactions(props: Props) {
       const bank = accounts.find((a) => a.id === t.accountId)?.name ?? "Conta";
       const paired = Boolean(t.internalTransferPairId);
       const ignored = !paired && t.ignored === true;
+      // Classificação que não fecha (subcategoria de outra categoria, ou categoria do tipo errado) volta a "Sem categoria", mesmo conferida.
+      const broken = !paired && !classificationOk(t, categories);
       out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
         signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
-        status: paired || ignored ? "neutro" : locked ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : ignored ? "Ignorada" : locked ? "Conferido" : subOk(t.categoryId, t.subcategoryId) ? "Conferir" : "Sem categoria",
-        ignored, editable: !paired && (!locked || ignored), internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined });
+        status: paired || ignored ? "neutro" : locked && !broken ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : ignored ? "Ignorada" : broken ? "Sem categoria" : locked ? "Conferido" : "Conferir",
+        ignored, editable: !paired && (!locked || ignored || broken), internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined });
     }
     for (const entry of cardEntries) {
       const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");

@@ -37,6 +37,7 @@ import { sanitizeBudget, type Budget } from "./lib/budget";
 import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
 import {
   calculateTransactionTotals,
+  classificationOk,
   type Transaction,
   type TransactionType,
   THIRD_PARTY_ACCOUNT_ID,
@@ -566,7 +567,7 @@ function Home() {
   return transactions.filter((item) =>
     (!focusIds || focusIds.has(item.id)) &&
     (reconciliationFilter === "all" || (reconciliationFilter === "locked" ? lockedSet.has(item.id) : !lockedSet.has(item.id))) &&
-    (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!item.categoryId || !item.subcategoryId || normalizeKey(item.group) === "outros" || normalizeKey(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
+    (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!classificationOk(item, categories) || normalizeKey(item.group) === "outros" || normalizeKey(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
     (!transactionMonthFilter || item.date.startsWith(transactionMonthFilter)) &&
     // Pesquisa única, igual à dos cartões: descrição, categoria, subcategoria, data (DD/MM) e valor, todas as palavras.
     (!searchWords.length || searchWords.every(word => (searchText.get(item.id) ?? "").includes(word))) &&
