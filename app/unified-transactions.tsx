@@ -40,6 +40,8 @@ type Row = {
   isPassThrough?: boolean;
   /** Reembolso: a despesa que ele paga ("t:<id>" ou "c:<id>"). */
   reimbursesId?: string;
+  /** Fora de relatórios e totais por escolha sua (continua no extrato e na fatura). */
+  ignored?: boolean;
 };
 
 const bankOfCard = (card: string) => card.replace(/\s+Cr[ée]dito$/i, "");
@@ -76,6 +78,8 @@ type Props = {
   onBulkClassify?: (transactionIds: number[], cardIds: string[], categoryId: string, subcategoryId: string, skipped: number) => void;
   onPairTransfer?: (ids: number[]) => void;
   onDelete?: (id: number) => void;
+  /** Ignorar nos relatórios (ou voltar a contar), com Desfazer na casca do app. */
+  onSetIgnored?: (transactionIds: number[], cardIds: string[], ignored: boolean) => void;
   /** Pendências que vêm da casca do app e entram no mesmo bloco das conferências. */
   importPending?: { count: number; onReview: () => void };
   transferSuggestions?: { count: number; list: ReactNode };
@@ -103,10 +107,11 @@ export default function UnifiedTransactions(props: Props) {
       }
       const bank = accounts.find((a) => a.id === t.accountId)?.name ?? "Conta";
       const paired = Boolean(t.internalTransferPairId);
+      const ignored = !paired && t.ignored === true;
       out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
         signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
-        status: paired ? "neutro" : locked ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : locked ? "Conferido" : subOk(t.categoryId, t.subcategoryId) ? "Conferir" : "Sem categoria",
-        editable: !locked && !paired, internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined });
+        status: paired || ignored ? "neutro" : locked ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : ignored ? "Ignorada" : locked ? "Conferido" : subOk(t.categoryId, t.subcategoryId) ? "Conferir" : "Sem categoria",
+        ignored, editable: !paired && (!locked || ignored), internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined });
     }
     for (const entry of cardEntries) {
       const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
@@ -115,11 +120,12 @@ export default function UnifiedTransactions(props: Props) {
       const classified = subOk(entry.categoryId, entry.subcategoryId);
       const complete = kind === "credit" ? entry.creditNature === "cashback" || entry.creditNature === "adjustment" || (entry.creditNature === "refund" && classified) : classified;
       const done = entry.reviewed === true && complete;
-      out.push({ key: "c" + entry.id, kind: "cartao", id: entry.id, date: entry.date, description: entry.description, bank: bankOfCard(entry.card), origin: entry.card,
+      const ignored = kind !== "payment" && entry.ignored === true;
+      out.push({ ignored, key: "c" + entry.id, kind: "cartao", id: entry.id, date: entry.date, description: entry.description, bank: bankOfCard(entry.card), origin: entry.card,
         signedCents: -entry.amountCents, categoryId: entry.categoryId, subcategoryId: entry.subcategoryId, group: category?.name ?? "", subcategory: sub?.name ?? "",
-        status: kind === "payment" ? "neutro" : done ? "concluido" : "a-tratar", complete,
-        statusLabel: kind === "payment" ? "Pagamento" : done ? "Conferido" : complete ? "Conferir" : "Sem categoria",
-        editable: kind === "purchase", internal: kind === "payment", isIncome: entry.amountCents < 0, isReimbursement: false });
+        status: kind === "payment" || ignored ? "neutro" : done ? "concluido" : "a-tratar", complete,
+        statusLabel: kind === "payment" ? "Pagamento" : ignored ? "Ignorada" : done ? "Conferido" : complete ? "Conferir" : "Sem categoria",
+        editable: kind === "purchase" || ignored, internal: kind === "payment", isIncome: entry.amountCents < 0, isReimbursement: false });
     }
     return out.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -163,7 +169,7 @@ export default function UnifiedTransactions(props: Props) {
     if (search.trim() && !foldText(row.description + " " + row.group + " " + row.subcategory).includes(foldText(search.trim()))) return false;
     return true;
   });
-  const counted = visible.filter((row) => !row.internal);
+  const counted = visible.filter((row) => !row.internal && !row.ignored);
   const entradas = counted.filter((row) => row.signedCents > 0).reduce((n, row) => n + row.signedCents, 0);
   const saidas = -counted.filter((row) => row.signedCents < 0).reduce((n, row) => n + row.signedCents, 0);
   const pendentes = visible.filter((row) => row.status === "a-tratar").length;
@@ -177,6 +183,8 @@ export default function UnifiedTransactions(props: Props) {
   const ids = (list: Row[]) => [list.filter((row) => row.kind === "conta").map((row) => row.id as number), list.filter((row) => row.kind === "cartao").map((row) => row.id as string)] as const;
   const toConfirm = picked.filter((row) => row.status === "a-tratar" && (row.kind === "conta" ? row.statusLabel === "Conferir" : row.complete));
   const toReopen = picked.filter((row) => row.status === "concluido");
+  const toIgnore = picked.filter((row) => !row.ignored);
+  const toRestore = picked.filter((row) => row.ignored);
   // Categorizar em lote: não mexe no que já foi conferido nem em créditos do cartão (estornos têm editor próprio).
   const toClassify = picked.filter((row) => row.status !== "concluido" && (row.kind === "conta" || row.editable));
   const classifyType: "income" | "expense" | null = toClassify.length === 0 ? null : toClassify.every((row) => !row.isIncome) ? "expense" : toClassify.every((row) => row.kind === "conta" && row.isIncome) ? "income" : null;
@@ -306,6 +314,8 @@ export default function UnifiedTransactions(props: Props) {
             <button type="button" disabled={!toConfirm.length} title={toConfirm.length ? undefined : "Só dá para conferir o que já tem categoria"} onClick={() => { const [t, c] = ids(toConfirm); props.onBulkReview!(t, c, true); clearSelection(); }} className="rounded-full bg-primary px-3.5 py-1.5 font-semibold text-white disabled:opacity-40">Conferir{toConfirm.length && toConfirm.length !== picked.length ? ` (${toConfirm.length})` : ""}</button>
             <button type="button" disabled={!toReopen.length} onClick={() => { const [t, c] = ids(toReopen); props.onBulkReview!(t, c, false); clearSelection(); }} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 font-semibold text-muted disabled:opacity-40">Reabrir</button>
             {props.onBulkClassify && <button type="button" disabled={!classifyType} title={classifyType ? undefined : "Selecione só despesas ou só receitas que ainda não foram conferidas"} onClick={() => setBulkOpen((open) => !open)} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 font-semibold text-ink disabled:opacity-40">Categorizar</button>}
+            {props.onSetIgnored && (toIgnore.length ? <button type="button" onClick={() => { const [t, c] = ids(toIgnore); props.onSetIgnored!(t, c, true); clearSelection(); }} title="Continuam no extrato e no saldo, mas saem dos relatórios" className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 font-semibold text-muted">Ignorar{toIgnore.length !== picked.length ? ` (${toIgnore.length})` : ""}</button>
+              : <button type="button" onClick={() => { const [t, c] = ids(toRestore); props.onSetIgnored!(t, c, false); clearSelection(); }} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 font-semibold text-muted">Voltar a contar</button>)}
             {props.onPairTransfer && pairable && <button type="button" onClick={() => { props.onPairTransfer!(picked.map((row) => row.id as number)); clearSelection(); }} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 font-semibold text-ink">É transferência entre contas</button>}
             <button type="button" onClick={clearSelection} className="rounded-full px-2.5 py-1.5 text-muted hover:text-ink">Limpar</button>
           </>}
@@ -339,7 +349,7 @@ export default function UnifiedTransactions(props: Props) {
                   </label>}
                   <div className="min-w-0 flex-1">
                   <div role={row.editable ? "button" : undefined} tabIndex={row.editable ? 0 : undefined} onClick={() => startEdit(row)} onKeyDown={(event) => { if (event.key === "Enter") startEdit(row); }}
-                    className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3 md:grid-cols-[52px_minmax(0,1fr)_minmax(0,200px)_auto] md:items-center ${row.editable ? "cursor-pointer hover:bg-white/60" : ""} ${row.internal ? "opacity-70" : ""} rounded-[14px]`}>
+                    className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3 md:grid-cols-[52px_minmax(0,1fr)_minmax(0,200px)_auto] md:items-center ${row.editable ? "cursor-pointer hover:bg-white/60" : ""} ${row.internal ? "opacity-70" : ""} ${row.ignored ? "opacity-60" : ""} rounded-[14px]`}>
                     <span className="hidden text-xs tabular-nums text-muted md:block">{dateLabel(row.date)}</span>
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium leading-snug text-ink">{row.description}</p>
@@ -353,11 +363,11 @@ export default function UnifiedTransactions(props: Props) {
                     </div>
                     <span className="hidden min-w-0 truncate text-xs text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : <span className="text-subtle">—</span>}</span>
                     <div className="flex flex-col items-end gap-1">
-                      <span className={`whitespace-nowrap text-sm font-semibold tabular-nums ${row.signedCents > 0 ? "text-income" : "text-expense"}`}>{row.signedCents > 0 ? "+" : "−"}{formatCents(Math.abs(row.signedCents))}</span>
-                      {row.kind === "conta" && !row.internal ? (
+                      <span className={`whitespace-nowrap text-sm font-semibold tabular-nums ${row.ignored ? "text-muted line-through" : row.signedCents > 0 ? "text-income" : "text-expense"}`}>{row.signedCents > 0 ? "+" : "−"}{formatCents(Math.abs(row.signedCents))}</span>
+                      {row.kind === "conta" && !row.internal && !row.ignored ? (
                         <button type="button" onClick={(event) => { event.stopPropagation(); props.onToggleLock(row.id as number, row.status !== "concluido"); }} title={row.status === "concluido" ? "Reabrir" : "Conferir sem mudar a categoria"}
                           className={`relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs md:h-6 md:px-2 md:text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
-                      ) : row.kind === "cartao" && !row.internal && (row.complete || row.status === "concluido") ? (
+                      ) : row.kind === "cartao" && !row.internal && !row.ignored && (row.complete || row.status === "concluido") ? (
                         <button type="button" onClick={(event) => { event.stopPropagation(); props.onToggleCardReview(row.id as string, row.status !== "concluido"); }} title={row.status === "concluido" ? "Reabrir" : "Conferir sem mudar a categoria"}
                           className={`relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs md:h-6 md:px-2 md:text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
                       ) : (
@@ -398,6 +408,7 @@ export default function UnifiedTransactions(props: Props) {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1">
                           <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink">Editor completo ›</button>
+                          {props.onSetIgnored && <button type="button" onClick={() => { setEditing(null); const [t, c] = ids([row]); props.onSetIgnored!(t, c, !row.ignored); }} title={row.ignored ? undefined : "Continua no extrato e no saldo, mas sai dos relatórios"} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink">{row.ignored ? "Voltar a contar nos relatórios" : "Ignorar nos relatórios"}</button>}
                           {row.kind === "conta" && props.onDelete && <button type="button" onClick={() => { setEditing(null); props.onDelete!(row.id as number); }} className="rounded-full px-3 py-1.5 text-xs font-medium text-expense hover:bg-expense/10">Excluir</button>}
                         </div>
                         <div className="flex gap-2">
@@ -413,7 +424,7 @@ export default function UnifiedTransactions(props: Props) {
             })}
           </ul>}
       </div>
-      {!focus && <p className="px-1 text-[11px] text-subtle">Transferências entre suas contas e pagamentos de fatura aparecem esmaecidos e não entram nas entradas e saídas. Para estornos, parcelas e transferências com terceiros, use o editor completo.</p>}
+      {!focus && <p className="px-1 text-[11px] text-subtle">Transferências entre suas contas, pagamentos de fatura e lançamentos ignorados aparecem esmaecidos e não entram nas entradas e saídas. Para estornos, parcelas e transferências com terceiros, use o editor completo.</p>}
     </div>
   );
 }

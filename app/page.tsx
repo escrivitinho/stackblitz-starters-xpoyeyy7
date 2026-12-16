@@ -773,7 +773,7 @@ const accountsWithBalance = accounts.filter(
   // Investimentos com valor atual informado (os que aguardam movimentações ainda não têm saldo).
   const investedCents = investments.reduce((sum, item) => sum + (item.awaitingMovements ? 0 : item.currentCents), 0);
   // Relatórios: extratos + compras do cartão (o pagamento da fatura continua como transferência, sem contar duas vezes).
-  const reportTransactions = useMemo(() => [...transactions, ...cardEntriesForReports(cardEntries, categories)], [transactions, cardEntries, categories]);
+  const reportTransactions = useMemo(() => [...transactions.filter((item) => !item.ignored), ...cardEntriesForReports(cardEntries, categories)], [transactions, cardEntries, categories]);
   const reportClassified = useMemo(() => classifyForReport(reportTransactions, categories), [reportTransactions, categories]);
   const currentMonthKey = (() => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); })();
   const [overviewMonth, setOverviewMonth] = useState(currentMonthKey);
@@ -2050,6 +2050,7 @@ if (amountCents <= 0) {
                         <div className="col-start-2 flex flex-wrap items-center gap-2 xl:col-start-2">
                           {isTransactionLocked(transaction.id) ? <button type="button" title="Clique para reabrir este lançamento" onClick={() => setTransactionLock([transaction.id], false)} className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-[rgba(28,42,66,0.06)] px-2.5 text-xs font-medium text-muted hover:bg-[rgba(28,42,66,0.1)]"><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3"><path d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>Conferido</button> : transaction.categoryId && transaction.subcategoryId ? <button type="button" title="Clique para marcar como conferido" onClick={() => setTransactionLock([transaction.id], true)} className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-amber-100/80 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-200/80"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />Conferir</button> : <span className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-amber-100/80 px-2.5 text-xs font-semibold text-amber-800"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />Sem categoria</span>}
                           {!isTransactionLocked(transaction.id) && <button type="button" onClick={() => deleteTransaction(transaction.id)} className="text-xs font-medium text-muted transition-colors hover:text-rose-700" title="Excluir lançamento">Excluir</button>}
+                          {transaction.ignored && <span title="Fora dos relatórios e totais; continua no saldo" className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[11px] font-medium text-muted">Ignorada</span>}
                         </div>
                         <span className="col-start-2 text-xs text-muted xl:col-start-3 xl:pt-1">{displayDate(transaction.date)}</span>
                         <button type="button" disabled={isTransactionLocked(transaction.id)} aria-expanded={editId === transaction.id} onClick={() => editId === transaction.id ? setEditId(null) : startEdit(transaction)} className="col-start-2 min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink disabled:cursor-default xl:col-start-4">{transaction.displayDescription || transaction.description}</button>
@@ -2481,6 +2482,14 @@ if (amountCents <= 0) {
             onOpen={(id) => openFromReport("transactions", "entrada em Reembolso", [id], [])} />}
           <UnifiedTransactions onNew={() => { resetTransactionForm(); setShowTransactionForm(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
             onBulkReview={bulkReview} onBulkClassify={bulkClassify} onPairTransfer={pairAsTransfer} onDelete={deleteTransaction}
+            onSetIgnored={(transactionIds, cardIds, ignored) => {
+              const tIds = new Set(transactionIds), cIds = new Set(cardIds);
+              const total = transactionIds.length + cardIds.length;
+              commitWithUndo(ignored ? (total === 1 ? "1 lançamento ignorado: saiu dos relatórios." : total + " lançamentos ignorados: saíram dos relatórios.") : (total === 1 ? "1 lançamento voltou a contar nos relatórios." : total + " lançamentos voltaram a contar nos relatórios."), {
+                ...(transactionIds.length ? { transactions: transactions.map((item) => tIds.has(item.id) ? { ...item, ignored: ignored || undefined } : item) } : {}),
+                ...(cardIds.length ? { cards: cardEntries.map((entry) => cIds.has(entry.id) ? { ...entry, ignored: ignored || undefined } : entry) } : {}),
+              });
+            }}
             importPending={{ count: pendingTransactions.length, onReview: () => { setActive("Lançamentos · Extratos"); setTransactionTab("pending"); } }}
             transferSuggestions={{ count: transferSuggestions.length, list: transferSuggestions.map(renderTransferSuggestion) }} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
             focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { const back = reportFocus?.from ?? "Relatórios"; setReportFocus(null); setActive(back); }}

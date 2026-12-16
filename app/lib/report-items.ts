@@ -12,7 +12,7 @@ export function cardEntriesForReports(entries: CardEntry[], categories: Category
   const items: Transaction[] = [];
   entries.forEach((entry, index) => {
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
-    if (kind === "payment" || entry.amountCents === 0) return;
+    if (kind === "payment" || entry.amountCents === 0 || entry.ignored) return;
     if (kind === "credit" && !entry.categoryId) return;
     const category = categories.find((item) => item.id === entry.categoryId);
     const subcategory = category?.subcategories.find((item) => item.id === entry.subcategoryId);

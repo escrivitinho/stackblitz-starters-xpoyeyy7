@@ -20,6 +20,8 @@ type TransactionBase = {
   /** Despesa que é repasse (ex.: parte do ingresso que vai para outra pessoa): fica numa categoria de receita e abate essa receita. */
   isPassThrough?: boolean;
   internalTransferPairId?: string;
+  /** Ignorada: continua no extrato e no saldo da conta, mas fica fora de relatórios, totais e orçamento. */
+  ignored?: boolean;
   source: TransactionSource;
   externalId?: string;
   importHash?: string;
@@ -64,7 +66,7 @@ export function calculateTransactionTotals(
 ): TransactionTotals {
   return transactions.reduce(
     (totals, transaction) => {
-      if (transaction.internalTransferPairId) return totals;
+      if (transaction.internalTransferPairId || transaction.ignored) return totals;
       if (transaction.type === "income") {
         if (transaction.isReimbursement) totals.expenseCents -= transaction.amountCents;
         else totals.incomeCents += transaction.amountCents;

@@ -26,6 +26,7 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 - **Conferir/Conferido**: o usuário revisou o lançamento por inteiro. Conta: id em `lockedTransactionIds`. Cartão: `CardEntry.reviewed === true` e classificado. Status: "Sem categoria", "Conferir", "Conferido"; filtros "A conferir" e "Conferidos".
 - **Conciliar**: só juntar um lançamento manual com o importado do banco (tela Conciliação). O valor final é sempre o do banco; data, descrição, categoria e "pago por" podem ser escolhidos.
 - Lançamento manual: conta com `source: "manual"`; cartão com `importKey` começando com `manual-card:` (`date` = data da fatura, `purchaseDate` = data da compra). Manuais contam em dobro até serem conciliados.
+- **Ignorar**: `ignored: true` no lançamento de conta ou do cartão. Continua no extrato, na fatura e no saldo, mas sai de relatórios, Visão geral, orçamento e totais (filtro único em `reportTransactions`, `cardEntriesForReports` e `calculateTransactionTotals`). Liga e desliga em Lançamentos (editor rápido e ação em lote).
 - Reembolso: receita com `reimbursesId` = `"t:<id>"` (despesa de conta) ou `"c:<id>"` (compra no cartão).
 
 ## Ideias pendentes (só fazer se pedido)

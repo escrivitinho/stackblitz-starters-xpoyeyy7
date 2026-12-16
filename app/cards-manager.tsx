@@ -27,6 +27,8 @@ export type CardEntry = {
   refundedPurchaseId?: string;
   /** Conferido por você. Só assim a compra deixa de estar "a conferir". */
   reviewed?: boolean;
+  /** Ignorada: continua na fatura, mas fica fora de relatórios, totais e orçamento. */
+  ignored?: boolean;
 };
 
 type Draft = Omit<CardEntry, "id">;
@@ -245,7 +247,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
     (entry.creditNature === "refund" && hasCompleteClassification(entry));
   const entryIsTreated = (entry: CardEntry) => {
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
-    return kind === "payment" || (entry.reviewed === true && (kind === "credit" ? creditIsTreated(entry) : hasCompleteClassification(entry)));
+    return kind === "payment" || entry.ignored === true || (entry.reviewed === true && (kind === "credit" ? creditIsTreated(entry) : hasCompleteClassification(entry)));
   };
   const entryIsComplete = (entry: CardEntry) => {
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
@@ -473,7 +475,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
                   : <button type="button" disabled={!classified && !entryIsComplete(entry)} onClick={(event) => { event.stopPropagation(); updateEntry(entry.id, { reviewed: !classified }); }} title={classified ? "Reabrir" : entryIsComplete(entry) ? "Marcar como conferido" : "Classifique antes de conferir"}
                     className={`inline-flex h-7 w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs ${classified ? "bg-[rgba(28,42,66,0.06)] font-medium text-muted" : "bg-amber-100/80 font-semibold text-amber-800"} disabled:cursor-default`}>{!classified && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{classified ? "Conferido" : entryIsComplete(entry) ? "Conferir" : "Sem categoria"}</button>}
                 <span className="text-xs text-muted xl:pt-1">{entry.date.split("-").reverse().join("/")}</span>
-                <button type="button" aria-expanded={editing} aria-label={(editing ? "Fechar edição de " : "Editar ") + entry.description} onClick={() => setEditingEntryId(editing ? null : entry.id)} className="min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink">{entry.description}</button>
+                <button type="button" aria-expanded={editing} aria-label={(editing ? "Fechar edição de " : "Editar ") + entry.description} onClick={() => setEditingEntryId(editing ? null : entry.id)} className="min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink">{entry.description}{entry.ignored && <span className="ml-2 align-middle"><span title="Fora dos relatórios e totais; continua no saldo" className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[11px] font-medium text-muted">Ignorada</span></span>}</button>
                 <span className="min-w-0 whitespace-normal break-words text-xs leading-relaxed text-muted xl:pt-1">{kind === "purchase" ? (category?.name ?? "Não classificada") + (subcategory ? " → " + subcategory.name : "") : kind === "credit" ? (entry.creditNature === "refund" ? "Estorno" + (category ? " · " + category.name + (subcategory ? " → " + subcategory.name : "") : "") : entry.creditNature === "cashback" ? "Cashback / recompensa" : entry.creditNature === "adjustment" ? "Ajuste de fatura" : "Crédito / estorno") : "Pagamento da fatura"}</span>
                 <span className="min-w-0 break-words text-xs text-muted xl:pt-1">{entry.card}</span>
                 <button type="button" onClick={() => setEditingEntryId(editing ? null : entry.id)} className={`whitespace-nowrap text-left text-sm font-semibold xl:text-right ${credit ? "text-emerald-700" : "text-expense"}`}>{credit ? "−" : ""}{formatCents(Math.abs(entry.amountCents))} <span className="text-[#7A8BA4]">{editing ? "⌃" : "⌄"}</span></button>
