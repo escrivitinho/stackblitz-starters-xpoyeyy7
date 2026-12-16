@@ -242,34 +242,36 @@ function Home() {
   const [reconciliationFilter, setReconciliationFilter] = useState<"all" | "open" | "locked">("all");
   const isTransactionLocked = (id: number) => lockedTransactionIds.includes(id);
   function pairSelectedAsTransfer() {
-    if (selectedTransactionIds.length !== 2) { window.alert("Selecione exatamente dois lançamentos: uma saída e uma entrada."); return; }
+    if (selectedTransactionIds.length !== 2) { notify("Selecione exatamente dois lançamentos: uma saída e uma entrada."); return; }
     const pair = selectedTransactionIds.map(id => transactions.find(item => item.id === id));
-    if (pair.some(item => !item)) { window.alert("Um dos lançamentos não foi encontrado."); return; }
+    if (pair.some(item => !item)) { notify("Um dos lançamentos não foi encontrado."); return; }
     const outgoing = pair.find(item => item?.type === "expense");
     const incoming = pair.find(item => item?.type === "income");
-    if (!outgoing || !incoming || outgoing.type !== "expense" || incoming.type !== "income") { window.alert("A transferência precisa ter uma despesa (saída) e uma receita (entrada)."); return; }
-    if (outgoing.accountId === incoming.accountId) { window.alert("Selecione movimentações de duas contas diferentes."); return; }
-    if (outgoing.amountCents !== incoming.amountCents) { window.alert("Os valores precisam ser iguais para vincular a transferência."); return; }
-    if (pair.some(item => item && isTransactionLocked(item.id))) { window.alert("Um dos lançamentos já foi conferido. Reabra-o antes de vincular uma transferência."); return; }
+    if (!outgoing || !incoming || outgoing.type !== "expense" || incoming.type !== "income") { notify("A transferência precisa ter uma despesa (saída) e uma receita (entrada)."); return; }
+    if (outgoing.accountId === incoming.accountId) { notify("Selecione movimentações de duas contas diferentes."); return; }
+    if (outgoing.amountCents !== incoming.amountCents) { notify("Os valores precisam ser iguais para vincular a transferência."); return; }
+    if (pair.some(item => item && isTransactionLocked(item.id))) { notify("Um dos lançamentos já foi conferido. Reabra-o antes de vincular uma transferência."); return; }
     const existingOutgoingPair = outgoing.internalTransferPairId;
     const existingIncomingPair = incoming.internalTransferPairId;
     if (existingOutgoingPair || existingIncomingPair) {
       const expectedPairId = "internal:" + transferPairKey(outgoing.id, incoming.id);
       if (existingOutgoingPair === expectedPairId && existingIncomingPair === expectedPairId) {
-        if (!window.confirm("Esses dois lançamentos já estão vinculados como transferência. Deseja apenas conciliá-los?")) return;
-        setTransactions(current => current.map(item => item.id === outgoing.id || item.id === incoming.id ? { ...item, categoryId: undefined, subcategoryId: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false } : item));
-        setLockedTransactionIds(current => Array.from(new Set([...current, outgoing.id, incoming.id])));
+        commitWithUndo("Os dois já eram uma transferência; agora estão conferidos.", {
+          transactions: transactions.map(item => item.id === outgoing.id || item.id === incoming.id ? { ...item, categoryId: undefined, subcategoryId: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false } : item),
+          locked: Array.from(new Set([...lockedTransactionIds, outgoing.id, incoming.id])),
+        });
         setSelectedTransactionIds([]);
         return;
       }
-      window.alert("Um dos lançamentos já está vinculado a outra transferência. É necessário revisar esse vínculo antes de criar outro; nenhuma movimentação foi alterada.");
+      notify("Um dos lançamentos já está vinculado a outra transferência. É necessário revisar esse vínculo antes de criar outro; nenhuma movimentação foi alterada.");
       return;
     }
     const from = accounts.find(account => account.id === outgoing.accountId)?.name || "Origem";
     const to = accounts.find(account => account.id === incoming.accountId)?.name || "Destino";
-    if (!window.confirm(`Confirmar transferência de ${formatBalance(outgoing.amountCents)} de ${from} para ${to}? Os dois registros serão vinculados e marcados como conferidos, sem duplicar movimentações bancárias.`)) return;
-    confirmTransferPair(outgoing.id, incoming.id);
-    setLockedTransactionIds(current => Array.from(new Set([...current, outgoing.id, incoming.id])));
+    commitWithUndo(`Transferência de ${formatBalance(outgoing.amountCents)} de ${from} para ${to} vinculada e conferida.`, {
+      transactions: transactionsWithTransferPair(outgoing.id, incoming.id),
+      locked: Array.from(new Set([...lockedTransactionIds, outgoing.id, incoming.id])),
+    });
     setSelectedTransactionIds([]);
     setEditId(null);
   }
@@ -304,19 +306,23 @@ function Home() {
     // Reembolsos ligados ao lançamento manual passam a apontar para o lançamento do banco que ficou.
     const linkKey = (side: ReconcileResult["manual"]) => (side.kind === "conta" ? "t:" : "c:") + side.id;
     const relink = new Map(results.map((r) => [linkKey(r.manual), linkKey(r.imported)]));
-    setTransactions((current) => current.filter((item) => !removeTx.has(item.id)).map((original) => {
+    const nextTransactions = transactions.filter((item) => !removeTx.has(item.id)).map((original) => {
       const item = original.type !== "transfer" && original.reimbursesId && relink.has(original.reimbursesId) ? { ...original, reimbursesId: relink.get(original.reimbursesId) } : original;
       const r = txUpdates.get(item.id);
       if (!r || item.type === "transfer") return item;
       const category = names(r.categoryId, r.subcategoryId);
       return { ...item, date: r.date, ...(category ?? {}), displayDescription: r.description !== item.description ? r.description : item.displayDescription, paidFor: r.paidFor || undefined };
-    }));
-    setCardEntries((current) => current.filter((entry) => !removeCards.has(entry.id)).map((entry) => {
+    });
+    const nextCards = cardEntries.filter((entry) => !removeCards.has(entry.id)).map((entry) => {
       const r = cardUpdates.get(entry.id);
       if (!r) return entry;
       return { ...entry, purchaseDate: r.date !== entry.date ? r.date : entry.purchaseDate, description: r.description, categoryId: r.categoryId ?? entry.categoryId, subcategoryId: r.subcategoryId ?? entry.subcategoryId, paidFor: r.paidFor || undefined, reviewed: true };
-    }));
-    setLockedTransactionIds((current) => Array.from(new Set([...current.filter((id) => !removeTx.has(id)), ...Array.from(txUpdates.keys())])));
+    });
+    commitWithUndo(results.length === 1 ? "Lançamento conciliado." : results.length + " lançamentos conciliados.", {
+      transactions: nextTransactions,
+      cards: nextCards,
+      locked: Array.from(new Set([...lockedTransactionIds.filter((id) => !removeTx.has(id)), ...Array.from(txUpdates.keys())])),
+    });
   }
   function setTransactionLock(ids: number[], locked: boolean) {
     const next = locked ? Array.from(new Set([...lockedTransactionIds, ...ids])) : lockedTransactionIds.filter(id => !ids.includes(id));
@@ -416,11 +422,14 @@ function Home() {
     return classifyExcelTransaction(item, categories);
   }
   const transferPairKey = (a: number, b: number) => [a, b].sort((x, y) => x - y).join(":");
-  function confirmTransferPair(outgoingId: number, incomingId: number) {
+  function transactionsWithTransferPair(outgoingId: number, incomingId: number) {
     const pairId = "internal:" + transferPairKey(outgoingId, incomingId);
-    setTransactions((current) => current.map((item) =>
+    return transactions.map((item) =>
       item.id === outgoingId || item.id === incomingId ? { ...item, internalTransferPairId: pairId, categoryId: undefined, subcategoryId: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false } : item
-    ));
+    );
+  }
+  function confirmTransferPair(outgoingId: number, incomingId: number) {
+    commitWithUndo("Transferência vinculada.", { transactions: transactionsWithTransferPair(outgoingId, incomingId) });
   }
   function rejectTransferPair(outgoingId: number, incomingId: number) {
     setRejectedTransferPairs((current) => [...current, transferPairKey(outgoingId, incomingId)]);
