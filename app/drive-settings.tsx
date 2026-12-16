@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Category } from "./categories-manager";
 import type { Transaction } from "./transactions";
-import { parseNubankCsv, type CardEntry } from "./cards-manager";
-import { extractPdfItems, parseCaixaAppPdf, caixaPdfKey, type CaixaPdfResult } from "./lib/caixa-pdf";
-import { normalizeLoose } from "./lib/text";
+import type { CardEntry } from "./cards-manager";
+import { extractPdfItems, parseCaixaAppPdf } from "./lib/caixa-pdf";
+import { MAX_FILE_BYTES, buildKnown, decodeText, readBankFiles, stageCaixaPdf, stageNubankCsv, stageOfx, withNewIds, type ImportData, type ImportSummary as Summary } from "./lib/bank-import";
+
+export { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
 
 const CLIENT_ID = "268082285521-ibocgv8kmj8rsgvthd8svjlvp6cg8knm.apps.googleusercontent.com";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const TOKEN_KEY = "moneo-drive-token";
 
 type TokenResponse = { access_token?: string; expires_in?: number; error?: string; error_description?: string };
@@ -23,40 +23,11 @@ const ROOT_FOLDER = "FINANCEIRO";
 const YEAR_FOLDER = /^FINANCEIRO (20\d{2})$/;
 const BANKS = ["CAIXA", "INTER", "NUBANK"];
 
-/** Chave estável de um lançamento de extrato. Usada para não importar de novo nem ressuscitar o que foi descartado. */
-export function ofxImportKey(accountId: number, fitid: string) { return "ofx:" + accountId + "|" + fitid; }
-
-/**
- * A Caixa manda como identificador (FITID) só a hora da transação, que se repete entre dias,
- * e usa 000000 para todos os lançamentos automáticos (juros, correção, tarifas, abono).
- * O identificador passa a juntar data, número, valor e a ordem de repetição no arquivo.
- */
-export function caixaImportId(date: string, fitid: string, amountCents: number, occurrence: number) {
-  return date.replace(/-/g, "") + "-" + fitid + "-" + amountCents + "-" + occurrence;
-}
-/** Lançamentos da Caixa importados antes da mudança guardam só o número de 6 dígitos. */
-export const isLegacyCaixaId = (externalId: string | undefined) => Boolean(externalId && /^\d{6}$/.test(externalId));
 
 type DriveItem = { id: string; name: string; mimeType?: string; size?: string; modifiedTime?: string };
 type SourceFolder = { id: string; path: string; kind: "ofx" | "csv"; bank?: string };
 type FileKind = "ofx" | "csv" | "pdf";
 type DriveFile = { id: string; name: string; size?: string; modifiedTime?: string; path: string; kind: FileKind; bank?: string };
-type Summary = {
-  dryRun: boolean;
-  years: string[];
-  missingFolders: string[];
-  files: DriveFile[];
-  ofxNew: number;
-  ofxExisting: number;
-  ofxPending: number;
-  ofxDismissed: number;
-  emptyFiles: string[];
-  cardNew: number;
-  cardExisting: number;
-  problems: string[];
-  /** Nomes dos arquivos enviados à mão (vazio na varredura do Drive). */
-  sent?: string[];
-};
 
 class DriveAuthError extends Error {}
 
@@ -100,54 +71,9 @@ async function downloadText(token: string, file: DriveFile): Promise<string> {
   return decodeText(buffer);
 }
 
-/** Bancos brasileiros gravam OFX e CSV ora em UTF-8, ora em Windows-1252. */
-function decodeText(buffer: ArrayBuffer) {
-  const bytes = new Uint8Array(buffer);
-  const utf8 = new TextDecoder("utf-8").decode(bytes);
-  return utf8.includes("\uFFFD") ? new TextDecoder("windows-1252").decode(bytes) : utf8;
-}
-
-/** Código do banco (BANKID) no OFX para o nome da conta no MONEO. */
-const OFX_BANK_CODES: Record<number, string> = { 104: "CAIXA", 77: "INTER", 260: "NUBANK" };
-function ofxBankName(raw: string) {
-  const code = raw.match(/<BANKID>\s*(\d+)/i)?.[1];
-  return code ? OFX_BANK_CODES[Number(code)] : undefined;
-}
-
-type OfxEntry = { date: string; description: string; amount: number; fitid: string };
-function parseOfx(raw: string): OfxEntry[] {
-  const entries: OfxEntry[] = [];
-  const blocks = raw.match(/<STMTTRN\b[^>]*>[\s\S]*?(?:<\/STMTTRN>|(?=<STMTTRN\b)|$)/gi) || [];
-  const field = (block: string, tag: string) => {
-    const match = block.match(new RegExp("<" + tag + ">\\s*([^<\\r\\n]+)", "i"));
-    return match?.[1]?.trim() || "";
-  };
-  for (const block of blocks) {
-    const rawDate = field(block, "DTPOSTED");
-    const rawAmount = field(block, "TRNAMT").replace(/\s/g, "");
-    // Alguns OFX da Caixa usam ponto tanto para milhar quanto para decimal: 1.683.00.
-    // Aceitar apenas formatos numéricos conhecidos, sem arredondar valores ambíguos.
-    let normalizedAmount = rawAmount;
-    if (/^[+-]?\d{1,3}(?:\.\d{3})+\.\d{2}$/.test(rawAmount)) normalizedAmount = rawAmount.replace(/\./g, "").replace(/(\d{2})$/, ".$1");
-    else if (/^[+-]?\d{1,3}(?:\.\d{3})+,\d{2}$/.test(rawAmount)) normalizedAmount = rawAmount.replace(/\./g, "").replace(",", ".");
-    else if (/^[+-]?\d+,\d{1,2}$/.test(rawAmount)) normalizedAmount = rawAmount.replace(",", ".");
-    const amount = /^[+-]?\d+(?:\.\d{1,2})?$/.test(normalizedAmount) ? Number(normalizedAmount) : NaN;
-    const date = rawDate.slice(0, 8);
-    if (!/^\d{8}$/.test(date) || !Number.isFinite(amount) || !rawAmount) continue;
-    const description = field(block, "MEMO") || field(block, "NAME") || field(block, "TRNTYPE") || "Sem descrição";
-    entries.push({ date: date.slice(0, 4) + "-" + date.slice(4, 6) + "-" + date.slice(6, 8), description, amount, fitid: field(block, "FITID") });
-  }
-  return entries;
-}
 
 
-type Props = {
-  transactions: Transaction[];
-  pendingTransactions: Transaction[];
-  dismissedImportKeys: string[];
-  accounts: Array<{ id: number; name: string }>;
-  categories: Category[];
-  cardEntries: CardEntry[];
+type Props = ImportData & {
   onImport: (items: Transaction[]) => void;
   onPending: (items: Transaction[]) => void;
   onCardImport: (items: CardEntry[]) => void;
@@ -287,121 +213,13 @@ export default function DriveSettings(props: Props) {
     return { years: yearFolders.map((item) => item.name.replace("FINANCEIRO ", "")), missing, files };
   }
 
-  // O que já existe no MONEO: lançamentos, pendências e itens descartados ou excluídos por você.
-  function buildKnown(data: Props) {
-    const dismissed = new Set(data.dismissedImportKeys);
-    const caixaAccountId = data.accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === "CAIXA")?.id;
-    const knownIds = new Set<string>();
-    const knownDetails = new Set<string>();
-    // A descrição do PDF da Caixa traz "Tipo · Nome"; para comparar com o OFX vale só o tipo.
-    const detailKey = (accountId: number, date: string, type: string, cents: number, description: string) => [accountId, date, type, cents, normalizeLoose(description.split(" · ")[0])].join("|");
-    for (const item of [...data.transactions, ...data.pendingTransactions]) {
-      if (item.importHash) knownIds.add(item.importHash);
-      // Lançamentos convertidos em transferência mantêm o identificador do banco: não podem voltar como novos.
-      if (item.type === "transfer") {
-        if (item.externalId) { knownIds.add(ofxImportKey(item.fromAccountId, item.externalId)); knownIds.add(ofxImportKey(item.toAccountId, item.externalId)); }
-        if (isLegacyCaixaId(item.externalId)) for (const side of [item.fromAccountId, item.toAccountId]) if (side === caixaAccountId) knownIds.add(ofxImportKey(side, caixaImportId(item.date, item.externalId!, item.amountCents, 1)));
-        continue;
-      }
-      if (item.externalId) knownIds.add(ofxImportKey(item.accountId, item.externalId));
-      if (item.accountId === caixaAccountId && isLegacyCaixaId(item.externalId)) knownIds.add(ofxImportKey(item.accountId, caixaImportId(item.date, item.externalId!, item.amountCents, 1)));
-      knownDetails.add(detailKey(item.accountId, item.date, item.type, item.amountCents, item.description));
-    }
-    return { dismissed, caixaAccountId, knownIds, knownDetails, detailKey };
-  }
 
-  /** Lançamentos de um extrato em PDF da Caixa: sem identificador do banco, a chave é data, valor, descrição e ordem. */
-  function stageCaixaPdf(parsed: CaixaPdfResult, accountId: number, known: ReturnType<typeof buildKnown>, categories: Category[], result: Summary, staged: Transaction[], pending: Transaction[]) {
-    const occurrences = new Map<string, number>();
-    for (const entry of parsed.entries) {
-      const type = entry.amountCents >= 0 ? "income" : "expense";
-      const amountCents = Math.abs(entry.amountCents);
-      const base = entry.date + "|" + entry.amountCents + "|" + normalizeLoose(entry.description);
-      const occurrence = (occurrences.get(base) ?? 0) + 1;
-      occurrences.set(base, occurrence);
-      const key = caixaPdfKey(accountId, entry, occurrence);
-      if (known.dismissed.has(key)) { result.ofxDismissed++; continue; }
-      if (known.knownIds.has(key)) { result.ofxExisting++; continue; }
-      const details = known.detailKey(accountId, entry.date, type, amountCents, entry.description);
-      const category = categories.find((item) => item.type === type && item.name === "Outros") || categories.find((item) => item.type === type);
-      const draft: Transaction = {
-        id: 0, date: entry.date, type, accountId, amountCents, description: entry.description,
-        group: category?.name || "Outros", subcategory: category?.subcategories[0]?.name || "Outros",
-        categoryId: category?.id, subcategoryId: category?.subcategories[0]?.id,
-        source: "ofx", importHash: key,
-      };
-      // Igual a algo já lançado (por exemplo, vindo do OFX do mesmo mês): vai para Pendentes verificação.
-      if (known.knownDetails.has(details)) { pending.push(draft); result.ofxPending++; }
-      else { staged.push(draft); result.ofxNew++; }
-      known.knownIds.add(key);
-      known.knownDetails.add(details);
-    }
-  }
-
-  /** Lançamentos de um OFX de conta. Lança erro se o arquivo não for OFX ou vier lido pela metade. */
-  function stageOfx(raw: string, accountId: number, isCaixa: boolean, known: ReturnType<typeof buildKnown>, categories: Category[], result: Summary, staged: Transaction[], pending: Transaction[], label: string) {
-    const { dismissed, knownIds, knownDetails, detailKey } = known;
-    const account = { id: accountId };
-    const fallbackCategory = (type: "income" | "expense") => categories.find((item) => item.type === type && item.name === "Outros") || categories.find((item) => item.type === type);
-    if (!/<OFX>/i.test(raw)) throw new Error("não parece ser um OFX válido");
-    const entries = parseOfx(raw);
-    const blockCount = (raw.match(/<STMTTRN\b/gi) || []).length;
-    if (blockCount === 0) { result.emptyFiles.push(label); return; }
-    // Arquivo lido pela metade não entra: melhor nada do que um extrato incompleto.
-    if (entries.length !== blockCount) throw new Error("leitura incompleta (" + entries.length + " de " + blockCount + " movimentações)");
-    const occurrences = new Map<string, number>();
-    const caixaOccurrences = new Map<string, number>();
-    for (const original of entries) {
-      const type = original.amount >= 0 ? "income" : "expense";
-      const amountCents = Math.round(Math.abs(original.amount) * 100);
-      let entry = original;
-      if (isCaixa && original.fitid) {
-        const base = original.date + "|" + original.fitid + "|" + amountCents;
-        const occurrence = (caixaOccurrences.get(base) ?? 0) + 1;
-        caixaOccurrences.set(base, occurrence);
-        entry = { ...original, fitid: caixaImportId(original.date, original.fitid, amountCents, occurrence) };
-      }
-      const details = detailKey(account.id, entry.date, type, amountCents, entry.description);
-      let key: string;
-      if (entry.fitid) key = ofxImportKey(account.id, entry.fitid);
-      else {
-        const occurrence = (occurrences.get(details) ?? 0) + 1;
-        occurrences.set(details, occurrence);
-        key = "ofx-sem-id:" + details + "|" + occurrence;
-      }
-      if (dismissed.has(key)) { result.ofxDismissed++; continue; }
-      if (knownIds.has(key)) { result.ofxExisting++; continue; }
-      const category = fallbackCategory(type);
-      const draft: Transaction = {
-        id: 0, date: entry.date, type, accountId: account.id, amountCents, description: entry.description,
-        group: category?.name || "Outros", subcategory: category?.subcategories[0]?.name || "Outros",
-        categoryId: category?.id, subcategoryId: category?.subcategories[0]?.id,
-        source: "ofx", externalId: entry.fitid || undefined, importHash: key,
-      };
-      // Sem identificador do banco, ou igual a algo já lançado: vai para Pendentes verificação, nunca direto.
-      if (!entry.fitid || knownDetails.has(details)) { pending.push(draft); result.ofxPending++; }
-      else { staged.push(draft); result.ofxNew++; }
-      knownIds.add(key);
-      knownDetails.add(details);
-    }
-  }
-
-  /** Compras de uma fatura CSV do Nubank que ainda não estão no MONEO. */
-  function stageNubankCsv(text: string, knownCards: Set<string>, dismissed: Set<string>, result: Summary, cardAdditions: CardEntry[]) {
-    for (const item of parseNubankCsv(text)) {
-      if (knownCards.has(item.importKey) || dismissed.has(item.importKey)) { result.cardExisting++; continue; }
-      knownCards.add(item.importKey);
-      cardAdditions.push({ ...item, id: crypto.randomUUID() });
-      result.cardNew++;
-    }
-  }
-
-  function applyImport(staged: Transaction[], pending: Transaction[], cardAdditions: CardEntry[]) {
+  function applyImport(staged: Transaction[], pending: Transaction[], cardAdditions: CardEntry[], needsIds = true) {
     // Tudo é aplicado só no fim, de uma vez: uma falha no meio não deixa importação pela metade.
     const current = latest.current;
-    const baseId = Math.max(Date.now(), ...current.transactions.map((item) => item.id + 1), ...current.pendingTransactions.map((item) => item.id + 1));
-    if (staged.length) current.onImport(staged.map((item, index) => ({ ...item, id: baseId + index })));
-    if (pending.length) current.onPending(pending.map((item, index) => ({ ...item, id: baseId + staged.length + index })));
+    const ready = needsIds ? withNewIds(current, staged, pending) : { staged, pending };
+    if (ready.staged.length) current.onImport(ready.staged);
+    if (ready.pending.length) current.onPending(ready.pending);
     if (cardAdditions.length) current.onCardImport(cardAdditions);
   }
 
@@ -414,43 +232,10 @@ export default function DriveSettings(props: Props) {
     if (!files.length || running) return;
     setRunning(true); setSummary(null); setSummarySource("files"); setError("");
     try {
-      const data = latest.current;
-      const known = buildKnown(data);
-      const knownCards = new Set(data.cardEntries.map((entry) => entry.importKey));
-      const result: Summary = { dryRun: false, years: [], missingFolders: [], files: [], ofxNew: 0, ofxExisting: 0, ofxPending: 0, ofxDismissed: 0, emptyFiles: [], cardNew: 0, cardExisting: 0, problems: [], sent: files.map((file) => file.name) };
-      const staged: Transaction[] = [], pending: Transaction[] = [], cardAdditions: CardEntry[] = [];
-      const findAccount = (bank: string) => data.accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === bank);
-      for (let index = 0; index < files.length; index++) {
-        const file = files[index];
-        setProgress("Lendo " + (index + 1) + " de " + files.length + ": " + file.name);
-        try {
-          if (file.size > MAX_FILE_BYTES) throw new Error("arquivo acima de 5 MB");
-          const extension = file.name.toLowerCase().split(".").pop();
-          const buffer = await file.arrayBuffer();
-          if (extension === "pdf") {
-            const account = findAccount("CAIXA");
-            if (!account) throw new Error("nenhuma conta chamada Caixa no MONEO");
-            stageCaixaPdf(parseCaixaAppPdf(await extractPdfItems(buffer)), account.id, known, data.categories, result, staged, pending);
-            continue;
-          }
-          const text = decodeText(buffer);
-          if (/<OFX>/i.test(text)) {
-            if (/<CCSTMTRS>/i.test(text)) throw new Error("fatura de cartão em OFX ainda não é aceita; envie o CSV da fatura do Nubank");
-            const chosen = ofxAccountId === "" ? undefined : data.accounts.find((item) => item.id === ofxAccountId);
-            const bank = ofxBankName(text);
-            const account = chosen ?? (bank ? findAccount(bank) : undefined);
-            if (!account) throw new Error(bank ? "nenhuma conta chamada " + bank + " no MONEO; escolha a conta no campo ao lado" : "não deu para saber de que banco é; escolha a conta no campo ao lado e envie de novo");
-            stageOfx(text, account.id, account.name.toLocaleUpperCase("pt-BR") === "CAIXA", known, data.categories, result, staged, pending, file.name);
-            continue;
-          }
-          if (extension === "csv") { stageNubankCsv(text, knownCards, known.dismissed, result, cardAdditions); continue; }
-          throw new Error("formato não reconhecido; envie OFX, CSV do Nubank ou PDF da Caixa");
-        } catch (cause) {
-          result.problems.push(file.name + ": " + (cause instanceof Error ? cause.message : "erro de leitura"));
-        }
-      }
-      applyImport(staged, pending, cardAdditions);
-      setSummary(result);
+      const loaded = await Promise.all(files.map(async (file) => ({ name: file.name, buffer: file.size > MAX_FILE_BYTES ? new ArrayBuffer(MAX_FILE_BYTES + 1) : await file.arrayBuffer() })));
+      const read = await readBankFiles(loaded, latest.current, { ofxAccountId: ofxAccountId === "" ? undefined : ofxAccountId, onProgress: setProgress });
+      applyImport(read.staged, read.pending, read.cardAdditions, false);
+      setSummary(read.result);
     } catch (cause) {
       setError("Não foi possível importar: " + (cause instanceof Error ? cause.message : "erro de leitura") + ". Nada foi importado.");
     } finally {

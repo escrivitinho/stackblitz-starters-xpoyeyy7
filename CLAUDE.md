@@ -13,6 +13,7 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 
 ## Dados
 - Todo o estado é um JSON único na tabela `moneo_app_state`, gravado pela RPC `moneo_save_app_state` com controle de revisão (ver `app/page.tsx`, efeito do `cloudPayload`).
+- Caixa de entrada do Atalho do iPhone: tabelas `moneo_inbox` e `moneo_inbox_key` com funções em `supabase/caixa-de-entrada.sql` (já aplicado). O Atalho chama `moneo_inbox_put` com a chave gerada em Configurações; `app/lib/inbox.ts` importa ao abrir/voltar ao app e só apaga da caixa depois de gravado. A leitura dos arquivos (OFX, CSV Nubank, PDF Caixa) fica em `app/lib/bank-import.ts`, usada também pela Central de Importações e pelo Drive.
 - `app/lib/save-state.ts` diz se há gravação pendente; `app/lib/update-notice.tsx` recarrega a página sozinho quando sai versão nova e não há edição em andamento.
 
 ## Arquivos principais
