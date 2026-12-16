@@ -145,7 +145,7 @@ export default function UnifiedTransactions(props: Props) {
   const currentMonth = month ?? latestMonth;
   const [bank, setBank] = useState("Todos");
   const [origin, setOrigin] = useState<"todos" | "conta" | "cartao">("todos");
-  const [status, setStatus] = useState<"todos" | "a-tratar" | "concluido">("todos");
+  const [status, setStatus] = useState<"todos" | "a-tratar" | "concluido" | "ignorados">("todos");
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState<"origem" | "status" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -165,12 +165,15 @@ export default function UnifiedTransactions(props: Props) {
   const expenseByKey = useMemo(() => new Map(rows.filter((row) => !row.isIncome && !row.internal).map((row) => [targetKey(row), row])), [rows]);
   const banks = useMemo(() => Array.from(new Set([...accounts.map((a) => a.name), ...cardEntries.map((e) => bankOfCard(e.card))])).sort((a, b) => a.localeCompare(b, "pt-BR")), [accounts, cardEntries]);
 
+  // Em Ignorados aparecem vários meses e anos: a data ganha o ano.
+  const rowDate = (date: string) => status === "ignorados" ? dateLabel(date) + "/" + date.slice(2, 4) : dateLabel(date);
   const visible = rows.filter((row) => {
     if (focus) return row.kind === "conta" ? focus.transactionIds.includes(row.id as number) : focus.cardIds.includes(row.id as string);
-    if (!row.date.startsWith(currentMonth)) return false;
+    // Ignorados: de todos os meses, para achar de uma vez o que saiu dos relatórios.
+    if (status === "ignorados" ? !row.ignored : !row.date.startsWith(currentMonth)) return false;
     if (bank !== "Todos" && row.bank !== bank) return false;
     if (origin !== "todos" && row.kind !== origin) return false;
-    if (status !== "todos" && row.status !== status) return false;
+    if (status !== "todos" && status !== "ignorados" && row.status !== status) return false;
     if (search.trim() && !foldText(row.description + " " + row.group + " " + row.subcategory).includes(foldText(search.trim()))) return false;
     return true;
   });
@@ -245,12 +248,12 @@ export default function UnifiedTransactions(props: Props) {
               {([["todos", "Conta e cartão"], ["conta", "Conta"], ["cartao", "Cartão"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={origin === value} onClick={() => setOrigin(value)} className={chip(origin === value)}>{label}</button>)}
             </div>
             <div className="glass hidden gap-0.5 rounded-full p-1 md:flex" role="group" aria-label="Filtrar por situação">
-              {([["todos", "Todos"], ["a-tratar", "A conferir"], ["concluido", "Conferidos"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className={chip(status === value)}>{label}</button>)}
+              {([["todos", "Todos"], ["a-tratar", "A conferir"], ["concluido", "Conferidos"], ["ignorados", "Ignorados"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className={chip(status === value)}>{label}</button>)}
             </div>
             {/* Celular: origem e status recolhidos em dois botões */}
             {([
               ["origem", "Origem", origin, [["todos", "Todos"], ["conta", "Conta"], ["cartao", "Cartão"]], (value: string) => setOrigin(value as typeof origin)],
-              ["status", "Status", status, [["todos", "Todos"], ["a-tratar", "A conferir"], ["concluido", "Conferidos"]], (value: string) => setStatus(value as typeof status)],
+              ["status", "Status", status, [["todos", "Todos"], ["a-tratar", "A conferir"], ["concluido", "Conferidos"], ["ignorados", "Ignorados"]], (value: string) => setStatus(value as typeof status)],
             ] as const).map(([key, title, current, options, pick]) => {
               const active = current !== "todos";
               const label = options.find(([value]) => value === current)?.[1];
@@ -339,7 +342,8 @@ export default function UnifiedTransactions(props: Props) {
 
       {/* Lista */}
       <div className="surface p-2 md:p-3">
-        {visible.length === 0 ? <p className="px-3 py-10 text-center text-sm text-muted">Nenhum lançamento com esses filtros.</p> :
+        {status === "ignorados" && !focus && <p className="px-3 pb-2 pt-1 text-xs text-muted">Ignorados de todos os meses. Continuam no extrato, na fatura e no saldo, mas ficam fora de relatórios e totais. Para voltar a contar, abra o lançamento e toque em “Voltar a contar nos relatórios”, ou selecione vários.</p>}
+        {visible.length === 0 ? <p className="px-3 py-10 text-center text-sm text-muted">{status === "ignorados" ? "Nenhum lançamento ignorado." : "Nenhum lançamento com esses filtros."}</p> :
           <ul className="divide-y divide-line/60">
             {visible.map((row) => {
               const open = editing === row.key;
@@ -355,11 +359,11 @@ export default function UnifiedTransactions(props: Props) {
                   <div className="min-w-0 flex-1">
                   <div role={row.editable ? "button" : undefined} tabIndex={row.editable ? 0 : undefined} onClick={() => startEdit(row)} onKeyDown={(event) => { if (event.key === "Enter") startEdit(row); }}
                     className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3 md:grid-cols-[52px_minmax(0,1fr)_minmax(0,200px)_auto] md:items-center ${row.editable ? "cursor-pointer hover:bg-white/60" : ""} ${row.internal ? "opacity-70" : ""} ${row.ignored ? "opacity-60" : ""} rounded-[14px]`}>
-                    <span className="hidden text-xs tabular-nums text-muted md:block">{dateLabel(row.date)}</span>
+                    <span className="hidden text-xs tabular-nums text-muted md:block">{rowDate(row.date)}</span>
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium leading-snug text-ink">{row.description}</p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-                        <span className="md:hidden">{dateLabel(row.date)} ·</span>
+                        <span className="md:hidden">{rowDate(row.date)} ·</span>
                         <span className={`inline-flex items-center gap-1 ${row.kind === "cartao" ? "text-[#6b4fa3]" : ""}`}>{row.kind === "cartao" ? "▭" : "◦"} {row.origin}</span>
                         {row.group && <span className="basis-full md:hidden">{row.group + (row.subcategory ? " › " + row.subcategory : "")}</span>}
                       </p>
