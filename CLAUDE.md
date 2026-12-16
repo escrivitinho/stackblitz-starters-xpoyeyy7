@@ -16,6 +16,9 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 - Importação de arquivos: `app/lib/file-analysis.ts` reconhece OFX (conta e cartão) e CSV de qualquer banco e o PDF da Caixa, sugere o destino e importa depois que o usuário confere na Central de Importações (destino escolhido para cada tipo de arquivo gravado no estado em `importDestinations`, que vale em todos os aparelhos; a carga junta a memória antiga do `localStorage`). `app/lib/bank-import.ts` tem as chaves de duplicata e a leitura usada também pelo Drive. Cartões vêm do cadastro (`cards` no estado, `app/lib/cards.ts`, tela `app/card-registry.tsx` aberta em Cartões e no editor de cartões); `CardEntry.card` guarda o nome, e renomear no cadastro renomeia os lançamentos. Sem `cards` gravado, a carga começa com Nubank e Inter e inclui todo nome usado em lançamentos.
 - `app/lib/save-state.ts` diz se há gravação pendente; `app/lib/update-notice.tsx` recarrega a página sozinho quando sai versão nova e não há edição em andamento.
 
+## Desempenho
+- Extratos e Cartões mostram 100 por vez ("Mostrar mais 100") e a busca usa `useDeferredValue`. A casca (`app/page.tsx`) re-renderiza a cada toque em qualquer tela: cálculo sobre todos os lançamentos ali precisa de `useMemo`, e consulta de conferidos usa `lockedSet` (Set), nunca `lockedTransactionIds.includes` dentro de laço. `formatCents` reaproveita um único `Intl.NumberFormat`. Medido em 16/12/2026 com 6 mil lançamentos fictícios: trocar de tela 0,04 a 0,25 s, busca de Extratos cerca de 40 ms por letra.
+
 ## Arquivos principais
 - `app/page.tsx`: casca do app, navegação, estado, gravação, handlers. Tela Extratos fica aqui.
 - `app/unified-transactions.tsx`: tela Lançamentos (conta + cartão juntos), editor rápido, vínculo de reembolso.
@@ -31,6 +34,5 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 
 ## Ideias pendentes (só fazer se pedido)
 - Ler PDF e Excel de outros bancos (cada banco precisa de um exemplo).
-- Lista mais leve em Extratos e Cartões: mostrar 100 por vez com "Mostrar mais" e esperar uma pausa na digitação da busca (hoje montam mais de 6 mil elementos).
 - Formulário rápido "+" em Lançamentos; controle de "falta receber"; campo de reembolso no editor de Extratos.
 - Classificações: Royalties e Rendimentos conferidos em 16/12/2026, sem problema. Entradas em subcategoria "Reembolso" sem a marcação aparecem em Lançamentos num aviso (`app/reimbursement-review.tsx`) que vincula à despesa de mesmo valor. Pendente: 5 repasses de março com `categoryId` da despesa "Outros" em vez de Outros › Outras receitas de receita (não muda totais).

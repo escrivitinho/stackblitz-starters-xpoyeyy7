@@ -249,7 +249,9 @@ function Home() {
   const [bulkSubcategoryId, setBulkSubcategoryId] = useState("");
 
   const [reconciliationFilter, setReconciliationFilter] = useState<"all" | "open" | "locked">("all");
-  const isTransactionLocked = (id: number) => lockedTransactionIds.includes(id);
+  // Conjunto para consultas rápidas: com milhares de lançamentos, procurar na lista a cada linha travava o app.
+  const lockedSet = useMemo(() => new Set(lockedTransactionIds), [lockedTransactionIds]);
+  const isTransactionLocked = (id: number) => lockedSet.has(id);
   function pairSelectedAsTransfer() { pairAsTransfer(selectedTransactionIds); }
   function pairAsTransfer(pairIds: number[]) {
     if (pairIds.length !== 2) { notify("Selecione exatamente dois lançamentos: uma saída e uma entrada."); return; }
@@ -484,24 +486,32 @@ function Home() {
   function rejectTransferPair(outgoingId: number, incomingId: number) {
     setRejectedTransferPairs((current) => [...current, transferPairKey(outgoingId, incomingId)]);
   }
-  const transferSuggestions = transactions
-    .filter((item) => item.type === "expense" && !item.internalTransferPairId && /transfer[eê]ncia|\bpix\b|ted|doc/i.test(item.description))
-    .flatMap((outgoing) => {
-      if (outgoing.type !== "expense") return [];
-      const candidates = transactions.filter((incoming) =>
-        incoming.type === "income" && !incoming.internalTransferPairId && incoming.accountId !== outgoing.accountId &&
-        incoming.amountCents === outgoing.amountCents &&
-        Math.abs(Date.parse(incoming.date + "T12:00:00Z") - Date.parse(outgoing.date + "T12:00:00Z")) <= 3 * 86400000 &&
-        /transfer[eê]ncia|\bpix\b|ted|doc/i.test(incoming.description)
-      );
-      return candidates.length === 1 && candidates[0].type === "income" ? [{ outgoing, incoming: candidates[0] }] : [];
-    })
-    .filter(({ outgoing, incoming }) => !rejectedTransferPairs.includes(transferPairKey(outgoing.id, incoming.id)) && transactions.filter((item) =>
-      item.type === "expense" && !item.internalTransferPairId && item.accountId !== incoming.accountId &&
-      item.amountCents === incoming.amountCents &&
-      Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(incoming.date + "T12:00:00Z")) <= 3 * 86400000 &&
-      /transfer[eê]ncia|\bpix\b|ted|doc/i.test(item.description)
-    ).length === 1);
+  // Pares de Pix/TED entre suas contas: indexados por valor, e só recalculados quando os lançamentos mudam.
+  const transferSuggestions = useMemo(() => {
+    const isTransferText = (text: string) => /transfer[eê]ncia|\bpix\b|ted|doc/i.test(text);
+    const day = (date: string) => Date.parse(date + "T12:00:00Z");
+    const near = (a: string, b: string) => Math.abs(day(a) - day(b)) <= 3 * 86400000;
+    const byAmount = (type: "income" | "expense") => {
+      const map = new Map<number, Transaction[]>();
+      for (const item of transactions) if (item.type === type && !item.internalTransferPairId && isTransferText(item.description)) map.set(item.amountCents, [...(map.get(item.amountCents) ?? []), item]);
+      return map;
+    };
+    const incomes = byAmount("income"), expenses = byAmount("expense");
+    const rejected = new Set(rejectedTransferPairs);
+    const out: { outgoing: Extract<Transaction, { type: "expense" }>; incoming: Extract<Transaction, { type: "income" }> }[] = [];
+    for (const list of Array.from(expenses.values())) for (const outgoing of list) {
+      if (outgoing.type !== "expense") continue;
+      const candidates = (incomes.get(outgoing.amountCents) ?? []).filter((incoming) => incoming.type === "income" && incoming.accountId !== outgoing.accountId && near(incoming.date, outgoing.date));
+      if (candidates.length !== 1 || candidates[0].type !== "income") continue;
+      const incoming = candidates[0];
+      if (rejected.has(transferPairKey(outgoing.id, incoming.id))) continue;
+      if ((expenses.get(incoming.amountCents) ?? []).filter((item) => item.type === "expense" && item.accountId !== incoming.accountId && near(item.date, incoming.date)).length !== 1) continue;
+      out.push({ outgoing, incoming });
+    }
+    // Mesma ordem de antes: a dos lançamentos.
+    const order = new Map(transactions.map((item, index) => [item.id, index]));
+    return out.sort((a, b) => order.get(a.outgoing.id)! - order.get(b.outgoing.id)!);
+  }, [transactions, rejectedTransferPairs]);
 
   const [transactionColumnFilters, setTransactionColumnFilters] = useState({ date: "", description: "", category: "", amount: "" });
   const [transactionSearch, setTransactionSearch] = useState("");
@@ -541,13 +551,25 @@ function Home() {
   const deferredTransactionSearch = useDeferredValue(transactionSearch);
   // Lista mais leve: 100 por vez; qualquer mudança de filtro, busca ou ordem volta para os primeiros 100.
   const [extratosLimit, setExtratosLimit] = useState({ key: "", count: 100 });
-  const filteredTransactions = transactions.filter((item) =>
-    (!reportFocus || reportFocus.transactionIds.includes(item.id)) &&
-    (reconciliationFilter === "all" || (reconciliationFilter === "locked" ? lockedTransactionIds.includes(item.id) : !lockedTransactionIds.includes(item.id))) &&
+  // Texto de busca de cada lançamento, montado uma vez quando os lançamentos ou as categorias mudam (não a cada letra).
+  const transactionSearchText = useMemo(() => {
+    const byId = new Map(categories.map((c) => [c.id, c]));
+    return new Map(transactions.map((item) => {
+      const category = item.categoryId ? byId.get(item.categoryId) : undefined;
+      return [item.id, normalizeKey([item.displayDescription || item.description, item.description, category?.name || item.group, category?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory, item.paidFor, displayDate(item.date), formatCents(Math.abs(item.amountCents))].filter(Boolean).join(" "))];
+    }));
+  }, [transactions, categories]);
+  const filteredTransactions = useMemo(() => {
+  const focusIds = reportFocus ? new Set(reportFocus.transactionIds) : null;
+  const searchText = transactionSearchText;
+  const searchWords = deferredTransactionSearch.trim() ? normalizeKey(deferredTransactionSearch.trim()).split(/\s+/) : [];
+  return transactions.filter((item) =>
+    (!focusIds || focusIds.has(item.id)) &&
+    (reconciliationFilter === "all" || (reconciliationFilter === "locked" ? lockedSet.has(item.id) : !lockedSet.has(item.id))) &&
     (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!item.categoryId || !item.subcategoryId || normalizeKey(item.group) === "outros" || normalizeKey(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
     (!transactionMonthFilter || item.date.startsWith(transactionMonthFilter)) &&
     // Pesquisa única, igual à dos cartões: descrição, categoria, subcategoria, data (DD/MM) e valor, todas as palavras.
-    (!deferredTransactionSearch.trim() || (() => { const category = categories.find(c => c.id === item.categoryId); const haystack = normalizeKey([item.displayDescription || item.description, item.description, category?.name || item.group, category?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory, item.paidFor, displayDate(item.date), formatCents(Math.abs(item.amountCents))].filter(Boolean).join(" ")); return normalizeKey(deferredTransactionSearch.trim()).split(/\s+/).every(word => haystack.includes(word)); })()) &&
+    (!searchWords.length || searchWords.every(word => (searchText.get(item.id) ?? "").includes(word))) &&
     (!transactionColumnFilters.date || displayDate(item.date).toLocaleLowerCase("pt-BR").includes(transactionColumnFilters.date.toLocaleLowerCase("pt-BR")) || item.date.includes(transactionColumnFilters.date)) &&
     (!transactionColumnFilters.description || normalizeKey(item.displayDescription || item.description).includes(normalizeKey(transactionColumnFilters.description))) &&
     (!transactionColumnFilters.category || normalizeKey([categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ")).includes(normalizeKey(transactionColumnFilters.category))) &&
@@ -555,9 +577,12 @@ function Home() {
   ).sort((a, b) => {
     const direction = transactionSortDirection === "asc" ? 1 : -1;
     if (transactionSort === "amount") return (a.amountCents - b.amountCents || a.id - b.id) * direction;
-    const value = (item: Transaction) => transactionSort === "date" ? item.date : transactionSort === "description" ? (item.displayDescription || item.description) : [categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ");
+    // Data AAAA-MM-DD compara direto como texto, bem mais rápido que a comparação por idioma.
+    if (transactionSort === "date") return (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id) * direction;
+    const value = (item: Transaction) => transactionSort === "description" ? (item.displayDescription || item.description) : [categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ");
     return (value(a).localeCompare(value(b), "pt-BR", { sensitivity: "base" }) || a.id - b.id) * direction;
   });
+  }, [transactions, transactionSearchText, reportFocus, reconciliationFilter, lockedSet, transactionTypeFilter, transactionMonthFilter, deferredTransactionSearch, categories, transactionColumnFilters, transactionSort, transactionSortDirection]);
   const extratosKey = [reportFocus?.label, reconciliationFilter, transactionTypeFilter, transactionMonthFilter, deferredTransactionSearch, JSON.stringify(transactionColumnFilters), transactionSort, transactionSortDirection].join("|");
   const extratosShown = extratosLimit.key === extratosKey ? extratosLimit.count : 100;
 
@@ -777,7 +802,7 @@ const accountsWithBalance = accounts.filter(
 
 
   // Resumo de Extratos: só o que está na lista (filtros, mês e busca valem também para os totais).
-  const totals = calculateTransactionTotals(filteredTransactions);
+  const totals = useMemo(() => calculateTransactionTotals(filteredTransactions), [filteredTransactions]);
   // Investimentos com valor atual informado (os que aguardam movimentações ainda não têm saldo).
   const investedCents = investments.reduce((sum, item) => sum + (item.awaitingMovements ? 0 : item.currentCents), 0);
   // Relatórios: extratos + compras do cartão (o pagamento da fatura continua como transferência, sem contar duas vezes).

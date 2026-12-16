@@ -22,11 +22,10 @@ export function parseMoneyToCents(value: string): number {
     throw new Error("O valor informado é muito alto.");
   }
 return valueInCents === 0 ? 0 : valueInCents;}
+// Um formatador só, reaproveitado: criar um novo a cada valor deixava listas e buscas lentas.
+const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 export function formatCents(cents: number): string {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  }).format(cents / 100);
+  return BRL.format(cents / 100);
 }
 
 /** Valor formatado, ou aviso quando o saldo inicial ainda não foi informado. */

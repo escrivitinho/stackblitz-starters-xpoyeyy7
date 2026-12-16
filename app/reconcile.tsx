@@ -88,6 +88,7 @@ function isCandidate(manual: ReconcileItem, imported: ReconcileItem) {
  */
 export function buildReconcileItems(transactions: Transaction[], cardEntries: CardEntry[], accounts: Account[], lockedTransactionIds: number[]) {
   const manualItems: ReconcileItem[] = [], importedItems: ReconcileItem[] = [], settledItems: ReconcileItem[] = [];
+  const lockedSet = new Set(lockedTransactionIds);
   const accountName = (id: number) => accounts.find((item) => item.id === id)?.name;
   const transferItem = (key: string, id: number, date: string, description: string, amountCents: number, from: number, to: number, transferIds?: number[]): ReconcileItem | null => {
     const fromName = accountName(from), toName = accountName(to);
@@ -122,7 +123,7 @@ export function buildReconcileItems(transactions: Transaction[], cardEntries: Ca
     const item: ReconcileItem = { kind: "conta", id: t.id, key: "t" + t.id, date: t.date, description: t.displayDescription || t.description, amountCents: t.amountCents, type: t.type,
       side: "a:" + t.accountId, sideLabel: "Conta " + account, banks: [account], categoryId: t.categoryId, subcategoryId: t.subcategoryId, paidFor: t.paidFor };
     if (t.source === "manual") manualItems.push({ ...item, ignored: t.ignored });
-    else if (!lockedTransactionIds.includes(t.id)) importedItems.push(item);
+    else if (!lockedSet.has(t.id)) importedItems.push(item);
     else settledItems.push({ ...item, settled: true });
   }
   for (const e of cardEntries) {

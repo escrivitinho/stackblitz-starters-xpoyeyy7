@@ -96,8 +96,9 @@ export default function UnifiedTransactions(props: Props) {
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
+    const lockedSet = new Set(lockedTransactionIds);
     for (const t of transactions) {
-      const locked = lockedTransactionIds.includes(t.id);
+      const locked = lockedSet.has(t.id);
       if (t.type === "transfer") {
         const sideName = (id: number) => accounts.find((a) => a.id === id)?.name ?? (id === THIRD_PARTY_ACCOUNT_ID ? THIRD_PARTY_LABEL : "?");
         const from = sideName(t.fromAccountId);
