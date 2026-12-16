@@ -14,6 +14,7 @@ import { todayISO, displayDate } from "./lib/dates";
 
 import CardsManager, { GlassSelect, type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
+import { sanitizeCards, invoiceDate, cardColor, type CreditCard } from "./lib/cards";
 import DriveSettings from "./drive-settings";
 import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
 import MonthInput from "./lib/month-input";
@@ -418,6 +419,7 @@ function Home() {
   }
 
   const [cardEntries, setCardEntries] = useState<CardEntry[]>([]);
+  const [cards, setCards] = useState<CreditCard[]>(() => sanitizeCards(undefined, []));
   const [pendingTransactions, setPendingTransactions] = useState<Transaction[]>([]);
   const [transactionTab, setTransactionTab] = useState<"all" | "pending" | "transfers">("all");
   const [transactionTypeFilter, setTransactionTypeFilter] = useState<"all" | "income" | "expense" | "transfer" | "uncategorized">("all");
@@ -660,7 +662,9 @@ function Home() {
     setTransactions(migratedTransactions);
     setLockedTransactionIds(Array.isArray(stored.lockedTransactionIds) ? (stored.lockedTransactionIds as unknown[]).filter((id): id is number => typeof id === "number") : []);
     setDescriptionRules(Array.isArray(stored.descriptionRules) ? stored.descriptionRules as DescriptionRule[] : []);
-    setCardEntries(Array.isArray(stored.cardEntries) ? stored.cardEntries as CardEntry[] : []);
+    const loadedCardEntries = Array.isArray(stored.cardEntries) ? stored.cardEntries as CardEntry[] : [];
+    setCardEntries(loadedCardEntries);
+    setCards(sanitizeCards(stored.cards, loadedCardEntries.map((entry) => entry.card)));
     setPendingTransactions(Array.isArray(stored.pendingTransactions) ? stored.pendingTransactions as Transaction[] : []);
     setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
     setFamilyAssumptions(sanitizeFamilyAssumptions(stored.familyAssumptions));
@@ -687,7 +691,7 @@ function Home() {
     }
   }
 
-  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{})});
+  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,cards,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{})});
   const cloud = useCloudState({ token: cloudToken, payload: cloudPayload, applyLoaded: applyLoadedState, onSaved: afterCloudSave });
   const { loaded: storageLoaded, status: cloudStatus, setStatus: setCloudStatus, error: cloudError, blocked: cloudBlocked } = cloud;
 
@@ -723,6 +727,7 @@ function Home() {
   const [transactionError, setTransactionError] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"debit" | "credit">("debit");
   const [selectedCreditCard, setSelectedCreditCard] = useState<CardEntry["card"]>("Nubank Crédito");
+  const creditCard = cards.find((card) => card.name === selectedCreditCard) ?? cards[0];
   const [installmentCount, setInstallmentCount] = useState(1);
   const [invoiceCompetenceOverride, setInvoiceCompetenceOverride] = useState("");
   const [isInstallment, setIsInstallment] = useState(false);
@@ -877,7 +882,7 @@ const accountsWithBalance = accounts.filter(
       const validCardEntries = data.cardEntries === undefined || (Array.isArray(data.cardEntries) && data.cardEntries.every((item: unknown) => {
         if (!item || typeof item !== "object") return false;
         const c = item as Record<string, unknown>;
-        return typeof c.id === "string" && ["Nubank Crédito", "Inter Crédito"].includes(String(c.card)) &&
+        return typeof c.id === "string" && typeof c.card === "string" && c.card.trim() !== "" &&
           typeof c.date === "string" && typeof c.description === "string" &&
           typeof c.amountCents === "number" && Number.isSafeInteger(c.amountCents) && typeof c.importKey === "string";
       }));
@@ -909,6 +914,7 @@ const accountsWithBalance = accounts.filter(
         categories: restoredCategories,
         descriptionRules: (data.descriptionRules ?? []) as DescriptionRule[],
         cardEntries: (data.cardEntries ?? []) as CardEntry[],
+        cards: sanitizeCards(data.cards, ((data.cardEntries ?? []) as CardEntry[]).map((entry) => entry.card)),
         pendingTransactions: (data.pendingTransactions ?? []) as Transaction[],
         rejectedTransferPairs: (data.rejectedTransferPairs ?? []) as string[],
         lockedTransactionIds: (data.lockedTransactionIds ?? []) as number[],
@@ -925,6 +931,7 @@ const accountsWithBalance = accounts.filter(
       setTransactions(restored.transactions);
       setDescriptionRules(restored.descriptionRules);
       setCardEntries(restored.cardEntries);
+      setCards(restored.cards);
       setPendingTransactions(restored.pendingTransactions);
       setRejectedTransferPairs(restored.rejectedTransferPairs);
       setLockedTransactionIds(restored.lockedTransactionIds);
@@ -1201,10 +1208,10 @@ if (amountCents <= 0) {
       const remainder = amountCents % installments;
       const category = resolvedCategories.find((item) => item.type === "expense" && normalizeKey(item.name) === normalizeKey(transactionGroup));
       const created: CardEntry[] = Array.from({ length: installments }, (_, index) => ({
-        id: crypto.randomUUID(), card: selectedCreditCard,
+        id: crypto.randomUUID(), card: creditCard?.name ?? selectedCreditCard,
         purchaseDate: transactionDate,
         paidFor: paidFor.trim() || undefined,
-        date: new Date(Date.UTC(year, month - 1 + index, selectedCreditCard === "Inter Crédito" ? 7 : 8)).toISOString().slice(0, 10),
+        date: invoiceDate(creditCard, year, month - 1 + index),
         description: transactionDescription.trim() + (installments > 1 ? " - Parcela " + (index + 1) + "/" + installments : ""),
         amountCents: base + (index < remainder ? 1 : 0),
         importKey: "manual-card:" + groupId + ":" + (index + 1),
@@ -1427,10 +1434,10 @@ if (amountCents <= 0) {
                   <div className="mb-5 space-y-2">
                     <span className="text-xs font-medium text-muted">{transactionType === "expense" && paymentMethod === "credit" ? "Cartão" : "Conta"}</span>
                     <div className="flex flex-wrap justify-center gap-3">
-                      {(transactionType === "expense" && paymentMethod === "credit" ? (["Nubank Crédito", "Inter Crédito"] as CardEntry["card"][]) : [...accounts].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((account) => account.name)).map((name, index) => {
+                      {(transactionType === "expense" && paymentMethod === "credit" ? cards.map((card) => card.name) : [...accounts].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((account) => account.name)).map((name, index) => {
                         const account = transactionType === "expense" && paymentMethod === "credit" ? null : accounts.find((item) => item.name === name);
-                        const selected = account ? transactionAccount === String(account.id) : selectedCreditCard === name;
-                        const tone = name.toLowerCase().includes("nubank") ? "violet" : name.toLowerCase().includes("inter") ? "orange" : name.toLowerCase().includes("caixa") ? "sky" : "teal";
+                        const selected = account ? transactionAccount === String(account.id) : creditCard?.name === name;
+                        const tone = !account ? cardColor(cards, name).tone : name.toLowerCase().includes("nubank") ? "violet" : name.toLowerCase().includes("inter") ? "orange" : name.toLowerCase().includes("caixa") ? "sky" : "teal";
                         const palette = {
                           violet: selected ? "border-violet-400/80 bg-violet-200/75 text-violet-950 shadow-[0_6px_22px_rgba(139,92,246,0.18)]" : "border-violet-200/80 bg-violet-100/55 text-violet-800",
                           orange: selected ? "border-orange-400/80 bg-orange-200/75 text-orange-950 shadow-[0_6px_22px_rgba(249,115,22,0.18)]" : "border-orange-200/80 bg-orange-100/55 text-orange-800",
@@ -2478,12 +2485,12 @@ if (amountCents <= 0) {
         )}
 
         {active === "Lançamentos · Cartões" && (
-          <CardsManager entries={cardEntries} onChange={setCardEntries} onUndoableChange={(next, message) => commitWithUndo(message, { cards: next })} categories={categories} onCategoriesChange={setCategories}
+          <CardsManager entries={cardEntries} onChange={setCardEntries} onUndoableChange={(next, message) => commitWithUndo(message, { cards: next })} categories={categories} onCategoriesChange={setCategories} cards={cards} onCardsChange={(nextCards, nextEntries) => { setCards(nextCards); if (nextEntries) setCardEntries(nextEntries); }}
             focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />} />
         )}
-        {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} />}
+        {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} cards={cards} onCardsChange={(nextCards, nextEntries) => { setCards(nextCards); if (nextEntries) setCardEntries(nextEntries); }} />}
 
-        {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries}
+        {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries} cards={cards}
           onImport={addImportedTransactions} onCardImport={addImportedCards} onPending={addPendingTransactions} />}
         {active === "Categorias" && (
           <div className="space-y-5">

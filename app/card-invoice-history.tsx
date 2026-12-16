@@ -1,9 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import type { CardEntry } from "./cards-manager";
+import CardRegistry from "./card-registry";
+import { swatchStyle, type CreditCard } from "./lib/cards";
 import { formatCents } from "./lib/money";
-
-const cards: CardEntry["card"][] = ["Nubank Crédito", "Inter Crédito"];
 
 function invoiceTotal(entries: CardEntry[]): number {
   return entries.reduce((total, entry) => {
@@ -19,19 +20,24 @@ function monthLabel(month: string): string {
   });
 }
 
-export default function CardInvoiceHistory({ entries }: { entries: CardEntry[] }) {
+export default function CardInvoiceHistory({ entries, cards, onCardsChange }: { entries: CardEntry[]; cards: CreditCard[]; onCardsChange: (cards: CreditCard[], entries?: CardEntry[]) => void }) {
+  const [showRegistry, setShowRegistry] = useState(false);
   return (
     <div className="space-y-6">
       <div className="surface p-6">
-        <h3 className="text-xl font-semibold text-ink">Histórico de faturas</h3>
-        <p className="mt-2 text-sm text-subtle">Acompanhe os valores mensais de cada cartão. Para visualizar e classificar compras, acesse Lançamentos → Cartões.</p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1"><h3 className="text-xl font-semibold text-ink">Histórico de faturas</h3>
+          <p className="mt-2 text-sm text-subtle">Acompanhe os valores mensais de cada cartão. Para visualizar e classificar compras, acesse Lançamentos → Cartões.</p></div>
+          <button type="button" aria-expanded={showRegistry} onClick={() => setShowRegistry((current) => !current)} className="self-start rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90">Cadastro de cartões</button>
+        </div>
       </div>
-      {cards.map((card) => {
+      {showRegistry && <CardRegistry cards={cards} entries={entries} onChange={onCardsChange} onClose={() => setShowRegistry(false)} />}
+      {cards.map(({ name: card, color }) => {
         const cardEntries = entries.filter((entry) => entry.card === card && /^\d{4}-\d{2}/.test(entry.date));
         const months = Array.from(new Set(cardEntries.map((entry) => entry.date.slice(0, 7)))).sort().reverse();
         return (
           <section key={card} className="surface p-5 sm:p-6">
-            <h3 className="mb-4 text-lg font-semibold text-ink">{card}</h3>
+            <h3 className="mb-4 flex items-center gap-2.5 text-lg font-semibold text-ink"><span aria-hidden="true" className="h-5 w-8 rounded-[5px]" style={swatchStyle(color)} />{card}</h3>
             {months.length ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {months.map((month) => {

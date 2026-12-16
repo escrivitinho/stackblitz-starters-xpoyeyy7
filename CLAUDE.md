@@ -13,7 +13,7 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 
 ## Dados
 - Todo o estado é um JSON único na tabela `moneo_app_state`, gravado pela RPC `moneo_save_app_state` com controle de revisão (ver `app/page.tsx`, efeito do `cloudPayload`).
-- Importação de arquivos: `app/lib/file-analysis.ts` reconhece OFX (conta e cartão) e CSV de qualquer banco e o PDF da Caixa, sugere o destino e importa depois que o usuário confere na Central de Importações (destinos lembrados em `localStorage`). `app/lib/bank-import.ts` tem as chaves de duplicata e a leitura usada também pelo Drive. Cartões ainda são fixos: "Nubank Crédito" e "Inter Crédito".
+- Importação de arquivos: `app/lib/file-analysis.ts` reconhece OFX (conta e cartão) e CSV de qualquer banco e o PDF da Caixa, sugere o destino e importa depois que o usuário confere na Central de Importações (destinos lembrados em `localStorage`). `app/lib/bank-import.ts` tem as chaves de duplicata e a leitura usada também pelo Drive. Cartões vêm do cadastro (`cards` no estado, `app/lib/cards.ts`, tela `app/card-registry.tsx` aberta em Cartões e no editor de cartões); `CardEntry.card` guarda o nome, e renomear no cadastro renomeia os lançamentos. Sem `cards` gravado, a carga começa com Nubank e Inter e inclui todo nome usado em lançamentos.
 - `app/lib/save-state.ts` diz se há gravação pendente; `app/lib/update-notice.tsx` recarrega a página sozinho quando sai versão nova e não há edição em andamento.
 
 ## Arquivos principais
@@ -29,7 +29,8 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 - Reembolso: receita com `reimbursesId` = `"t:<id>"` (despesa de conta) ou `"c:<id>"` (compra no cartão).
 
 ## Ideias pendentes (só fazer se pedido)
-- Cadastro de cartões (hoje só Nubank e Inter, fixos no código e na carga); ler PDF e Excel de outros bancos (cada banco precisa de um exemplo).
+- Ler PDF e Excel de outros bancos (cada banco precisa de um exemplo).
+- Tela Lançamentos · Cartões transborda 16 px na largura no computador (cabeçalho da lista).
 - Lista mais leve em Extratos e Cartões: mostrar 100 por vez com "Mostrar mais" e esperar uma pausa na digitação da busca (hoje montam mais de 6 mil elementos).
 - Formulário rápido "+" em Lançamentos; controle de "falta receber"; campo de reembolso no editor de Extratos.
 - Corrigir classificações vistas no relatório (Royalties duplicado, Rendimentos espalhados, Outros › Reembolso contado como receita).

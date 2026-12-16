@@ -5,6 +5,7 @@ import {
   MAX_FILE_BYTES, buildKnown, decodeText, emptySummary, ofxImportKey, parseOfx, stageCaixaPdf, stageNubankCsv, stageOfx, withNewIds,
   type ImportData, type ImportSummary,
 } from "./bank-import";
+import { nubankCard, type CreditCard } from "./cards";
 import { foldText, normalizeLoose } from "./text";
 import { parseLooseAmount } from "./money";
 
@@ -18,7 +19,6 @@ import { parseLooseAmount } from "./money";
  * A escolha de destino de cada tipo de arquivo fica lembrada neste aparelho.
  */
 
-export const CARDS: CardEntry["card"][] = ["Nubank Crédito", "Inter Crédito"];
 
 /** Destino de um arquivo: "a:<id da conta>" ou "c:<nome do cartão>". */
 export type Destination = string;
@@ -78,10 +78,11 @@ function accountForBank(code: number | undefined, accounts: ImportData["accounts
   const found = accounts.filter((account) => bank.aliases.some((alias) => words(account.name).includes(" " + alias + " ")));
   return found.length === 1 ? found[0] : undefined;
 }
-function cardForText(text: string) {
+/** O cartão cadastrado cujo banco (ou primeira palavra do nome) aparece no texto. Só se houver um. */
+function cardForText(text: string, cards: CreditCard[]) {
   const folded = words(text);
-  const found = CARDS.filter((card) => folded.includes(" " + card.split(" ")[0].toLowerCase() + " "));
-  return found.length === 1 ? found[0] : undefined;
+  const found = cards.filter((card) => [card.bank, card.name.split(" ")[0]].some((term) => { const w = words(term).trim(); return w.length > 1 && folded.includes(" " + w + " "); }));
+  return found.length === 1 ? found[0].name : undefined;
 }
 
 // ---------- Memória dos destinos (neste aparelho) ----------
@@ -204,7 +205,15 @@ export function parseGenericCsv(text: string): { rows: Row[]; header: string[] }
 }
 
 /** Lê o arquivo e diz o que é, sem importar nada. */
-export async function analyzeFile(name: string, buffer: ArrayBuffer, accounts: ImportData["accounts"]): Promise<FileAnalysis> {
+export async function analyzeFile(name: string, buffer: ArrayBuffer, accounts: ImportData["accounts"], cards: CreditCard[]): Promise<FileAnalysis> {
+  const analysis = await analyzeRaw(name, buffer, accounts, cards);
+  // Um destino lembrado pode ter sido excluído ou renomeado depois.
+  const s = analysis.suggestion;
+  if (s && !(s.startsWith("a:") ? accounts.some((a) => accountDestination(a.id) === s) : cards.some((c) => cardDestination(c.name) === s))) analysis.suggestion = undefined;
+  return analysis;
+}
+
+async function analyzeRaw(name: string, buffer: ArrayBuffer, accounts: ImportData["accounts"], cards: CreditCard[]): Promise<FileAnalysis> {
   const memory = readMemory();
   const fail = (error: string, label = "Arquivo não reconhecido"): FileAnalysis => ({ name, label, detail: "", accepts: "none", format: "erro", error });
   try {
@@ -230,7 +239,7 @@ export async function analyzeFile(name: string, buffer: ArrayBuffer, accounts: I
       if (/<CCSTMTRS>/i.test(text)) {
         const org = text.match(/<ORG>\s*([^<\r\n]+)/i)?.[1]?.trim() ?? "";
         const fingerprint = "ofx-cartao:" + org + "|" + accountId.slice(-4);
-        const card = cardForText(org);
+        const card = cardForText(org, cards);
         return { name, format: "ofx-cartao", label: "Fatura de cartão (OFX)" + (org ? " · " + org : "") + (accountId ? " · final " + accountId.slice(-4) : ""), detail: describeRows(rows), accepts: "card", raw: text, rows,
           fingerprint, suggestion: memory[fingerprint] ?? (card ? cardDestination(card) : undefined) };
       }
@@ -243,7 +252,7 @@ export async function analyzeFile(name: string, buffer: ArrayBuffer, accounts: I
     }
     if (/^﻿?\s*date\s*,\s*title\s*,\s*amount/i.test(text)) {
       const rows = parseGenericCsv(text).rows;
-      return { name, format: "csv-nubank-cartao", label: "Fatura do Nubank (CSV)", detail: describeRows(rows), accepts: "card", raw: text, rows, fingerprint: "csv-nubank-cartao", suggestion: cardDestination("Nubank Crédito") };
+      return { name, format: "csv-nubank-cartao", label: "Fatura do Nubank (CSV)", detail: describeRows(rows), accepts: "card", raw: text, rows, fingerprint: "csv-nubank-cartao", suggestion: memory["csv-nubank-cartao"] ?? (nubankCard(cards) ? cardDestination(nubankCard(cards)!.name) : undefined) };
     }
     if (/[;,\t]/.test(text.slice(0, 2000))) {
       const { rows, header } = parseGenericCsv(text);
@@ -347,10 +356,10 @@ export function importAnalyzed(items: Array<{ analysis: FileAnalysis; destinatio
         else throw new Error("este arquivo é de cartão, escolha um cartão");
       } else {
         const card = destination.slice(2) as CardEntry["card"];
-        if (!CARDS.includes(card)) throw new Error("cartão não encontrado");
+        if (!data.cards.some((item) => item.name === card)) throw new Error("cartão não encontrado");
         target = card;
         // O CSV do Nubank mantém as chaves de sempre, para não duplicar o que já veio dele.
-        if (analysis.format === "csv-nubank-cartao" && card === "Nubank Crédito") stageNubankCsv(analysis.raw!, knownCards, known.dismissed, result, cardAdditions);
+        if (analysis.format === "csv-nubank-cartao" && card === nubankCard(data.cards)?.name) stageNubankCsv(analysis.raw!, knownCards, known.dismissed, result, cardAdditions, card);
         else if (analysis.format === "ofx-cartao" || analysis.format === "csv" || analysis.format === "csv-nubank-cartao") stageCardRows(analysis.rows!, card, analysis.format === "ofx-cartao" ? "ofx-cartao" : "csv-cartao", data, knownCards, known.dismissed, result, cardAdditions);
         else throw new Error("este arquivo é de conta, escolha uma conta");
       }

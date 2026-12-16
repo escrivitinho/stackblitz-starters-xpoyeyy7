@@ -7,10 +7,13 @@ import { formatCents, parseLooseAmount } from "./lib/money";
 import type { Category } from "./categories-manager";
 import { classifyCardByDescription, type DescriptionRule } from "./description-rules";
 import { foldText, normalizeLoose } from "./lib/text";
+import { swatchStyle, invoiceDate, type CreditCard } from "./lib/cards";
+import CardRegistry from "./card-registry";
 
 export type CardEntry = {
   id: string;
-  card: "Nubank Crédito" | "Inter Crédito";
+  /** Nome do cartão no cadastro (lib/cards.ts). */
+  card: string;
   date: string;
   purchaseDate?: string;
   paidFor?: string;
@@ -175,11 +178,14 @@ function AnticipatePanel({ entry, entries, onChange }: { entry: CardEntry; entri
   </details>;
 }
 
-export default function CardsManager({ entries, onChange, onUndoableChange, categories, onCategoriesChange, descriptionRules = [], importOnly = false, driveFile, focusIds, focusNotice }: { focusIds?: string[]; focusNotice?: ReactNode;  entries: CardEntry[]; onChange: (entries: CardEntry[]) => void; onUndoableChange?: (entries: CardEntry[], message: string) => void; categories: Category[]; onCategoriesChange?: (categories: Category[]) => void; descriptionRules?: DescriptionRule[]; importOnly?: boolean; driveFile?: File | null }) {
+export default function CardsManager({ entries, onChange, onUndoableChange, categories, onCategoriesChange, descriptionRules = [], cards, onCardsChange, focusIds, focusNotice }: { focusIds?: string[]; focusNotice?: ReactNode;  entries: CardEntry[]; onChange: (entries: CardEntry[]) => void; onUndoableChange?: (entries: CardEntry[], message: string) => void; categories: Category[]; onCategoriesChange?: (categories: Category[]) => void; descriptionRules?: DescriptionRule[]; cards: CreditCard[]; onCardsChange: (cards: CreditCard[], entries?: CardEntry[]) => void }) {
+  const [showRegistry, setShowRegistry] = useState(false);
   const [openedCard, setOpenedCard] = useState<CardEntry["card"] | null>(null);
   const [openedInvoice, setOpenedInvoice] = useState<string | null>(null);
   const [showManualPurchase, setShowManualPurchase] = useState(false);
-  const [manualCard, setManualCard] = useState<CardEntry["card"]>("Nubank Crédito");
+  const [manualCardName, setManualCard] = useState<string>(cards[0]?.name ?? "");
+  const manualCardInfo = cards.find((card) => card.name === manualCardName) ?? cards[0];
+  const manualCard = manualCardInfo?.name ?? manualCardName;
   const [manualDate, setManualDate] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [manualDescription, setManualDescription] = useState("");
   const [manualAmount, setManualAmount] = useState("");
@@ -192,6 +198,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
     if (!/^\d{4}-\d{2}-\d{2}$/.test(manualDate) || new Date(manualDate + "T12:00:00Z").toISOString().slice(0, 10) !== manualDate) {
       setManualError("Informe uma data válida."); return;
     }
+    if (!manualCard) { setManualError("Cadastre um cartão primeiro."); return; }
     if (!manualDescription.trim()) { setManualError("Informe a descrição da compra."); return; }
     let total: number;
     try { total = parseAmount(manualAmount); }
@@ -206,7 +213,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
     const remainder = total % manualInstallments;
     const created: CardEntry[] = Array.from({ length: manualInstallments }, (_, index) => ({
       id: crypto.randomUUID(), card: manualCard,
-      date: new Date(Date.UTC(year, month + manualInvoiceOffset - 1 + index, manualCard === "Inter Crédito" ? 7 : 8)).toISOString().slice(0, 10),
+      date: invoiceDate(manualCardInfo, year, month + manualInvoiceOffset - 1 + index),
       description: manualDescription.trim() + (manualInstallments > 1 ? " - Parcela " + (index + 1) + "/" + manualInstallments : ""),
       amountCents: base + (index < remainder ? 1 : 0),
       importKey: "manual-card:" + groupId + ":" + (index + 1),
@@ -310,55 +317,6 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
     setBulkSubcategoryId("");
   }
   function updateEntry(id: string, changes: Partial<CardEntry>) { onChange(entries.map((entry) => entry.id === id ? { ...entry, ...changes } : entry)); }
-  const [preview, setPreview] = useState<Draft[]>([]);
-  const [fileName, setFileName] = useState("");
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const existing = new Set(entries.map((entry) => entry.importKey));
-  const newEntries = preview.filter((entry) => !existing.has(entry.importKey));
-  async function loadFile(file?: File) {
-    setError(""); setMessage(""); setPreview([]); setFileName("");
-    if (!file) return;
-    try {
-      if (file.size > 3 * 1024 * 1024) throw new Error("O CSV excede 3 MB.");
-      const parsed = parseNubankCsv(await file.text());
-      if (!parsed.length) throw new Error("Nenhuma movimentação encontrada.");
-      setPreview(parsed); setFileName(file.name);
-    } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível ler o CSV."); }
-  }
-  useEffect(()=>{
-    if(driveFile)void loadFile(driveFile);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[driveFile]);
-  function confirmImport() {
-    if (!newEntries.length) return;
-    onChange([...entries, ...newEntries.map((entry) => classifyCardByDescription({ ...entry, id: crypto.randomUUID() },descriptionRules,categories))]);
-    setMessage(newEntries.length + " movimentações importadas para Nubank Crédito.");
-    setPreview([]); setFileName("");
-  }
-  if (importOnly) return <div className="space-y-5">      <section className="surface p-6">
-        <h3 className="text-lg font-semibold text-ink">Importar fatura de cartão (CSV Nubank)</h3>
-        <p className="mt-2 text-sm text-subtle">Alternativa com prévia: selecione uma fatura CSV do Nubank, confira as compras e só então confirme.</p>
-        <label className="mt-5 inline-flex cursor-pointer rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
-          Selecionar CSV
-          <input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { void loadFile(event.target.files?.[0]); event.target.value = ""; }} />
-        </label>
-        {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-        {message && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
-        {preview.length > 0 && <>
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <div><p className="font-medium text-ink">Prévia: {fileName}</p><p className="text-sm text-subtle">{preview.length} registros · {newEntries.length} novos · {preview.length - newEntries.length} já importados</p></div>
-            <button type="button" disabled={!newEntries.length} onClick={confirmImport} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">Confirmar {newEntries.length} lançamentos</button>
-          </div>
-          <div className="mt-4 max-h-96 overflow-auto rounded-2xl border border-line">
-            <table className="w-full min-w-[540px] text-left text-sm"><thead className="sticky top-0 bg-[#F4F7FA] text-muted"><tr><th className="p-3">Data</th><th className="p-3">Descrição</th><th className="p-3 text-right">Valor</th><th className="p-3">Situação</th></tr></thead><tbody>
-              {preview.map((entry) => <tr key={entry.importKey} className="border-t border-line"><td className="whitespace-nowrap p-3">{entry.date.split("-").reverse().join("/")}</td><td className="p-3">{entry.description}</td><td className={`whitespace-nowrap p-3 text-right ${entry.amountCents < 0 ? "text-emerald-700" : "text-expense"}`}>{entry.amountCents < 0 ? "−" : ""}{formatCents(Math.abs(entry.amountCents))}</td><td className="p-3 text-xs">{existing.has(entry.importKey) ? "Já importado" : "Novo"}</td></tr>)}
-            </tbody></table>
-          </div>
-          <p className="mt-3 text-xs text-subtle">Valores negativos são preservados como créditos. Revise estornos e pagamentos: esta etapa não classifica despesas nem altera o saldo das contas.</p>
-        </>}
-      </section>
-</div>;
   return (
     <div className="space-y-5">
       {openedCard ? (
@@ -419,22 +377,22 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
           <p className="mt-5 text-xs text-subtle">Agrupamento provisório pelo mês da data registrada. O ciclo de fechamento e vencimento será configurado depois; valores não representam necessariamente a fatura oficial do banco.</p>
         </section>
       ) : <div className="grid gap-4 sm:grid-cols-2">
-        {(["Nubank Crédito", "Inter Crédito"] as const).map((card) => {
+        {cards.map(({ name: card, color, dueDay }) => {
           const cardEntries = entries.filter((entry) => entry.card === card);
-          const violet = card === "Nubank Crédito";
           return <button type="button" key={card} onClick={() => { setOpenedCard(card); setOpenedInvoice(null); }} className="surface group p-6 text-left transition hover:shadow-[0_10px_30px_rgba(28,42,66,0.10)]">
-            <p className="flex items-center gap-2.5 text-sm font-semibold text-ink"><span aria-hidden="true" className={`h-6 w-9 rounded-[6px] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] ${violet ? "bg-[#820AD1]" : "bg-[#FF7A00]"}`} />{card}<span className="ml-auto text-subtle transition group-hover:translate-x-0.5">›</span></p>
+            <p className="flex items-center gap-2.5 text-sm font-semibold text-ink"><span aria-hidden="true" className="h-6 w-9 rounded-[6px]" style={swatchStyle(color)} />{card}<span className="ml-auto text-subtle transition group-hover:translate-x-0.5">›</span></p>
             <p className="mt-4 text-[26px] font-bold tracking-tight text-ink tabular-nums">{cardEntries.length} <span className="text-base font-medium text-muted">movimentações</span></p>
-            <p className="mt-1 text-xs text-subtle">Consultar faturas</p>
+            <p className="mt-1 text-xs text-subtle">Consultar faturas · vence dia {String(dueDay).padStart(2, "0")}</p>
           </button>;
         })}
       </div>}
-      <div className="flex justify-end"><button type="button" aria-expanded={showManualPurchase} onClick={() => {setShowManualPurchase(current => !current);setManualError("");setManualSuccess("");}} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">{showManualPurchase ? "Fechar novo lançamento" : "+ Novo lançamento"}</button></div>
+      {showRegistry && <CardRegistry cards={cards} entries={entries} onChange={onCardsChange} onClose={() => setShowRegistry(false)} />}
+      <div className="flex flex-wrap justify-end gap-2">{!openedCard && <button type="button" aria-expanded={showRegistry} onClick={() => setShowRegistry((current) => !current)} className="rounded-full border border-white/90 bg-white/70 px-5 py-3 text-sm font-semibold text-muted backdrop-blur-xl hover:bg-white">Cadastro de cartões</button>}<button type="button" aria-expanded={showManualPurchase} onClick={() => {setShowManualPurchase(current => !current);setManualError("");setManualSuccess("");}} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">{showManualPurchase ? "Fechar novo lançamento" : "+ Novo lançamento"}</button></div>
       {showManualPurchase && <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Registrar compra no cartão</h3>
         <p className="mt-2 text-sm text-subtle">À vista ou parcelada. Cada parcela aparece no mês de sua fatura, sem alterar o saldo bancário.</p>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <label className="text-xs font-medium text-muted">Cartão<select value={manualCard} onChange={(e) => setManualCard(e.target.value as CardEntry["card"])} className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-3 text-sm"><option>Nubank Crédito</option><option>Inter Crédito</option></select></label>
+          <label className="text-xs font-medium text-muted">Cartão<select value={manualCard} onChange={(e) => setManualCard(e.target.value as CardEntry["card"])} className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-3 text-sm">{cards.map((card) => <option key={card.name}>{card.name}</option>)}</select></label>
           <label className="text-xs font-medium text-muted">Data da compra<input type="date" value={manualDate} onChange={(e) => setManualDate(e.target.value)} className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-3 text-sm" /></label>
           <label className="text-xs font-medium text-muted">Descrição<input value={manualDescription} onChange={(e) => setManualDescription(e.target.value)} placeholder="Ex.: Mercado" className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-3 text-sm" /></label>
           <label className="text-xs font-medium text-muted">Valor total (R$)<input value={manualAmount} onChange={(e) => setManualAmount(e.target.value)} inputMode="decimal" placeholder="700,00" className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-3 text-sm" /></label>
@@ -453,41 +411,17 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
             })}
           </div>
         </div>
-        <p className="mt-3 text-xs text-subtle">A primeira fatura é sugerida para o mês seguinte à compra, com opção de adiar um mês. Vencimento: Nubank dia 08 e Inter dia 07. Confirme com a fatura oficial; a regra de corte é aproximada.</p>
+        <p className="mt-3 text-xs text-subtle">A primeira fatura é sugerida para o mês seguinte à compra, com opção de adiar um mês. Vencimento: {manualCardInfo ? manualCardInfo.name + " dia " + String(manualCardInfo.dueDay).padStart(2, "0") : "cadastre o cartão"}, ajustável em Cadastro de cartões. Confirme com a fatura oficial; a regra de corte é aproximada.</p>
         {manualError && <p role="alert" className="mt-3 text-sm text-rose-700">{manualError}</p>}
         {manualSuccess && <p role="status" className="mt-3 text-sm text-emerald-700">{manualSuccess}</p>}
         <button type="button" onClick={addManualPurchase} className="mt-4 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">Registrar compra</button>
       </section>}
-      {importOnly && <>
-      <section className="surface p-6">
-        <h3 className="text-lg font-semibold text-ink">Importar fatura de cartão (CSV Nubank)</h3>
-        <p className="mt-2 text-sm text-subtle">Alternativa com prévia: selecione uma fatura CSV do Nubank, confira as compras e só então confirme.</p>
-        <label className="mt-5 inline-flex cursor-pointer rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
-          Selecionar CSV
-          <input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { void loadFile(event.target.files?.[0]); event.target.value = ""; }} />
-        </label>
-        {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-        {message && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
-        {preview.length > 0 && <>
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <div><p className="font-medium text-ink">Prévia: {fileName}</p><p className="text-sm text-subtle">{preview.length} registros · {newEntries.length} novos · {preview.length - newEntries.length} já importados</p></div>
-            <button type="button" disabled={!newEntries.length} onClick={confirmImport} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">Confirmar {newEntries.length} lançamentos</button>
-          </div>
-          <div className="mt-4 max-h-96 overflow-auto rounded-2xl border border-line">
-            <table className="w-full min-w-[540px] text-left text-sm"><thead className="sticky top-0 bg-[#F4F7FA] text-muted"><tr><th className="p-3">Data</th><th className="p-3">Descrição</th><th className="p-3 text-right">Valor</th><th className="p-3">Situação</th></tr></thead><tbody>
-              {preview.map((entry) => <tr key={entry.importKey} className="border-t border-line"><td className="whitespace-nowrap p-3">{entry.date.split("-").reverse().join("/")}</td><td className="p-3">{entry.description}</td><td className={`whitespace-nowrap p-3 text-right ${entry.amountCents < 0 ? "text-emerald-700" : "text-expense"}`}>{entry.amountCents < 0 ? "−" : ""}{formatCents(Math.abs(entry.amountCents))}</td><td className="p-3 text-xs">{existing.has(entry.importKey) ? "Já importado" : "Novo"}</td></tr>)}
-            </tbody></table>
-          </div>
-          <p className="mt-3 text-xs text-subtle">Valores negativos são preservados como créditos. Revise estornos e pagamentos: esta etapa não classifica despesas nem altera o saldo das contas.</p>
-        </>}
-      </section>
-      </>}
       {entries.length > 0 && <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Movimentações dos cartões</h3>
         {focusNotice}
         <p className="mt-2 text-sm text-subtle">Consulte as movimentações e suas classificações. Clique em um lançamento para editar tipo, categoria e subcategoria. Pagamentos e estornos não recebem sugestões. As alterações são salvas automaticamente.</p>
         <div className="mt-5 flex flex-wrap gap-3">
-          <label className="text-xs text-muted">Cartão<select aria-label="Filtrar cartão" className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm" value={cardFilter} onChange={(e) => setCardFilter(e.target.value)}><option>Todos</option><option>Nubank Crédito</option><option>Inter Crédito</option></select></label>
+          <label className="text-xs text-muted">Cartão<select aria-label="Filtrar cartão" className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm" value={cardFilter} onChange={(e) => setCardFilter(e.target.value)}><option>Todos</option>{cards.map((card) => <option key={card.name}>{card.name}</option>)}</select></label>
           <label className="text-xs text-muted">Mês<select aria-label="Filtrar mês" className="mt-1 block rounded-xl border border-line bg-white px-3 py-2 text-sm" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option>Todos</option>{months.map((month) => <option key={month} value={month}>{month.slice(5)}/{month.slice(0, 4)}</option>)}</select></label>
           <label className="min-w-[220px] flex-1 text-xs text-muted">Pesquisar<input type="search" aria-label="Pesquisar movimentações do cartão" value={cardSearch} onChange={(e) => setCardSearch(e.target.value)} placeholder="Descrição, categoria, data ou valor" className="mt-1 block w-full rounded-full border border-line bg-white px-4 py-2 text-sm outline-none" /></label>
         </div>

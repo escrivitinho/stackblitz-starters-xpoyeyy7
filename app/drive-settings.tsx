@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Transaction } from "./transactions";
 import type { CardEntry } from "./cards-manager";
-import { analyzeFile, importAnalyzed, rememberDestinations, CARDS, accountDestination, cardDestination, type Destination, type FileAnalysis } from "./lib/file-analysis";
+import { analyzeFile, importAnalyzed, rememberDestinations, accountDestination, cardDestination, type Destination, type FileAnalysis } from "./lib/file-analysis";
 import { extractPdfItems, parseCaixaAppPdf } from "./lib/caixa-pdf";
+import { nubankCard } from "./lib/cards";
 import { MAX_FILE_BYTES, buildKnown, decodeText, stageCaixaPdf, stageNubankCsv, stageOfx, withNewIds, type ImportData, type ImportSummary as Summary } from "./lib/bank-import";
 
 export { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
@@ -237,7 +238,7 @@ export default function DriveSettings(props: Props) {
       const analyzed: Array<{ analysis: FileAnalysis; destination?: Destination }> = [];
       for (let index = 0; index < files.length; index++) {
         setProgress("Lendo " + (index + 1) + " de " + files.length + ": " + files[index].name);
-        const analysis = await analyzeFile(files[index].name, await files[index].arrayBuffer(), latest.current.accounts);
+        const analysis = await analyzeFile(files[index].name, await files[index].arrayBuffer(), latest.current.accounts, latest.current.cards);
         analyzed.push({ analysis, destination: analysis.suggestion });
       }
       setReview(analyzed);
@@ -312,8 +313,10 @@ export default function DriveSettings(props: Props) {
         const file = csvFiles[index];
         setProgress("Lendo fatura " + (index + 1) + " de " + csvFiles.length + ": " + file.name);
         if (!/^nubank[_ -]/i.test(file.name)) { result.problems.push(file.path + " / " + file.name + ": por enquanto só faturas CSV do Nubank são reconhecidas"); continue; }
+        const nubank = nubankCard(data.cards);
+        if (!nubank) { result.problems.push(file.path + " / " + file.name + ": cadastre o cartão do Nubank em Cartões"); continue; }
         try {
-          stageNubankCsv(await downloadText(accessToken, file), knownCards, dismissed, result, cardAdditions);
+          stageNubankCsv(await downloadText(accessToken, file), knownCards, dismissed, result, cardAdditions, nubank.name);
         } catch (cause) {
           if (cause instanceof DriveAuthError) throw cause;
           result.problems.push(file.path + " / " + file.name + ": " + (cause instanceof Error ? cause.message : "erro de leitura"));
@@ -378,7 +381,7 @@ export default function DriveSettings(props: Props) {
                   className={`mt-2 w-full max-w-sm rounded-full border bg-white/80 px-4 py-2.5 text-sm text-ink ${item.destination ? "border-line" : "border-amber-400"}`}>
                   <option value="">{item.analysis.accepts === "card" ? "De qual cartão é?" : item.analysis.accepts === "both" ? "De qual conta ou cartão é?" : "De qual conta é?"}</option>
                   {item.analysis.accepts !== "card" && <optgroup label="Contas">{[...props.accounts].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((account) => <option key={account.id} value={accountDestination(account.id)}>{account.name}</option>)}</optgroup>}
-                  {item.analysis.accepts !== "account" && <optgroup label="Cartões">{CARDS.map((card) => <option key={card} value={cardDestination(card)}>{card}</option>)}</optgroup>}
+                  {item.analysis.accepts !== "account" && <optgroup label="Cartões">{props.cards.map((card) => <option key={card.name} value={cardDestination(card.name)}>{card.name}</option>)}</optgroup>}
                 </select>
               </>}
             </li>

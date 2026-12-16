@@ -1,6 +1,7 @@
 import type { Category } from "../categories-manager";
 import type { Transaction } from "../transactions";
 import { parseNubankCsv, type CardEntry } from "../cards-manager";
+import type { CreditCard } from "./cards";
 import { caixaPdfKey, type CaixaPdfResult } from "./caixa-pdf";
 import { normalizeLoose } from "./text";
 
@@ -20,6 +21,8 @@ export type ImportData = {
   accounts: Array<{ id: number; name: string }>;
   categories: Category[];
   cardEntries: CardEntry[];
+  /** Cartões cadastrados (nomes válidos para CardEntry.card). */
+  cards: CreditCard[];
 };
 
 /** Chave estável de um lançamento de extrato. Usada para não importar de novo nem ressuscitar o que foi descartado. */
@@ -190,11 +193,12 @@ export function stageOfx(raw: string, accountId: number, isCaixa: boolean, known
 }
 
 /** Compras de uma fatura CSV do Nubank que ainda não estão no MONEO. */
-export function stageNubankCsv(text: string, knownCards: Set<string>, dismissed: Set<string>, result: ImportSummary, cardAdditions: CardEntry[]) {
+/** `card`: nome do cartão do Nubank no cadastro (a chave de duplicata não depende dele). */
+export function stageNubankCsv(text: string, knownCards: Set<string>, dismissed: Set<string>, result: ImportSummary, cardAdditions: CardEntry[], card: string) {
   for (const item of parseNubankCsv(text)) {
     if (knownCards.has(item.importKey) || dismissed.has(item.importKey)) { result.cardExisting++; continue; }
     knownCards.add(item.importKey);
-    cardAdditions.push({ ...item, id: crypto.randomUUID() });
+    cardAdditions.push({ ...item, card, id: crypto.randomUUID() });
     result.cardNew++;
   }
 }
