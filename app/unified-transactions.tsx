@@ -9,7 +9,8 @@ import { foldText } from "./lib/text";
 
 /**
  * Lista única de lançamentos do mês: contas (débito, Pix, transferências) e compras no cartão juntas,
- * com filtro por banco. A edição rápida classifica; o editor completo continua nas telas de Extratos e Cartões.
+ * com filtro por banco. Aqui se classifica, confere em lote, vincula transferências e exclui; o editor
+ * completo (estornos, parcelas, colunas) continua nas telas de Extratos e Cartões.
  */
 
 type Row = {
@@ -68,6 +69,13 @@ type Props = {
   onToggleCardReview: (id: string, reviewed: boolean) => void;
   onConfirmMany: (transactionIds: number[], cardIds: string[]) => void;
   onOpenFull: (kind: "conta" | "cartao", id: number | string) => void;
+  /** Abre o formulário de novo lançamento. */
+  onNew?: () => void;
+  /** Ações em lote (com Desfazer na casca do app). */
+  onBulkReview?: (transactionIds: number[], cardIds: string[], reviewed: boolean) => void;
+  onBulkClassify?: (transactionIds: number[], cardIds: string[], categoryId: string, subcategoryId: string, skipped: number) => void;
+  onPairTransfer?: (ids: number[]) => void;
+  onDelete?: (id: number) => void;
 };
 
 export default function UnifiedTransactions(props: Props) {
@@ -128,6 +136,9 @@ export default function UnifiedTransactions(props: Props) {
   const [menu, setMenu] = useState<"origem" | "status" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "" });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkValue, setBulkValue] = useState("");
 
   // Reembolsos vinculados: quanto cada despesa já recebeu de volta, e o nome da despesa para mostrar no reembolso.
   const targetKey = (row: Row) => (row.kind === "conta" ? "t:" : "c:") + row.id;
@@ -154,6 +165,22 @@ export default function UnifiedTransactions(props: Props) {
   const pendentes = visible.filter((row) => row.status === "a-tratar").length;
   // Já têm categoria e só esperam você conferir: dá para confirmar todos os visíveis de uma vez.
   const readyToConfirm = visible.filter((row) => row.status === "a-tratar" && (row.kind === "conta" ? row.statusLabel === "Conferir" : row.complete));
+
+  // Seleção: só lançamentos que você trata (transferências já vinculadas e pagamentos de fatura ficam de fora).
+  const selectable = (row: Row) => !row.internal;
+  const selectableVisible = visible.filter(selectable);
+  const picked = selectableVisible.filter((row) => selected.includes(row.key));
+  const ids = (list: Row[]) => [list.filter((row) => row.kind === "conta").map((row) => row.id as number), list.filter((row) => row.kind === "cartao").map((row) => row.id as string)] as const;
+  const toConfirm = picked.filter((row) => row.status === "a-tratar" && (row.kind === "conta" ? row.statusLabel === "Conferir" : row.complete));
+  const toReopen = picked.filter((row) => row.status === "concluido");
+  // Categorizar em lote: não mexe no que já foi conferido nem em créditos do cartão (estornos têm editor próprio).
+  const toClassify = picked.filter((row) => row.status !== "concluido" && (row.kind === "conta" || row.editable));
+  const classifyType: "income" | "expense" | null = toClassify.length === 0 ? null : toClassify.every((row) => !row.isIncome) ? "expense" : toClassify.every((row) => row.kind === "conta" && row.isIncome) ? "income" : null;
+  const bulkPool = sorted.filter((c) => c.type === classifyType);
+  const pairable = picked.length === 2 && picked.every((row) => row.kind === "conta") && picked.some((row) => row.isIncome) && picked.some((row) => !row.isIncome);
+  const clearSelection = () => { setSelected([]); setBulkOpen(false); setBulkValue(""); };
+  const toggleRow = (row: Row, on: boolean) => setSelected((current) => on ? [...current.filter((key) => key !== row.key), row.key] : current.filter((key) => key !== row.key));
+  const allVisibleSelected = selectableVisible.length > 0 && selectableVisible.every((row) => selected.includes(row.key));
 
   function startEdit(row: Row) {
     if (!row.editable) return;
@@ -183,11 +210,14 @@ export default function UnifiedTransactions(props: Props) {
           {/* Mês */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="glass flex items-center gap-1 rounded-full p-1">
-              <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, -1))} aria-label="Mês anterior" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">‹</button>
+              <button type="button" onClick={() => { setMonth(shiftMonth(currentMonth, -1)); clearSelection(); }} aria-label="Mês anterior" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">‹</button>
               <span className="min-w-[78px] text-center text-[15px] font-semibold tabular-nums text-ink">{monthLabel(currentMonth)}</span>
-              <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, 1))} aria-label="Próximo mês" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">›</button>
+              <button type="button" onClick={() => { setMonth(shiftMonth(currentMonth, 1)); clearSelection(); }} aria-label="Próximo mês" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">›</button>
             </div>
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar descrição ou categoria" aria-label="Buscar" className="w-full rounded-full border border-line bg-white/80 px-4 py-2 text-sm outline-none sm:w-72" />
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar descrição ou categoria" aria-label="Buscar" className="min-w-0 flex-1 rounded-full border border-line bg-white/80 px-4 py-2 text-sm outline-none sm:w-72 sm:flex-none" />
+              {props.onNew && <button type="button" onClick={props.onNew} className="shrink-0 rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]"><span aria-hidden>+ </span>Novo<span className="hidden sm:inline"> lançamento</span></button>}
+            </div>
           </div>
           {/* Banco e origem */}
           <div className="flex flex-wrap items-center gap-2">
@@ -252,6 +282,31 @@ export default function UnifiedTransactions(props: Props) {
         </div>
       )}
 
+      {/* Seleção e ações em lote (aparecem com dois ou mais selecionados) */}
+      {props.onBulkReview && selectableVisible.length > 1 && (
+        <div className="glass sticky top-2 z-40 flex flex-wrap items-center gap-2 rounded-[16px] px-3 py-2 text-[13px]">
+          <label className="flex items-center gap-2 text-muted"><input type="checkbox" checked={allVisibleSelected} onChange={(event) => { setSelected(event.target.checked ? selectableVisible.map((row) => row.key) : []); setBulkOpen(false); }} /> Selecionar visíveis</label>
+          {picked.length > 0 && <span className="text-muted">{picked.length} selecionado(s)</span>}
+          {picked.length > 1 && <>
+            <button type="button" disabled={!toConfirm.length} title={toConfirm.length ? undefined : "Só dá para conferir o que já tem categoria"} onClick={() => { const [t, c] = ids(toConfirm); props.onBulkReview!(t, c, true); clearSelection(); }} className="rounded-full bg-primary px-3.5 py-1.5 font-semibold text-white disabled:opacity-40">Conferir{toConfirm.length && toConfirm.length !== picked.length ? ` (${toConfirm.length})` : ""}</button>
+            <button type="button" disabled={!toReopen.length} onClick={() => { const [t, c] = ids(toReopen); props.onBulkReview!(t, c, false); clearSelection(); }} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 font-semibold text-muted disabled:opacity-40">Reabrir</button>
+            {props.onBulkClassify && <button type="button" disabled={!classifyType} title={classifyType ? undefined : "Selecione só despesas ou só receitas que ainda não foram conferidas"} onClick={() => setBulkOpen((open) => !open)} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 font-semibold text-ink disabled:opacity-40">Categorizar</button>}
+            {props.onPairTransfer && pairable && <button type="button" onClick={() => { props.onPairTransfer!(picked.map((row) => row.id as number)); clearSelection(); }} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 font-semibold text-ink">É transferência entre contas</button>}
+            <button type="button" onClick={clearSelection} className="rounded-full px-2.5 py-1.5 text-muted hover:text-ink">Limpar</button>
+          </>}
+          {bulkOpen && picked.length > 1 && classifyType && (
+            <div className="flex w-full flex-wrap items-end gap-2 pt-1">
+              <div className="min-w-[220px] flex-1">
+                <GlassSelect label={`Subcategoria para ${toClassify.length} lançamento(s)`} value={bulkValue}
+                  options={[{ value: "", label: "Escolha a subcategoria" }, ...bulkPool.flatMap((c) => c.subcategories.map((sub) => ({ value: c.id + "::" + sub.id, label: sub.name, detail: c.name }))).sort((x, y) => x.label.localeCompare(y.label, "pt-BR"))]}
+                  onChange={setBulkValue} />
+              </div>
+              <button type="button" disabled={!bulkValue} onClick={() => { const [categoryId, subcategoryId] = bulkValue.split("::"); const [t, c] = ids(toClassify); props.onBulkClassify!(t, c, categoryId, subcategoryId, picked.length - toClassify.length); clearSelection(); }} className="rounded-full bg-primary px-4 py-2 font-semibold text-white disabled:opacity-40">Aplicar e conferir</button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Lista */}
       <div className="surface p-2 md:p-3">
         {visible.length === 0 ? <p className="px-3 py-10 text-center text-sm text-muted">Nenhum lançamento com esses filtros.</p> :
@@ -263,7 +318,11 @@ export default function UnifiedTransactions(props: Props) {
               const pool = sorted.filter((c) => c.type === poolType);
               const sub = pool.find((c) => c.id === draft.categoryId)?.subcategories ?? [];
               return (
-                <li key={row.key} className={`rounded-[14px] ${open ? "bg-white/80" : ""}`}>
+                <li key={row.key} className={`flex items-start rounded-[14px] ${open ? "bg-white/80" : ""} ${selected.includes(row.key) ? "bg-primary/10" : ""}`}>
+                  {props.onBulkReview && <label className="flex w-8 shrink-0 cursor-pointer justify-center pt-[15px] md:pt-[18px]" onClick={(event) => event.stopPropagation()}>
+                    {selectable(row) ? <input type="checkbox" aria-label={"Selecionar " + row.description} checked={selected.includes(row.key)} onChange={(event) => toggleRow(row, event.target.checked)} /> : <span aria-hidden className="h-3.5 w-3.5" />}
+                  </label>}
+                  <div className="min-w-0 flex-1">
                   <div role={row.editable ? "button" : undefined} tabIndex={row.editable ? 0 : undefined} onClick={() => startEdit(row)} onKeyDown={(event) => { if (event.key === "Enter") startEdit(row); }}
                     className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3 md:grid-cols-[52px_minmax(0,1fr)_minmax(0,200px)_auto] md:items-center ${row.editable ? "cursor-pointer hover:bg-white/60" : ""} ${row.internal ? "opacity-70" : ""} rounded-[14px]`}>
                     <span className="hidden text-[12px] tabular-nums text-muted md:block">{dateLabel(row.date)}</span>
@@ -322,7 +381,10 @@ export default function UnifiedTransactions(props: Props) {
                           onChange={(value) => { const [categoryId, subcategoryId] = value ? value.split("::") : [draft.categoryId, ""]; setDraft((current) => ({ ...current, categoryId, subcategoryId })); }} />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-[12px] font-medium text-muted hover:text-ink">Editor completo ›</button>
+                        <div className="flex items-center gap-1">
+                          <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-[12px] font-medium text-muted hover:text-ink">Editor completo ›</button>
+                          {row.kind === "conta" && props.onDelete && <button type="button" onClick={() => { setEditing(null); props.onDelete!(row.id as number); }} className="rounded-full px-3 py-1.5 text-[12px] font-medium text-expense hover:bg-expense/10">Excluir</button>}
+                        </div>
                         <div className="flex gap-2">
                           <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-line bg-white px-4 py-2 text-[13px] font-medium">Cancelar</button>
                           <button type="button" disabled={!draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{row.kind === "conta" ? "Salvar e conferir" : "Salvar e conferir"}</button>
@@ -330,12 +392,13 @@ export default function UnifiedTransactions(props: Props) {
                       </div>
                     </div>
                   )}
+                  </div>
                 </li>
               );
             })}
           </ul>}
       </div>
-      {!focus && <p className="px-1 text-[11px] text-subtle">Transferências entre suas contas e pagamentos de fatura aparecem esmaecidos e não entram nas entradas e saídas. Para transferências, estornos e parcelas, use o editor completo.</p>}
+      {!focus && <p className="px-1 text-[11px] text-subtle">Transferências entre suas contas e pagamentos de fatura aparecem esmaecidos e não entram nas entradas e saídas. Para estornos, parcelas e transferências com terceiros, use o editor completo.</p>}
     </div>
   );
 }

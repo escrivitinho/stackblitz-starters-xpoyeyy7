@@ -241,9 +241,10 @@ function Home() {
 
   const [reconciliationFilter, setReconciliationFilter] = useState<"all" | "open" | "locked">("all");
   const isTransactionLocked = (id: number) => lockedTransactionIds.includes(id);
-  function pairSelectedAsTransfer() {
-    if (selectedTransactionIds.length !== 2) { notify("Selecione exatamente dois lançamentos: uma saída e uma entrada."); return; }
-    const pair = selectedTransactionIds.map(id => transactions.find(item => item.id === id));
+  function pairSelectedAsTransfer() { pairAsTransfer(selectedTransactionIds); }
+  function pairAsTransfer(pairIds: number[]) {
+    if (pairIds.length !== 2) { notify("Selecione exatamente dois lançamentos: uma saída e uma entrada."); return; }
+    const pair = pairIds.map(id => transactions.find(item => item.id === id));
     if (pair.some(item => !item)) { notify("Um dos lançamentos não foi encontrado."); return; }
     const outgoing = pair.find(item => item?.type === "expense");
     const incoming = pair.find(item => item?.type === "income");
@@ -274,6 +275,32 @@ function Home() {
     });
     setSelectedTransactionIds([]);
     setEditId(null);
+  }
+  /** Conferir ou reabrir contas e cartões juntos (tela Lançamentos), com Desfazer. */
+  function bulkReview(transactionIds: number[], cardIds: string[], reviewed: boolean) {
+    const ids = new Set(cardIds);
+    const total = transactionIds.length + cardIds.length;
+    if (!total) return;
+    commitWithUndo(total + (reviewed ? " lançamento(s) conferido(s)." : " lançamento(s) reaberto(s)."), {
+      ...(transactionIds.length ? { locked: reviewed ? Array.from(new Set([...lockedTransactionIds, ...transactionIds])) : lockedTransactionIds.filter(id => !transactionIds.includes(id)) } : {}),
+      ...(cardIds.length ? { cards: cardEntries.map(entry => ids.has(entry.id) ? { ...entry, reviewed } : entry) } : {}),
+    });
+  }
+  /** Categoriza e confere contas e cartões juntos (tela Lançamentos), com Desfazer. */
+  function bulkClassify(transactionIds: number[], cardIds: string[], categoryId: string, subcategoryId: string, skipped: number) {
+    const category = categories.find(item => item.id === categoryId);
+    const subcategory = category?.subcategories.find(item => item.id === subcategoryId);
+    if (!category || !subcategory) { notify("Escolha uma subcategoria."); return; }
+    const txIds = new Set(transactionIds);
+    const ids = new Set(cardIds);
+    const total = transactionIds.length + cardIds.length;
+    commitWithUndo(`${total} lançamento(s) em ${category.name} → ${subcategory.name} e conferido(s).${skipped ? ` ${skipped} ficaram de fora (já conferidos ou transferências).` : ""}`, {
+      ...(transactionIds.length ? {
+        transactions: transactions.map(item => txIds.has(item.id) && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name } : item),
+        locked: Array.from(new Set([...lockedTransactionIds, ...transactionIds])),
+      } : {}),
+      ...(cardIds.length ? { cards: cardEntries.map(entry => ids.has(entry.id) ? { ...entry, categoryId, subcategoryId, refundedPurchaseId: undefined, reviewed: true } : entry) } : {}),
+    });
   }
   function applyBulkCategory() {
     const category = categories.find(item => item.id === bulkCategoryId);
@@ -1328,244 +1355,21 @@ if (amountCents <= 0) {
     </main>;
   }
 
-  return (
-    <main className="moneo-app min-h-screen text-ink md:flex">
-
-      {toast && <div role="status" aria-live="polite" className="glass-strong fixed bottom-[92px] left-4 right-16 z-[60] flex items-center gap-3 rounded-[18px] px-4 py-3 text-[14px] text-ink shadow-lg md:bottom-5 md:left-1/2 md:right-auto md:w-max md:max-w-[560px] md:-translate-x-1/2">
-        <span className="min-w-0 flex-1">{toast.message}</span>
-        {toast.after && <button type="button" onClick={undoLast} className="shrink-0 rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-white">Desfazer</button>}
-        <button type="button" aria-label="Fechar aviso" onClick={() => setToast(null)} className="shrink-0 px-1 text-muted hover:text-ink">×</button>
-      </div>}
-
-      {/* Indicador de salvamento: só aparece enquanto grava no Supabase (erros têm tela própria). */}
-      {cloudStatus.startsWith("Salvando") && <div role="status" aria-label={cloudStatus} title={cloudStatus} className="glass fixed bottom-[92px] right-4 z-50 flex h-9 w-9 items-center justify-center rounded-full md:bottom-5 md:right-5">
-        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 animate-pulse text-income"><path d="M13.2 2.6c.5-.6 1.4-.2 1.4.6v7.1h5.2c.8 0 1.3 1 .7 1.6l-9.7 9.5c-.5.6-1.4.2-1.4-.6v-7.1H4.2c-.8 0-1.3-1-.7-1.6z" fill="currentColor"/></svg>
-      </div>}
-
-      {/* MENU LATERAL (desktop): painel de vidro flutuante */}
-      <aside className="glass fixed inset-y-3 left-3 z-40 hidden w-[236px] flex-col overflow-y-auto overscroll-contain rounded-[26px] px-3 py-5 md:flex">
-        <div className="mb-7 flex items-center gap-3 px-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-primary text-[15px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_4px_12px_rgba(36,56,87,0.25)]">M</div>
-          <div className="leading-tight">
-            <h1 className="text-[15px] font-semibold tracking-tight">MONEO</h1>
-            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-subtle">Finance</p>
-          </div>
-        </div>
-
-        <nav className="flex flex-col gap-0.5" aria-label="Menu principal">
-          {navigation.map((item) => {
-            const isActive = active === item.name || (item.name === "Lançamentos" && active.startsWith("Lançamentos ·"));
-            return (
-            <div key={item.name} className="flex w-full flex-col">
-              <button
-                type="button"
-                aria-expanded={item.name === "Lançamentos" ? launchMenuOpen : undefined}
-                aria-current={isActive ? "page" : undefined}
-                onClick={() => { if (item.name === "Lançamentos") setLaunchMenuOpen(true); goToPage(item.name); }}
-                className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${isActive ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}
-              >
-                <NavIcon name={item.name} />
-                <span className="flex-1">{item.name}</span>
-                {item.name === "Lançamentos" && <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-3.5 w-3.5 text-subtle transition-transform ${launchMenuOpen ? "rotate-180" : ""}`}><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>}
-              </button>
-              {item.name === "Lançamentos" && launchMenuOpen && (
-                <div className="ml-[22px] mt-0.5 flex flex-col gap-0.5 border-l border-line/80 pl-2">
-                  {[{ name: "Todos", page: "Lançamentos" }, { name: "Conciliação", page: "Lançamentos · Conciliação" }, { name: "Extratos (editor)", page: "Lançamentos · Extratos" }, { name: "Cartões (editor)", page: "Lançamentos · Cartões" }].map((subitem) => (
-                    <button key={subitem.page} type="button" onClick={() => goToPage(subitem.page)} aria-current={active === subitem.page ? "page" : undefined}
-                      className={`w-full rounded-[10px] px-3 py-2 text-left text-[13px] ${active === subitem.page ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
-                      {subitem.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          );})}
-        </nav>
-
-        <div className="mt-auto border-t border-white/70 pt-3">
-          <button onClick={() => goToPage("Configurações")} aria-current={active === "Configurações" ? "page" : undefined}
-            className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${active === "Configurações" ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
-            <NavIcon name="Configurações" /> Configurações
-          </button>
-          <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
-            <NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}
-          </button>
-          <button type="button" onClick={() => setMobilePreviewOpen(true)} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
-            <NavIcon name="Celular" /> Ver como celular
-          </button>
-          <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
-            <NavIcon name="Sair" /> Sair da conta
-          </button>
-        </div>
-      </aside>
-
-      {mobilePreviewOpen && <MobilePreview onClose={() => setMobilePreviewOpen(false)} />}
-      {previewMode && <div role="status" className="glass-strong pointer-events-none fixed left-1/2 top-2 z-[70] -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold text-muted">Pré-visualização · nada é salvo</div>}
-
-      {/* BARRA DE ABAS (celular): vidro flutuante na base da tela */}
-      <nav aria-label="Menu principal" className="glass-strong fixed inset-x-3 bottom-3 z-[55] flex items-stretch justify-around rounded-[24px] px-1.5 py-1.5 md:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
-        {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Cartões","Faturas"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
-          <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
-            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
-            <NavIcon name={page} />
-            <span className="truncate">{label}</span>
-          </button>
-        ))}
-        <button type="button" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen((open) => !open)}
-          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Cartões","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
-          <NavIcon name="Mais" />
-          <span>Mais</span>
-        </button>
-      </nav>
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
-          <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
-            {["Lançamentos · Conciliação","Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
-              <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
-                className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
-                <NavIcon name={page === "Lançamentos · Extratos" || page === "Lançamentos · Conciliação" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
-              </button>
-            ))}
-            <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-ink"><NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}</button>
-            <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-muted"><NavIcon name="Sair" /> Sair da conta</button>
-          </div>
-        </div>
-      )}
-
-      {/* CONTEÚDO PRINCIPAL */}
-      <section className="min-w-0 flex-1 px-4 pb-28 pt-6 md:ml-[252px] md:px-9 md:pb-12 md:pt-9 lg:px-12">
-
-        {/* CABEÇALHO */}
-        <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-ink md:text-[34px]">
-              {selectedAccount ? selectedAccount.name : active}
-            </h2>
-            <p className="mt-1 text-[15px] text-muted">
-              {selectedAccount ? "Saldo e movimentações desta conta." : PAGE_SUBTITLES[active] ?? "Acompanhe suas finanças em um só lugar."}
-            </p>
-          </div>
-        </header>
-
-        {/* ================================== */}
-        {/* VISÃO GERAL */}
-        {/* ================================== */}
-
-        {active === "Visão geral" && (
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-            <div className="min-w-0 space-y-5">
-            <div className="flex flex-wrap gap-2.5">
-              {([["income", "Nova receita"], ["expense", "Nova despesa"], ["transfer", "Nova transferência"]] as [TransactionType, string][]).map(([type, label]) => (
-                <button key={type} type="button" onClick={() => {
-                  resetTransactionForm();
-                  changeTransactionType(type);
-                  setShowTransactionForm(true);
-                  setActive("Lançamentos · Extratos");
-                }} className="glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-[14px] font-semibold text-ink hover:bg-white/70">
-                  <span aria-hidden="true" className={`flex h-5 w-5 items-center justify-center rounded-full text-[13px] font-bold text-white ${type === "income" ? "bg-income" : type === "expense" ? "bg-expense" : "bg-primary"}`}>{type === "transfer" ? "⇄" : "+"}</span>{label}
-                </button>
-              ))}
-            </div>
-            <div className="surface p-6">
-              <p className="text-[13px] font-medium text-muted">Patrimônio total</p>
-              <p className="mt-1 text-[40px] font-bold leading-tight tracking-[-0.03em] text-ink tabular-nums">{formatBalance(totalBalanceCents + investedCents)}</p>
-              <div className="mt-5 grid grid-cols-2 gap-4 border-t border-line/70 pt-4">
-                <div>
-                  <p className="text-[13px] text-muted">Disponível nas contas</p>
-                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(totalBalanceCents)}</p>
-                </div>
-                <button type="button" onClick={() => goToPage("Investimentos")} className="text-left">
-                  <p className="text-[13px] text-muted">Investido</p>
-                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(investedCents)}</p>
-                </button>
-              </div>
-            </div>
-            <div className="surface p-5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[13px] font-medium text-muted">Resultado do mês</p>
-                  <p className="text-[15px] font-semibold text-ink">{overviewMonthLabel}{overviewMonth === currentMonthKey && <span className="ml-1.5 text-[13px] font-normal text-subtle">(até hoje)</span>}</p>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button type="button" aria-label="Mês anterior" onClick={() => shiftOverviewMonth(-1)} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/70">‹</button>
-                  {overviewMonth !== currentMonthKey && <button type="button" onClick={() => setOverviewMonth(currentMonthKey)} className="rounded-full px-2.5 py-1.5 text-[13px] font-medium text-muted hover:bg-white/70">Hoje</button>}
-                  <button type="button" aria-label="Próximo mês" disabled={overviewMonth >= currentMonthKey} onClick={() => shiftOverviewMonth(1)} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/70 disabled:opacity-30">›</button>
-                </div>
-              </div>
-              <div className="mt-4 grid grid-cols-3 gap-3">
-                <div>
-                  <p className="flex items-center gap-1.5 text-[13px] text-muted"><span className="h-2 w-2 rounded-full bg-income" />Receitas</p>
-                  <p className="mt-1 text-[15px] font-semibold tracking-tight text-income tabular-nums sm:text-[20px]">{formatBalance(overviewTotals.income)}</p>
-                </div>
-                <div>
-                  <p className="flex items-center gap-1.5 text-[13px] text-muted"><span className="h-2 w-2 rounded-full bg-expense" />Despesas</p>
-                  <p className="mt-1 text-[15px] font-semibold tracking-tight text-expense tabular-nums sm:text-[20px]">{formatBalance(overviewTotals.expense)}</p>
-                </div>
-                <div>
-                  <p className="text-[13px] text-muted">Saldo</p>
-                  <p className={`mt-1 text-[15px] font-semibold tracking-tight tabular-nums sm:text-[20px] ${overviewTotals.balance < 0 ? "text-expense" : "text-ink"}`}>{formatBalance(overviewTotals.balance)}</p>
-                </div>
-              </div>
-              <button type="button" onClick={() => goToPage("Relatórios")} className="mt-3 text-left text-[13px] text-subtle hover:text-ink">Mesma conta do Relatório: contas e cartões, sem transferências nem faturas. Ver relatório ›</button>
-            </div>
-
-            </div>
-            <div className="min-w-0 xl:sticky xl:top-5">
-              <TopExpenses transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} />
-            </div>
-          </div>
-        )}
-
-        {/* ================================== */}
-        {/* LANÇAMENTOS */}
-        {/* ================================== */}
-
-        {active === "Lançamentos · Extratos" && (
-          <div className="space-y-6">
-
-            {/* RESUMO */}
-            <div className="grid grid-cols-3 gap-2.5 md:gap-4">
-              <div className="surface p-3.5 md:p-5">
-                <p className="text-[12px] text-muted md:text-sm">Receitas</p>
-                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-income">
-                  {formatBalance(totals.incomeCents)}
-                </h3>
-              </div>
-              <div className="surface p-3.5 md:p-5">
-                <p className="text-[12px] text-muted md:text-sm">Despesas</p>
-                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-expense">
-                  {formatBalance(totals.expenseCents)}
-                </h3>
-              </div>
-              <div className="surface p-3.5 md:p-5">
-                <p className="text-[12px] text-muted md:text-sm">Resultado</p>
-                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-ink">
-                  {formatBalance(totals.incomeCents - totals.expenseCents)}
-                </h3>
-              </div>
-            </div>
-
-            {/* TÍTULO E BOTÃO */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-semibold text-ink">Movimentações</h3>
-                <p className="mt-1 text-sm text-subtle">
-                  Consulte, registre e organize suas movimentações.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  resetTransactionForm();
-                  setShowTransactionForm(true);
-                }}
-                className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white transition"
-              >
-                + Novo lançamento
-              </button>
-            </div>
-
-            {/* FORMULÁRIO */}
-            {showTransactionForm && (
+  const renderTransferSuggestion = ({ outgoing, incoming }: (typeof transferSuggestions)[number]) => (
+    <div key={String(outgoing.id) + ":" + String(incoming.id)} className="flex flex-col gap-3 rounded-2xl border border-line bg-white/75 p-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-amber-700">{formatBalance(outgoing.amountCents)} · possível transferência</p>
+                      <p className="mt-2 break-words text-xs text-muted"><span className="font-semibold text-rose-600">Saída:</span> {displayDate(outgoing.date)} · {accounts.find((account) => account.id === outgoing.accountId)?.name || "Conta desconhecida"} · {outgoing.description}</p>
+                      <p className="mt-2 break-words text-xs text-muted"><span className="font-semibold text-emerald-600">Entrada:</span> {displayDate(incoming.date)} · {accounts.find((account) => account.id === incoming.accountId)?.name || "Conta desconhecida"} · {incoming.description}</p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <button type="button" onClick={() => confirmTransferPair(outgoing.id, incoming.id)} className="rounded-full border border-amber-300/80 bg-amber-300/45 px-4 py-2.5 text-xs font-semibold text-amber-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_16px_rgba(245,158,11,0.12)] backdrop-blur-xl transition-all hover:bg-amber-300/65">Confirmar transferência</button>
+                      <button type="button" onClick={() => rejectTransferPair(outgoing.id, incoming.id)} className="rounded-full border border-rose-300/80 bg-rose-300/35 px-4 py-2.5 text-xs font-semibold text-rose-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_16px_rgba(244,63,94,0.10)] backdrop-blur-xl transition-all hover:bg-rose-300/55">Não é transferência</button>
+                    </div>
+                  </div>
+  );
+  /** Formulário de novo lançamento: aparece em Lançamentos e no editor de Extratos. */
+  const transactionFormBlock = (
               <div className="surface p-6">
                 <div className="mb-6 flex items-center justify-between">
                   <div>
@@ -1786,7 +1590,246 @@ if (amountCents <= 0) {
                   </button>
                 </div>
               </div>
-            )}
+  );
+
+  return (
+    <main className="moneo-app min-h-screen text-ink md:flex">
+
+      {toast && <div role="status" aria-live="polite" className="glass-strong fixed bottom-[92px] left-4 right-16 z-[60] flex items-center gap-3 rounded-[18px] px-4 py-3 text-[14px] text-ink shadow-lg md:bottom-5 md:left-1/2 md:right-auto md:w-max md:max-w-[560px] md:-translate-x-1/2">
+        <span className="min-w-0 flex-1">{toast.message}</span>
+        {toast.after && <button type="button" onClick={undoLast} className="shrink-0 rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-white">Desfazer</button>}
+        <button type="button" aria-label="Fechar aviso" onClick={() => setToast(null)} className="shrink-0 px-1 text-muted hover:text-ink">×</button>
+      </div>}
+
+      {/* Indicador de salvamento: só aparece enquanto grava no Supabase (erros têm tela própria). */}
+      {cloudStatus.startsWith("Salvando") && <div role="status" aria-label={cloudStatus} title={cloudStatus} className="glass fixed bottom-[92px] right-4 z-50 flex h-9 w-9 items-center justify-center rounded-full md:bottom-5 md:right-5">
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 animate-pulse text-income"><path d="M13.2 2.6c.5-.6 1.4-.2 1.4.6v7.1h5.2c.8 0 1.3 1 .7 1.6l-9.7 9.5c-.5.6-1.4.2-1.4-.6v-7.1H4.2c-.8 0-1.3-1-.7-1.6z" fill="currentColor"/></svg>
+      </div>}
+
+      {/* MENU LATERAL (desktop): painel de vidro flutuante */}
+      <aside className="glass fixed inset-y-3 left-3 z-40 hidden w-[236px] flex-col overflow-y-auto overscroll-contain rounded-[26px] px-3 py-5 md:flex">
+        <div className="mb-7 flex items-center gap-3 px-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-primary text-[15px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_4px_12px_rgba(36,56,87,0.25)]">M</div>
+          <div className="leading-tight">
+            <h1 className="text-[15px] font-semibold tracking-tight">MONEO</h1>
+            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-subtle">Finance</p>
+          </div>
+        </div>
+
+        <nav className="flex flex-col gap-0.5" aria-label="Menu principal">
+          {navigation.map((item) => {
+            const isActive = active === item.name || (item.name === "Lançamentos" && active.startsWith("Lançamentos ·"));
+            return (
+            <div key={item.name} className="flex w-full flex-col">
+              <button
+                type="button"
+                aria-expanded={item.name === "Lançamentos" ? launchMenuOpen : undefined}
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => { if (item.name === "Lançamentos") setLaunchMenuOpen(true); goToPage(item.name); }}
+                className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${isActive ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}
+              >
+                <NavIcon name={item.name} />
+                <span className="flex-1">{item.name}</span>
+                {item.name === "Lançamentos" && <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-3.5 w-3.5 text-subtle transition-transform ${launchMenuOpen ? "rotate-180" : ""}`}><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+              </button>
+              {item.name === "Lançamentos" && launchMenuOpen && (
+                <div className="ml-[22px] mt-0.5 flex flex-col gap-0.5 border-l border-line/80 pl-2">
+                  {[{ name: "Todos", page: "Lançamentos" }, { name: "Conciliação", page: "Lançamentos · Conciliação" }, { name: "Extratos (editor)", page: "Lançamentos · Extratos" }, { name: "Cartões (editor)", page: "Lançamentos · Cartões" }].map((subitem) => (
+                    <button key={subitem.page} type="button" onClick={() => goToPage(subitem.page)} aria-current={active === subitem.page ? "page" : undefined}
+                      className={`w-full rounded-[10px] px-3 py-2 text-left text-[13px] ${active === subitem.page ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
+                      {subitem.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );})}
+        </nav>
+
+        <div className="mt-auto border-t border-white/70 pt-3">
+          <button onClick={() => goToPage("Configurações")} aria-current={active === "Configurações" ? "page" : undefined}
+            className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${active === "Configurações" ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
+            <NavIcon name="Configurações" /> Configurações
+          </button>
+          <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
+            <NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}
+          </button>
+          <button type="button" onClick={() => setMobilePreviewOpen(true)} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
+            <NavIcon name="Celular" /> Ver como celular
+          </button>
+          <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
+            <NavIcon name="Sair" /> Sair da conta
+          </button>
+        </div>
+      </aside>
+
+      {mobilePreviewOpen && <MobilePreview onClose={() => setMobilePreviewOpen(false)} />}
+      {previewMode && <div role="status" className="glass-strong pointer-events-none fixed left-1/2 top-2 z-[70] -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold text-muted">Pré-visualização · nada é salvo</div>}
+
+      {/* BARRA DE ABAS (celular): vidro flutuante na base da tela */}
+      <nav aria-label="Menu principal" className="glass-strong fixed inset-x-3 bottom-3 z-[55] flex items-stretch justify-around rounded-[24px] px-1.5 py-1.5 md:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
+        {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Cartões","Faturas"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
+          <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
+            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
+            <NavIcon name={page} />
+            <span className="truncate">{label}</span>
+          </button>
+        ))}
+        <button type="button" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen((open) => !open)}
+          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Cartões","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
+          <NavIcon name="Mais" />
+          <span>Mais</span>
+        </button>
+      </nav>
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
+          <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
+            {["Lançamentos · Conciliação","Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
+              <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
+                className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
+                <NavIcon name={page === "Lançamentos · Extratos" || page === "Lançamentos · Conciliação" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
+              </button>
+            ))}
+            <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-ink"><NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}</button>
+            <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-muted"><NavIcon name="Sair" /> Sair da conta</button>
+          </div>
+        </div>
+      )}
+
+      {/* CONTEÚDO PRINCIPAL */}
+      <section className="min-w-0 flex-1 px-4 pb-28 pt-6 md:ml-[252px] md:px-9 md:pb-12 md:pt-9 lg:px-12">
+
+        {/* CABEÇALHO */}
+        <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-ink md:text-[34px]">
+              {selectedAccount ? selectedAccount.name : active}
+            </h2>
+            <p className="mt-1 text-[15px] text-muted">
+              {selectedAccount ? "Saldo e movimentações desta conta." : PAGE_SUBTITLES[active] ?? "Acompanhe suas finanças em um só lugar."}
+            </p>
+          </div>
+        </header>
+
+        {/* ================================== */}
+        {/* VISÃO GERAL */}
+        {/* ================================== */}
+
+        {active === "Visão geral" && (
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+            <div className="min-w-0 space-y-5">
+            <div className="flex flex-wrap gap-2.5">
+              {([["income", "Nova receita"], ["expense", "Nova despesa"], ["transfer", "Nova transferência"]] as [TransactionType, string][]).map(([type, label]) => (
+                <button key={type} type="button" onClick={() => {
+                  resetTransactionForm();
+                  changeTransactionType(type);
+                  setShowTransactionForm(true);
+                  setActive("Lançamentos");
+                }} className="glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-[14px] font-semibold text-ink hover:bg-white/70">
+                  <span aria-hidden="true" className={`flex h-5 w-5 items-center justify-center rounded-full text-[13px] font-bold text-white ${type === "income" ? "bg-income" : type === "expense" ? "bg-expense" : "bg-primary"}`}>{type === "transfer" ? "⇄" : "+"}</span>{label}
+                </button>
+              ))}
+            </div>
+            <div className="surface p-6">
+              <p className="text-[13px] font-medium text-muted">Patrimônio total</p>
+              <p className="mt-1 text-[40px] font-bold leading-tight tracking-[-0.03em] text-ink tabular-nums">{formatBalance(totalBalanceCents + investedCents)}</p>
+              <div className="mt-5 grid grid-cols-2 gap-4 border-t border-line/70 pt-4">
+                <div>
+                  <p className="text-[13px] text-muted">Disponível nas contas</p>
+                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(totalBalanceCents)}</p>
+                </div>
+                <button type="button" onClick={() => goToPage("Investimentos")} className="text-left">
+                  <p className="text-[13px] text-muted">Investido</p>
+                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(investedCents)}</p>
+                </button>
+              </div>
+            </div>
+            <div className="surface p-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[13px] font-medium text-muted">Resultado do mês</p>
+                  <p className="text-[15px] font-semibold text-ink">{overviewMonthLabel}{overviewMonth === currentMonthKey && <span className="ml-1.5 text-[13px] font-normal text-subtle">(até hoje)</span>}</p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button type="button" aria-label="Mês anterior" onClick={() => shiftOverviewMonth(-1)} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/70">‹</button>
+                  {overviewMonth !== currentMonthKey && <button type="button" onClick={() => setOverviewMonth(currentMonthKey)} className="rounded-full px-2.5 py-1.5 text-[13px] font-medium text-muted hover:bg-white/70">Hoje</button>}
+                  <button type="button" aria-label="Próximo mês" disabled={overviewMonth >= currentMonthKey} onClick={() => shiftOverviewMonth(1)} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/70 disabled:opacity-30">›</button>
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-3 gap-3">
+                <div>
+                  <p className="flex items-center gap-1.5 text-[13px] text-muted"><span className="h-2 w-2 rounded-full bg-income" />Receitas</p>
+                  <p className="mt-1 text-[15px] font-semibold tracking-tight text-income tabular-nums sm:text-[20px]">{formatBalance(overviewTotals.income)}</p>
+                </div>
+                <div>
+                  <p className="flex items-center gap-1.5 text-[13px] text-muted"><span className="h-2 w-2 rounded-full bg-expense" />Despesas</p>
+                  <p className="mt-1 text-[15px] font-semibold tracking-tight text-expense tabular-nums sm:text-[20px]">{formatBalance(overviewTotals.expense)}</p>
+                </div>
+                <div>
+                  <p className="text-[13px] text-muted">Saldo</p>
+                  <p className={`mt-1 text-[15px] font-semibold tracking-tight tabular-nums sm:text-[20px] ${overviewTotals.balance < 0 ? "text-expense" : "text-ink"}`}>{formatBalance(overviewTotals.balance)}</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => goToPage("Relatórios")} className="mt-3 text-left text-[13px] text-subtle hover:text-ink">Mesma conta do Relatório: contas e cartões, sem transferências nem faturas. Ver relatório ›</button>
+            </div>
+
+            </div>
+            <div className="min-w-0 xl:sticky xl:top-5">
+              <TopExpenses transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} />
+            </div>
+          </div>
+        )}
+
+        {/* ================================== */}
+        {/* LANÇAMENTOS */}
+        {/* ================================== */}
+
+        {active === "Lançamentos · Extratos" && (
+          <div className="space-y-6">
+
+            {/* RESUMO */}
+            <div className="grid grid-cols-3 gap-2.5 md:gap-4">
+              <div className="surface p-3.5 md:p-5">
+                <p className="text-[12px] text-muted md:text-sm">Receitas</p>
+                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-income">
+                  {formatBalance(totals.incomeCents)}
+                </h3>
+              </div>
+              <div className="surface p-3.5 md:p-5">
+                <p className="text-[12px] text-muted md:text-sm">Despesas</p>
+                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-expense">
+                  {formatBalance(totals.expenseCents)}
+                </h3>
+              </div>
+              <div className="surface p-3.5 md:p-5">
+                <p className="text-[12px] text-muted md:text-sm">Resultado</p>
+                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-ink">
+                  {formatBalance(totals.incomeCents - totals.expenseCents)}
+                </h3>
+              </div>
+            </div>
+
+            {/* TÍTULO E BOTÃO */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold text-ink">Movimentações</h3>
+                <p className="mt-1 text-sm text-subtle">
+                  Consulte, registre e organize suas movimentações.
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  resetTransactionForm();
+                  setShowTransactionForm(true);
+                }}
+                className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white transition"
+              >
+                + Novo lançamento
+              </button>
+            </div>
+
+            {/* FORMULÁRIO */}
+            {showTransactionForm && transactionFormBlock}
 
             <div className="glass flex w-full gap-0.5 rounded-full p-1 sm:w-fit sm:flex-wrap sm:gap-1" role="tablist" aria-label="Visualização dos lançamentos">
               {([
@@ -1854,17 +1897,7 @@ if (amountCents <= 0) {
               <p className="mt-1 text-xs text-muted">{transferSuggestions.length} par(es) aguardando sua decisão. Confirme apenas movimentações entre suas próprias contas.</p>
               <div className="mt-4 space-y-3">
                 {transferSuggestions.length === 0 ? <p className="text-sm text-muted">Nenhuma sugestão pendente de análise.</p> :
-                  transferSuggestions.map(({ outgoing, incoming }) => <div key={String(outgoing.id) + ":" + String(incoming.id)} className="flex flex-col gap-3 rounded-2xl border border-line bg-white/75 p-4 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-amber-700">{formatBalance(outgoing.amountCents)} · possível transferência</p>
-                      <p className="mt-2 break-words text-xs text-muted"><span className="font-semibold text-rose-600">Saída:</span> {displayDate(outgoing.date)} · {accounts.find((account) => account.id === outgoing.accountId)?.name || "Conta desconhecida"} · {outgoing.description}</p>
-                      <p className="mt-2 break-words text-xs text-muted"><span className="font-semibold text-emerald-600">Entrada:</span> {displayDate(incoming.date)} · {accounts.find((account) => account.id === incoming.accountId)?.name || "Conta desconhecida"} · {incoming.description}</p>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap gap-2">
-                      <button type="button" onClick={() => confirmTransferPair(outgoing.id, incoming.id)} className="rounded-full border border-amber-300/80 bg-amber-300/45 px-4 py-2.5 text-xs font-semibold text-amber-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_16px_rgba(245,158,11,0.12)] backdrop-blur-xl transition-all hover:bg-amber-300/65">Confirmar transferência</button>
-                      <button type="button" onClick={() => rejectTransferPair(outgoing.id, incoming.id)} className="rounded-full border border-rose-300/80 bg-rose-300/35 px-4 py-2.5 text-xs font-semibold text-rose-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_16px_rgba(244,63,94,0.10)] backdrop-blur-xl transition-all hover:bg-rose-300/55">Não é transferência</button>
-                    </div>
-                  </div>)}
+                  transferSuggestions.map(renderTransferSuggestion)}
               </div>
             </div>}
                         {transactionTab === "all" && <>
@@ -2397,7 +2430,22 @@ if (amountCents <= 0) {
         {active === "Investimentos" && <InvestmentsManager accounts={accounts.map(({ id, name }) => ({ id, name }))} items={investments} onChange={setInvestments} />}
 
         {active === "Lançamentos" && (
-          <UnifiedTransactions onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
+          <div className="space-y-4">
+          {showTransactionForm && transactionFormBlock}
+          {!reportFocus && pendingTransactions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-4 py-2.5 text-[13px] text-ink">
+              <span>{pendingTransactions.length} lançamento(s) importado(s) parecem repetidos e esperam sua aprovação antes de entrar na lista.</span>
+              <button type="button" onClick={() => { setActive("Lançamentos · Extratos"); setTransactionTab("pending"); }} className="rounded-full border border-line bg-white px-4 py-2 text-[13px] font-semibold text-ink">Revisar</button>
+            </div>
+          )}
+          {!reportFocus && transferSuggestions.length > 0 && (
+            <details className="surface p-4 md:p-5">
+              <summary className="cursor-pointer text-[14px] font-semibold text-ink">{transferSuggestions.length} possível(is) transferência(s) entre suas contas <span className="font-normal text-muted">· confirme só as que forem entre contas suas</span></summary>
+              <div className="mt-4 space-y-3">{transferSuggestions.map(renderTransferSuggestion)}</div>
+            </details>
+          )}
+          <UnifiedTransactions onNew={() => { resetTransactionForm(); setShowTransactionForm(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+            onBulkReview={bulkReview} onBulkClassify={bulkClassify} onPairTransfer={pairAsTransfer} onDelete={deleteTransaction} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
             focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { const back = reportFocus?.from ?? "Relatórios"; setReportFocus(null); setActive(back); }}
             onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement, reimbursesId) => {
               const category = categories.find((item) => item.id === categoryId);
@@ -2418,6 +2466,7 @@ if (amountCents <= 0) {
             }}
             onOpenFull={(kind, id) => openFromReport(kind === "conta" ? "transactions" : "cards", "lançamento selecionado", kind === "conta" ? [id as number] : [], kind === "cartao" ? [id as string] : [])}
           />
+          </div>
         )}
 
         {active === "Lançamentos · Conciliação" && (
