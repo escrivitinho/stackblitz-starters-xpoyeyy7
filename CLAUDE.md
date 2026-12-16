@@ -32,4 +32,4 @@ App pessoal de finanças do dono do repositório. Next.js 15 (app router), React
 - Ler PDF e Excel de outros bancos (cada banco precisa de um exemplo).
 - Lista mais leve em Extratos e Cartões: mostrar 100 por vez com "Mostrar mais" e esperar uma pausa na digitação da busca (hoje montam mais de 6 mil elementos).
 - Formulário rápido "+" em Lançamentos; controle de "falta receber"; campo de reembolso no editor de Extratos.
-- Corrigir classificações vistas no relatório (Royalties duplicado, Rendimentos espalhados, Outros › Reembolso contado como receita).
+- Classificações: Royalties e Rendimentos conferidos em 16/12/2026, sem problema. Entradas em subcategoria "Reembolso" sem a marcação aparecem em Lançamentos num aviso (`app/reimbursement-review.tsx`) que vincula à despesa de mesmo valor. Pendente: 5 repasses de março com `categoryId` da despesa "Outros" em vez de Outros › Outras receitas de receita (não muda totais).
