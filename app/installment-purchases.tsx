@@ -7,7 +7,9 @@ import PeopleEditor, { amountText, peopleError, peopleKey, peopleToShares, type 
 import { cardColor, type CreditCard } from "./lib/cards";
 import { installmentPurchases } from "./lib/installments";
 import { formatCents } from "./lib/money";
-import { splitPeople, joinPeople, sharesOf, planShares, personKey } from "./lib/receivables";
+import { splitPeople, joinPeople, sharesOf, planShares, personKey, findReceivables } from "./lib/receivables";
+import { ReceivableItem } from "./receivables";
+import type { Transaction } from "./transactions";
 import { foldText } from "./lib/text";
 
 const MANUAL = "manual-card:";
@@ -64,10 +66,11 @@ function buildPurchases(entries: CardEntry[], currentMonth: string): Purchase[] 
  * Compras parceladas no cartão, inteiras: quantas parcelas já foram pagas, quantas faltam e quanto ainda vai sair
  * nas próximas faturas. Parcela "paga" é a de fatura de mês anterior; a do mês atual está "nesta fatura".
  */
-export default function InstallmentPurchases({ entries, cards, categories, onApply }: {
+export default function InstallmentPurchases({ entries, cards, categories, transactions, accounts, lockedTransactionIds, onApply }: {
   entries: CardEntry[]; cards: CreditCard[]; categories: Category[];
-  /** Grava as parcelas alteradas (com Desfazer na casca do app). */
-  onApply: (message: string, entries: CardEntry[]) => void;
+  transactions: Transaction[]; accounts: Array<{ id: number; name: string }>; lockedTransactionIds: number[];
+  /** Grava as mudanças (com Desfazer na casca do app). */
+  onApply: (message: string, next: { transactions?: Transaction[]; cards?: CardEntry[]; locked?: number[] }) => void;
 }) {
   const currentMonth = new Date().toISOString().slice(0, 7);
   const all = useMemo(() => buildPurchases(entries, currentMonth), [entries, currentMonth]);
@@ -76,6 +79,13 @@ export default function InstallmentPurchases({ entries, cards, categories, onApp
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [open, setOpen] = useState<string | null>(null);
+  // Quem vai devolver cada compra (a mesma conta do Falta receber): por id de parcela.
+  const receivables = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof findReceivables>>();
+    for (const item of findReceivables(transactions, entries, accounts)) if (item.kind === "cartao") for (const id of item.memberIds) map.set(String(id), [...(map.get(String(id)) ?? []), item]);
+    return map;
+  }, [transactions, entries, accounts]);
+  const receivablesOf = (p: Purchase) => receivables.get(p.members[0].id) ?? [];
   const [draft, setDraft] = useState<{ classification: string; people: PersonDraft[]; ignored: boolean; initialPeople: string }>({ classification: "", people: [], ignored: false, initialPeople: "" });
   const expense = useMemo(() => categories.filter((c) => c.type === "expense").sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [categories]);
   const classificationOptions = useMemo(() => [{ value: "", label: "Sem categoria" }, ...expense.flatMap((c) => c.subcategories.map((sub) => ({ value: c.id + "::" + sub.id, label: sub.name, detail: c.name })))], [expense]);
@@ -100,9 +110,9 @@ export default function InstallmentPurchases({ entries, cards, categories, onApp
     const [categoryId, subcategoryId] = draft.classification ? draft.classification.split("::") : [undefined, undefined];
     const ids = new Set(p.members.map((m) => m.id));
     const plan = peopleKey(draft.people) !== draft.initialPeople ? planShares(p.members, peopleToShares(draft.people)) : null;
-    onApply(`${p.label}: ${p.members.length} ${p.members.length === 1 ? "parcela atualizada" : "parcelas atualizadas"}.`, entries.map((e) => !ids.has(e.id) ? e : {
+    onApply(`${p.label}: ${p.members.length} ${p.members.length === 1 ? "parcela atualizada" : "parcelas atualizadas"}.`, { cards: entries.map((e) => !ids.has(e.id) ? e : {
       ...e, ...(categoryId ? { categoryId, subcategoryId, reviewed: true } : {}), ...(plan?.get(e.id) ?? {}), ignored: draft.ignored || undefined,
-    }));
+    }) });
     setOpen(null);
   }
 
@@ -193,7 +203,11 @@ export default function InstallmentPurchases({ entries, cards, categories, onApp
                     </div>
                     <p className="mt-1.5 text-xs text-muted">
                       {p.paidCount} de {p.total} pagas{p.next ? (p.next.status === "atual" ? " · parcela " + p.next.index + " nesta fatura" : " · próxima em " + showMonth(p.next.month)) : ""} · {p.remainingCount ? "termina em " : "terminou em "}{showMonth(p.endMonth)}
-                      {p.people.length > 0 && <span className="text-amber-700"> · a receber de {joinPeople(p.people)}</span>}
+                      {p.people.length > 0 && (() => {
+                        const items = receivablesOf(p);
+                        const left = items.reduce((n, i) => n + i.remainingCents, 0);
+                        return left > 0 || !items.length ? <span className="text-amber-700"> · a receber de {joinPeople(p.people)}{items.length ? " (" + formatCents(left) + ")" : ""}</span> : <span className="text-income"> · {joinPeople(p.people)} já {p.people.length > 1 ? "devolveram" : "devolveu"}</span>;
+                      })()}
                     </p>
                   </button>
                   {isOpen && (
@@ -212,6 +226,16 @@ export default function InstallmentPurchases({ entries, cards, categories, onApp
                           </li>
                         ))}
                       </ul>
+                      {receivablesOf(p).length > 0 && (
+                        <div className="mt-3 space-y-2 border-t border-line/60 pt-3" role="group" aria-label={"Recebimentos de " + p.label}>
+                          <p className="text-xs font-semibold text-ink">Recebimentos <span className="font-normal text-subtle">(vincule a entrada que pagou: abate a compra inteira)</span></p>
+                          <ul className="space-y-2">
+                            {receivablesOf(p).map((item) => item.remainingCents > 0
+                              ? <ReceivableItem key={item.person} item={item} showDescription={false} transactions={transactions} cardEntries={entries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} onApply={onApply} />
+                              : <li key={item.person} className="flex items-center justify-between gap-3 rounded-[14px] border border-line/70 bg-white/70 px-3 py-2 text-xs"><span className="text-ink">{item.person}</span><span className="font-medium text-income">devolveu {formatCents(item.receivedCents)} ✓</span></li>)}
+                          </ul>
+                        </div>
+                      )}
                       <div className="mt-3 space-y-3 border-t border-line/60 pt-3" role="group" aria-label={"Editar " + p.label}>
                         <p className="text-xs font-semibold text-ink">Editar a compra <span className="font-normal text-subtle">(vale para as {p.members.length} {p.members.length === 1 ? "parcela lançada" : "parcelas lançadas"})</span></p>
                         <GlassSelect label="Categoria" value={draft.classification} options={classificationOptions} onChange={(value) => setDraft((current) => ({ ...current, classification: value }))} />

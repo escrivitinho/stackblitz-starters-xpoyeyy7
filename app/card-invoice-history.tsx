@@ -5,6 +5,7 @@ import type { CardEntry } from "./cards-manager";
 import CardRegistry from "./card-registry";
 import InstallmentPurchases from "./installment-purchases";
 import type { Category } from "./categories-manager";
+import type { Transaction } from "./transactions";
 import { swatchStyle, type CreditCard } from "./lib/cards";
 import { formatCents } from "./lib/money";
 
@@ -22,7 +23,7 @@ function monthLabel(month: string): string {
   });
 }
 
-export default function CardInvoiceHistory({ entries, cards, onCardsChange, categories, onApply }: { entries: CardEntry[]; cards: CreditCard[]; onCardsChange: (cards: CreditCard[], entries?: CardEntry[]) => void; categories: Category[]; onApply: (message: string, entries: CardEntry[]) => void }) {
+export default function CardInvoiceHistory({ entries, cards, onCardsChange, categories, transactions, accounts, lockedTransactionIds, onApply }: { entries: CardEntry[]; cards: CreditCard[]; onCardsChange: (cards: CreditCard[], entries?: CardEntry[]) => void; categories: Category[]; transactions: Transaction[]; accounts: Array<{ id: number; name: string }>; lockedTransactionIds: number[]; onApply: (message: string, next: { transactions?: Transaction[]; cards?: CardEntry[]; locked?: number[] }) => void }) {
   const [showRegistry, setShowRegistry] = useState(false);
   const [tab, setTab] = useState<"faturas" | "parceladas">("faturas");
   const tabs = (
@@ -33,7 +34,7 @@ export default function CardInvoiceHistory({ entries, cards, onCardsChange, cate
       ))}
     </div>
   );
-  if (tab === "parceladas") return <div className="space-y-5">{tabs}<InstallmentPurchases entries={entries} cards={cards} categories={categories} onApply={onApply} /></div>;
+  if (tab === "parceladas") return <div className="space-y-5">{tabs}<InstallmentPurchases entries={entries} cards={cards} categories={categories} transactions={transactions} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onApply={onApply} /></div>;
   return (
     <div className="space-y-6">
       {tabs}
