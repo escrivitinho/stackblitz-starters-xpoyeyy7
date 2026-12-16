@@ -17,6 +17,7 @@ import CardInvoiceHistory from "./card-invoice-history";
 import { sanitizeCards, invoiceDate, cardColor, type CreditCard } from "./lib/cards";
 import DriveSettings from "./drive-settings";
 import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
+import { readLegacyMemory, sanitizeDestinationMemory, type DestinationMemory } from "./lib/file-analysis";
 import MonthInput from "./lib/month-input";
 import Reconcile, { type ReconcileResult } from "./reconcile";
 import { useCloudState, type StoredState } from "./lib/use-cloud-state";
@@ -420,6 +421,16 @@ function Home() {
 
   const [cardEntries, setCardEntries] = useState<CardEntry[]>([]);
   const [cards, setCards] = useState<CreditCard[]>(() => sanitizeCards(undefined, []));
+  const [importDestinations, setImportDestinations] = useState<DestinationMemory>({});
+  /** Cadastro de cartões: um cartão renomeado leva junto os lançamentos (já em nextEntries) e o destino lembrado na Central. */
+  function changeCards(nextCards: CreditCard[], nextEntries?: CardEntry[]) {
+    if (nextCards.length === cards.length) {
+      const renames = new Map(cards.map((card, index) => [card.name, nextCards[index].name] as const).filter(([from, to]) => from !== to));
+      if (renames.size) setImportDestinations((memory) => Object.fromEntries(Object.entries(memory).map(([key, value]) => [key, value.startsWith("c:") && renames.has(value.slice(2)) ? "c:" + renames.get(value.slice(2)) : value])));
+    }
+    setCards(nextCards);
+    if (nextEntries) setCardEntries(nextEntries);
+  }
   const [pendingTransactions, setPendingTransactions] = useState<Transaction[]>([]);
   const [transactionTab, setTransactionTab] = useState<"all" | "pending" | "transfers">("all");
   const [transactionTypeFilter, setTransactionTypeFilter] = useState<"all" | "income" | "expense" | "transfer" | "uncategorized">("all");
@@ -665,6 +676,11 @@ function Home() {
     const loadedCardEntries = Array.isArray(stored.cardEntries) ? stored.cardEntries as CardEntry[] : [];
     setCardEntries(loadedCardEntries);
     setCards(sanitizeCards(stored.cards, loadedCardEntries.map((entry) => entry.card)));
+    // Destinos da Central de Importações: os gravados valem; os que só este aparelho lembrava entram junto.
+    const storedDestinations = sanitizeDestinationMemory(stored.importDestinations);
+    const localOnly = Object.entries(readLegacyMemory()).filter(([key]) => !(key in storedDestinations));
+    setImportDestinations(localOnly.length ? { ...storedDestinations, ...Object.fromEntries(localOnly) } : storedDestinations);
+    if (localOnly.length) needsSave = true;
     setPendingTransactions(Array.isArray(stored.pendingTransactions) ? stored.pendingTransactions as Transaction[] : []);
     setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
     setFamilyAssumptions(sanitizeFamilyAssumptions(stored.familyAssumptions));
@@ -691,7 +707,7 @@ function Home() {
     }
   }
 
-  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,cards,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{})});
+  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,cards,importDestinations,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{})});
   const cloud = useCloudState({ token: cloudToken, payload: cloudPayload, applyLoaded: applyLoadedState, onSaved: afterCloudSave });
   const { loaded: storageLoaded, status: cloudStatus, setStatus: setCloudStatus, error: cloudError, blocked: cloudBlocked } = cloud;
 
@@ -751,7 +767,8 @@ const accountsWithBalance = accounts.filter(
 ).length;
 
 
-  const totals = calculateTransactionTotals(transactions);
+  // Resumo de Extratos: só o que está na lista (filtros, mês e busca valem também para os totais).
+  const totals = calculateTransactionTotals(filteredTransactions);
   // Investimentos com valor atual informado (os que aguardam movimentações ainda não têm saldo).
   const investedCents = investments.reduce((sum, item) => sum + (item.awaitingMovements ? 0 : item.currentCents), 0);
   // Relatórios: extratos + compras do cartão (o pagamento da fatura continua como transferência, sem contar duas vezes).
@@ -807,6 +824,8 @@ const accountsWithBalance = accounts.filter(
       transactions,
       categories,
       cardEntries,
+      cards,
+      importDestinations,
       pendingTransactions,
       descriptionRules,
       rejectedTransferPairs,
@@ -915,6 +934,7 @@ const accountsWithBalance = accounts.filter(
         descriptionRules: (data.descriptionRules ?? []) as DescriptionRule[],
         cardEntries: (data.cardEntries ?? []) as CardEntry[],
         cards: sanitizeCards(data.cards, ((data.cardEntries ?? []) as CardEntry[]).map((entry) => entry.card)),
+        importDestinations: data.importDestinations === undefined ? importDestinations : sanitizeDestinationMemory(data.importDestinations),
         pendingTransactions: (data.pendingTransactions ?? []) as Transaction[],
         rejectedTransferPairs: (data.rejectedTransferPairs ?? []) as string[],
         lockedTransactionIds: (data.lockedTransactionIds ?? []) as number[],
@@ -932,6 +952,7 @@ const accountsWithBalance = accounts.filter(
       setDescriptionRules(restored.descriptionRules);
       setCardEntries(restored.cardEntries);
       setCards(restored.cards);
+      setImportDestinations(restored.importDestinations);
       setPendingTransactions(restored.pendingTransactions);
       setRejectedTransferPairs(restored.rejectedTransferPairs);
       setLockedTransactionIds(restored.lockedTransactionIds);
@@ -1827,6 +1848,7 @@ if (amountCents <= 0) {
                 </h3>
               </div>
             </div>
+            <p className="-mt-3 text-xs text-subtle">{filteredTransactions.length === transactions.length ? "Totais de todos os lançamentos. Escolha um mês ou filtro abaixo para ver só uma parte." : "Totais só da lista abaixo: " + filteredTransactions.length + " de " + transactions.length + " lançamentos."} Transferências entre suas contas não entram.</p>
 
             {/* TÍTULO E BOTÃO */}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2485,12 +2507,12 @@ if (amountCents <= 0) {
         )}
 
         {active === "Lançamentos · Cartões" && (
-          <CardsManager entries={cardEntries} onChange={setCardEntries} onUndoableChange={(next, message) => commitWithUndo(message, { cards: next })} categories={categories} onCategoriesChange={setCategories} cards={cards} onCardsChange={(nextCards, nextEntries) => { setCards(nextCards); if (nextEntries) setCardEntries(nextEntries); }}
+          <CardsManager entries={cardEntries} onChange={setCardEntries} onUndoableChange={(next, message) => commitWithUndo(message, { cards: next })} categories={categories} onCategoriesChange={setCategories} cards={cards} onCardsChange={changeCards}
             focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />} />
         )}
-        {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} cards={cards} onCardsChange={(nextCards, nextEntries) => { setCards(nextCards); if (nextEntries) setCardEntries(nextEntries); }} />}
+        {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} cards={cards} onCardsChange={changeCards} />}
 
-        {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries} cards={cards}
+        {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries} cards={cards} importDestinations={importDestinations} onImportDestinations={setImportDestinations}
           onImport={addImportedTransactions} onCardImport={addImportedCards} onPending={addPendingTransactions} />}
         {active === "Categorias" && (
           <div className="space-y-5">

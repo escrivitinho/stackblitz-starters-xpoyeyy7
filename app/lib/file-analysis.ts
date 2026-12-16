@@ -85,17 +85,33 @@ function cardForText(text: string, cards: CreditCard[]) {
   return found.length === 1 ? found[0].name : undefined;
 }
 
-// ---------- Memória dos destinos (neste aparelho) ----------
-const MEMORY_KEY = "moneo-import-destinos-v1";
-function readMemory(): Record<string, Destination> {
-  try { return JSON.parse(window.localStorage.getItem(MEMORY_KEY) || "{}") as Record<string, Destination>; } catch { return {}; }
+// ---------- Memória dos destinos ----------
+// Gravada com os dados (`importDestinations` no estado), para valer em todos os aparelhos.
+// Versões antigas guardavam só neste aparelho; a carga junta o que houver aqui (ver page.tsx).
+export type DestinationMemory = Record<string, Destination>;
+export const LEGACY_MEMORY_KEY = "moneo-import-destinos-v1";
+
+export function sanitizeDestinationMemory(raw: unknown): DestinationMemory {
+  const out: DestinationMemory = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) if (key && typeof value === "string" && /^[ac]:./.test(value)) out[key] = value;
+  }
+  return out;
 }
-export function rememberDestinations(choices: Array<{ fingerprint?: string; destination?: Destination }>) {
-  try {
-    const memory = readMemory();
-    for (const choice of choices) if (choice.fingerprint && choice.destination) memory[choice.fingerprint] = choice.destination;
-    window.localStorage.setItem(MEMORY_KEY, JSON.stringify(memory));
-  } catch {}
+
+export function readLegacyMemory(): DestinationMemory {
+  try { return sanitizeDestinationMemory(JSON.parse(window.localStorage.getItem(LEGACY_MEMORY_KEY) || "{}")); } catch { return {}; }
+}
+
+/** Memória com as escolhas novas. Devolve a mesma referência se nada mudou. */
+export function rememberDestinations(memory: DestinationMemory, choices: Array<{ fingerprint?: string; destination?: Destination }>): DestinationMemory {
+  let next = memory;
+  for (const choice of choices) {
+    if (!choice.fingerprint || !choice.destination || next[choice.fingerprint] === choice.destination) continue;
+    if (next === memory) next = { ...memory };
+    next[choice.fingerprint] = choice.destination;
+  }
+  return next;
 }
 
 // ---------- Leitura ----------
@@ -205,16 +221,15 @@ export function parseGenericCsv(text: string): { rows: Row[]; header: string[] }
 }
 
 /** Lê o arquivo e diz o que é, sem importar nada. */
-export async function analyzeFile(name: string, buffer: ArrayBuffer, accounts: ImportData["accounts"], cards: CreditCard[]): Promise<FileAnalysis> {
-  const analysis = await analyzeRaw(name, buffer, accounts, cards);
+export async function analyzeFile(name: string, buffer: ArrayBuffer, accounts: ImportData["accounts"], cards: CreditCard[], memory: DestinationMemory): Promise<FileAnalysis> {
+  const analysis = await analyzeRaw(name, buffer, accounts, cards, memory);
   // Um destino lembrado pode ter sido excluído ou renomeado depois.
   const s = analysis.suggestion;
   if (s && !(s.startsWith("a:") ? accounts.some((a) => accountDestination(a.id) === s) : cards.some((c) => cardDestination(c.name) === s))) analysis.suggestion = undefined;
   return analysis;
 }
 
-async function analyzeRaw(name: string, buffer: ArrayBuffer, accounts: ImportData["accounts"], cards: CreditCard[]): Promise<FileAnalysis> {
-  const memory = readMemory();
+async function analyzeRaw(name: string, buffer: ArrayBuffer, accounts: ImportData["accounts"], cards: CreditCard[], memory: DestinationMemory): Promise<FileAnalysis> {
   const fail = (error: string, label = "Arquivo não reconhecido"): FileAnalysis => ({ name, label, detail: "", accepts: "none", format: "erro", error });
   try {
     if (buffer.byteLength > MAX_FILE_BYTES) return fail("arquivo acima de 5 MB");

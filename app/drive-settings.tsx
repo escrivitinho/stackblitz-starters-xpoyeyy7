@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Transaction } from "./transactions";
 import type { CardEntry } from "./cards-manager";
-import { analyzeFile, importAnalyzed, rememberDestinations, accountDestination, cardDestination, type Destination, type FileAnalysis } from "./lib/file-analysis";
+import { analyzeFile, importAnalyzed, rememberDestinations, type DestinationMemory, accountDestination, cardDestination, type Destination, type FileAnalysis } from "./lib/file-analysis";
 import { extractPdfItems, parseCaixaAppPdf } from "./lib/caixa-pdf";
 import { nubankCard } from "./lib/cards";
 import { MAX_FILE_BYTES, buildKnown, decodeText, stageCaixaPdf, stageNubankCsv, stageOfx, withNewIds, type ImportData, type ImportSummary as Summary } from "./lib/bank-import";
@@ -79,6 +79,9 @@ type Props = ImportData & {
   onImport: (items: Transaction[]) => void;
   onPending: (items: Transaction[]) => void;
   onCardImport: (items: CardEntry[]) => void;
+  /** Destino escolhido para cada tipo de arquivo, gravado com os dados. */
+  importDestinations: DestinationMemory;
+  onImportDestinations: (memory: DestinationMemory) => void;
 };
 
 export default function DriveSettings(props: Props) {
@@ -238,7 +241,7 @@ export default function DriveSettings(props: Props) {
       const analyzed: Array<{ analysis: FileAnalysis; destination?: Destination }> = [];
       for (let index = 0; index < files.length; index++) {
         setProgress("Lendo " + (index + 1) + " de " + files.length + ": " + files[index].name);
-        const analysis = await analyzeFile(files[index].name, await files[index].arrayBuffer(), latest.current.accounts, latest.current.cards);
+        const analysis = await analyzeFile(files[index].name, await files[index].arrayBuffer(), latest.current.accounts, latest.current.cards, latest.current.importDestinations);
         analyzed.push({ analysis, destination: analysis.suggestion });
       }
       setReview(analyzed);
@@ -252,7 +255,8 @@ export default function DriveSettings(props: Props) {
   /** Importa depois da conferência e lembra o destino escolhido para cada tipo de arquivo. */
   function confirmReview() {
     if (!review) return;
-    rememberDestinations(review.map((item) => ({ fingerprint: item.analysis.fingerprint, destination: item.destination })));
+    const memory = rememberDestinations(latest.current.importDestinations, review.map((item) => ({ fingerprint: item.analysis.fingerprint, destination: item.destination })));
+    if (memory !== latest.current.importDestinations) props.onImportDestinations(memory);
     const read = importAnalyzed(review.filter((item) => !item.analysis.error), latest.current);
     read.result.problems.push(...review.filter((item) => item.analysis.error).map((item) => item.analysis.name + ": " + item.analysis.error));
     applyImport(read.staged, read.pending, read.cardAdditions, false);
