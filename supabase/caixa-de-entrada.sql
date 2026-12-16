@@ -111,3 +111,20 @@ revoke all on function public.moneo_inbox_set_key(text), public.moneo_inbox_revo
 grant execute on function public.moneo_inbox_set_key(text), public.moneo_inbox_revoke_key(), public.moneo_inbox_status(),
   public.moneo_inbox_claim(), public.moneo_inbox_done(uuid[]) to authenticated;
 grant execute on function public.moneo_inbox_put(text, text, text) to anon, authenticated;
+
+-- Envio direto para o Atalho do iPhone: o corpo da requisição é o próprio arquivo (Content-Type: application/octet-stream)
+-- e a chave vai no cabeçalho x-moneo-chave. Sem Base64 nem JSON no Atalho.
+create or replace function public.moneo_inbox_upload(bytea)
+returns text language plpgsql security definer set search_path to '' as $$
+declare
+  v_headers json := nullif(current_setting('request.headers', true), '')::json;
+  v_key text := v_headers ->> 'x-moneo-chave';
+begin
+  if $1 is null or length($1) = 0 then raise exception 'Arquivo vazio: confira se o corpo da solicitação é o Arquivo'; end if;
+  if length($1) > 5 * 1024 * 1024 then raise exception 'Arquivo acima de 5 MB'; end if;
+  return public.moneo_inbox_put(v_key, encode($1, 'base64'),
+    'Atalho ' || to_char(now() at time zone 'America/Sao_Paulo', 'DD/MM HH24:MI'));
+end; $$;
+
+revoke all on function public.moneo_inbox_upload(bytea) from public, anon, authenticated;
+grant execute on function public.moneo_inbox_upload(bytea) to anon, authenticated;

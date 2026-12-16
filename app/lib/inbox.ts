@@ -7,14 +7,15 @@ import type { BankFile } from "./bank-import";
 
 /**
  * Caixa de entrada do Atalho do iPhone (tabelas e funções em supabase/caixa-de-entrada.sql).
- * O Atalho manda o arquivo do banco para `moneo_inbox_put` com a chave gerada em Configurações.
+ * O Atalho manda o arquivo do banco para `moneo_inbox_upload` com a chave gerada em Configurações.
  * Ao abrir o MONEO, ou ao voltar para ele, os arquivos são importados com as regras de sempre
  * e só saem da caixa depois que a importação foi gravada no banco.
  */
 
 export const cloudUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") || "";
 export const cloudKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "";
-export const inboxEndpoint = cloudUrl + "/rest/v1/rpc/moneo_inbox_put";
+/** O Atalho manda o arquivo cru para cá, com a chave no cabeçalho x-moneo-chave. (`moneo_inbox_put`, com JSON e Base64, continua valendo.) */
+export const inboxUploadEndpoint = cloudUrl + "/rest/v1/rpc/moneo_inbox_upload";
 
 export async function inboxRpc<T>(token: string, name: string, body: Record<string, unknown> = {}): Promise<T> {
   const response = await fetch(cloudUrl + "/rest/v1/rpc/" + name, {

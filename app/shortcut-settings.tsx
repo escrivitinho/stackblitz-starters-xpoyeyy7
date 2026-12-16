@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { cloudKey, inboxEndpoint, inboxRpc, newInboxKey } from "./lib/inbox";
+import { cloudKey, inboxUploadEndpoint, inboxRpc, newInboxKey } from "./lib/inbox";
 
 type Status = { key_created_at: string | null; pending: number };
 
@@ -76,7 +76,7 @@ export default function ShortcutSettings({ token, onCheckNow }: { token: string;
       {error && <p role="alert" className="mt-3 text-sm text-rose-600">{error}</p>}
       {newKey && <div className="mt-4 rounded-[16px] border border-amber-200/70 bg-amber-50/70 p-4">
         <p className="text-sm font-semibold text-ink">Sua chave, mostrada só agora</p>
-        <p className="mt-1 text-xs text-muted">Copie para o Atalho (passo 4). O MONEO não guarda a chave, só uma impressão dela: se perder, gere outra. Quem tiver a chave consegue mandar arquivos para a sua caixa de entrada, mas não consegue ler nada.</p>
+        <p className="mt-1 text-xs text-muted">Copie para o Atalho (passo 3, cabeçalho x-moneo-chave). O MONEO não guarda a chave, só uma impressão dela: se perder, gere outra. Quem tiver a chave consegue mandar arquivos para a sua caixa de entrada, mas não consegue ler nada.</p>
         <CopyField label="Chave do Atalho" value={newKey} />
       </div>}
       <details className="mt-5 text-sm text-ink">
@@ -84,13 +84,21 @@ export default function ShortcutSettings({ token, onCheckNow }: { token: string;
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted">
           <li>No iPhone, abra o app <b className="text-ink">Atalhos</b>, toque em <b className="text-ink">+</b> e dê o nome <b className="text-ink">Enviar ao MONEO</b>.</li>
           <li>Nos detalhes do atalho (ícone <b className="text-ink">ⓘ</b>), ligue <b className="text-ink">Mostrar na Folha de Compartilhamento</b> e deixe aceitar <b className="text-ink">Arquivos</b> e <b className="text-ink">PDFs</b>.</li>
-          <li>Adicione a ação <b className="text-ink">Codificar em Base64</b> com a Entrada do Atalho. Em Quebras de Linha, escolha <b className="text-ink">Nenhuma</b>.</li>
-          <li>Adicione <b className="text-ink">Obter Conteúdo do URL</b> com o endereço abaixo. Em Mostrar Mais: Método <b className="text-ink">POST</b>; Cabeçalhos <b className="text-ink">apikey</b> (valor abaixo) e <b className="text-ink">Content-Type</b> = application/json; Corpo da Solicitação <b className="text-ink">JSON</b> com três campos de texto: <b className="text-ink">p_key</b> = sua chave, <b className="text-ink">p_content</b> = Texto Codificado em Base64, <b className="text-ink">p_filename</b> = Nome da Entrada do Atalho.</li>
-          <li>Adicione <b className="text-ink">Mostrar Notificação</b> com o Conteúdo do URL. Deve aparecer &quot;Recebido pelo MONEO&quot;.</li>
+          <li>Adicione a ação <b className="text-ink">Obter Conteúdo do URL</b> e cole o endereço abaixo. Toque em <b className="text-ink">Mostrar Mais</b>:
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              <li>Método: <b className="text-ink">POST</b>.</li>
+              <li>Cabeçalhos, três (nome e valor abaixo): <b className="text-ink">apikey</b>, <b className="text-ink">x-moneo-chave</b> com a sua chave e <b className="text-ink">Content-Type</b>.</li>
+              <li>Corpo da Solicitação: <b className="text-ink">Arquivo</b>, e escolha <b className="text-ink">Entrada do Atalho</b>.</li>
+            </ul>
+          </li>
+          <li>Adicione <b className="text-ink">Mostrar Notificação</b> com o <b className="text-ink">Conteúdo do URL</b>. Deve aparecer &quot;Recebido pelo MONEO&quot;.</li>
           <li>Para usar: no app do banco, gere o extrato (OFX, PDF da Caixa ou CSV da fatura Nubank), toque em Compartilhar e escolha <b className="text-ink">Enviar ao MONEO</b>. Um arquivo por vez.</li>
         </ol>
-        <CopyField label="Endereço (URL)" value={inboxEndpoint} />
-        <CopyField label="Valor do cabeçalho apikey (chave pública do app, não é segredo)" value={cloudKey} />
+        <CopyField label="Endereço (URL)" value={inboxUploadEndpoint} />
+        <CopyField label="Cabeçalho 1: apikey (chave pública do app, não é segredo)" value={cloudKey} />
+        <CopyField label="Cabeçalho 2: nome" value="x-moneo-chave" />
+        <p className="mt-1 text-xs text-subtle">O valor do cabeçalho 2 é a sua chave, mostrada só quando você a gera. Se não tiver mais, gere outra e troque no Atalho.</p>
+        <CopyField label="Cabeçalho 3: Content-Type, valor" value="application/octet-stream" />
       </details>
     </div>
   );
