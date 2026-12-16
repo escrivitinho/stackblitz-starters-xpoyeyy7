@@ -19,6 +19,7 @@ import DriveSettings from "./drive-settings";
 import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
 import { readLegacyMemory, sanitizeDestinationMemory, type DestinationMemory } from "./lib/file-analysis";
 import DuplicateNotice from "./duplicate-notice";
+import ToResolve from "./to-resolve";
 import Receivables from "./receivables";
 import Reconcile, { type ReconcileResult } from "./reconcile";
 import { useCloudState, type StoredState } from "./lib/use-cloud-state";
@@ -558,7 +559,7 @@ function Home() {
   }, [transactions, rejectedTransferPairs]);
 
   // Vindo do relatório: mostra exatamente os lançamentos que compõem um valor.
-  const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[]; from?: "Relatórios" | "Orçamento" | "Cartões" } | null>(null);
+  const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[]; from?: "Relatórios" | "Orçamento" | "Cartões" | "Visão geral" } | null>(null);
   /** Edição feita direto na janela de lançamentos do relatório: classifica e marca como conferido. */
   function editFromReport(target: ReportEditTarget, changes: { categoryId: string; subcategoryId: string; displayDescription?: string }) {
     const category = categories.find((item) => item.id === changes.categoryId);
@@ -575,7 +576,7 @@ function Home() {
     } : item));
     setLockedTransactionIds((current) => Array.from(new Set([...current, target.id])));
   }
-  function openFromReport(_target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[], from: "Relatórios" | "Orçamento" | "Cartões" = "Relatórios") {
+  function openFromReport(_target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[], from: "Relatórios" | "Orçamento" | "Cartões" | "Visão geral" = "Relatórios") {
     setReportFocus({ label, transactionIds, cardIds, from });
     setSelectedTransactionIds([]); setSelectedAccountId(null);
     setActive("Lançamentos");
@@ -1801,7 +1802,6 @@ if (amountCents <= 0) {
         {/* VISÃO GERAL */}
         {/* ================================== */}
 
-        {active === "Visão geral" && <div className="mb-5 empty:hidden"><DuplicateNotice transactions={transactions} cardEntries={cardEntries} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onOpen={(month) => { setReconcileMonth(month); setActive("Lançamentos · Conciliação"); }} /></div>}
         {active === "Visão geral" && (
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
             <div className="min-w-0 space-y-5">
@@ -1817,6 +1817,13 @@ if (amountCents <= 0) {
                 </button>
               ))}
             </div>
+            <ToResolve transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} cards={cards}
+              pendingImports={pendingTransactions.length} transferSuggestions={transferSuggestions.length} subscriptions={subscriptions}
+              onOpenItems={(label, transactionIds, cardIds) => openFromReport("all", label, transactionIds, cardIds, "Visão geral")}
+              onReconcile={(month) => { setReconcileMonth(month); setActive("Lançamentos · Conciliação"); }}
+              onOpenImports={() => { setReportFocus(null); setShowPendingReview(true); setActive("Lançamentos"); window.scrollTo({ top: 0 }); }}
+              onOpenTransfers={() => { setReportFocus(null); setActive("Lançamentos"); window.scrollTo({ top: 0 }); }}
+              onOpenSubscriptions={() => setActive("Assinaturas")} />
             <div className="surface p-6">
               <p className="text-sm font-medium text-muted">Patrimônio total</p>
               <p className="mt-1 text-[40px] font-bold leading-tight tracking-[-0.03em] text-ink tabular-nums">{formatBalance(totalBalanceCents + investedCents)}</p>

@@ -216,7 +216,8 @@ export default function UnifiedTransactions(props: Props) {
 
   const searchAll = allMonths && Boolean(search.trim()) && !focus;
   // Em Ignorados e na busca em todos os meses aparecem vários meses e anos: a data ganha o ano.
-  const rowDate = (date: string) => status === "ignorados" || searchAll ? dateLabel(date) + "/" + date.slice(2, 4) : dateLabel(date);
+  const longList = searchAll || Boolean(focus);
+  const rowDate = (date: string) => status === "ignorados" || longList ? dateLabel(date) + "/" + date.slice(2, 4) : dateLabel(date);
   const visible = rows.filter((row) => {
     if (focus) return row.kind === "conta" ? focus.transactionIds.includes(row.id as number) : focus.cardIds.includes(row.id as string);
     // Ignorados: de todos os meses, para achar de uma vez o que saiu dos relatórios.
@@ -291,8 +292,8 @@ export default function UnifiedTransactions(props: Props) {
     <div className="space-y-4">
       {focus ? (
         <div className="flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-sm text-ink">
-          <span className="min-w-0 basis-full sm:basis-auto sm:flex-1">{focus.from === "Cartões" ? "De Cartões" : focus.from === "Orçamento" ? "Do orçamento" : "Do relatório"}: <b>{focus.label}</b></span>
-          {props.onBackToReport && <button type="button" onClick={props.onBackToReport} className="rounded-full border border-line bg-white px-3 py-1 text-xs font-medium">‹ Voltar {focus.from === "Cartões" ? "a Cartões" : focus.from === "Orçamento" ? "ao orçamento" : "ao relatório"}</button>}
+          <span className="min-w-0 basis-full sm:basis-auto sm:flex-1">{focus.from === "Cartões" ? "De Cartões" : focus.from === "Visão geral" ? "Da Visão geral" : focus.from === "Orçamento" ? "Do orçamento" : "Do relatório"}: <b>{focus.label}</b></span>
+          {props.onBackToReport && <button type="button" onClick={props.onBackToReport} className="rounded-full border border-line bg-white px-3 py-1 text-xs font-medium">‹ Voltar {focus.from === "Cartões" ? "a Cartões" : focus.from === "Visão geral" ? "à Visão geral" : focus.from === "Orçamento" ? "ao orçamento" : "ao relatório"}</button>}
           {props.onClearFocus && <button type="button" onClick={props.onClearFocus} className="rounded-full px-3 py-1 text-xs font-medium text-muted hover:text-ink">Ver o mês inteiro</button>}
         </div>
       ) : (
@@ -421,7 +422,7 @@ export default function UnifiedTransactions(props: Props) {
         {status === "ignorados" && !focus && <p className="px-3 pb-2 pt-1 text-xs text-muted">Ignorados de todos os meses. Continuam no extrato, na fatura e no saldo, mas ficam fora de relatórios e totais. Para voltar a contar, abra o lançamento e toque em “Voltar a contar nos relatórios”, ou selecione vários.</p>}
         {visible.length === 0 ? <p className="px-3 py-10 text-center text-sm text-muted">{status === "ignorados" ? "Nenhum lançamento ignorado." : "Nenhum lançamento com esses filtros."}</p> :
           <ul className="divide-y divide-line/60">
-            {(searchAll ? visible.slice(0, shown) : visible).map((row) => {
+            {(longList ? visible.slice(0, shown) : visible).map((row) => {
               const open = editing === row.key;
               // Na despesa de conta, "reimbursement" no rascunho quer dizer repasse: usa categorias de receita.
               const poolType = row.kind === "conta" && (row.isIncome ? !draft.reimbursement : draft.reimbursement) ? "income" : "expense";
@@ -581,7 +582,7 @@ export default function UnifiedTransactions(props: Props) {
               );
             })}
           </ul>}
-        {searchAll && visible.length > shown && <div className="flex flex-col items-center gap-1 py-4"><button type="button" onClick={() => setShown(shown + 100)} className="rounded-full border border-line bg-white/80 px-5 py-2.5 text-sm font-semibold text-ink">Mostrar mais 100</button><span className="text-xs text-subtle">Mostrando {shown} de {visible.length}</span></div>}
+        {longList && visible.length > shown && <div className="flex flex-col items-center gap-1 py-4"><button type="button" onClick={() => setShown(shown + 100)} className="rounded-full border border-line bg-white/80 px-5 py-2.5 text-sm font-semibold text-ink">Mostrar mais 100</button><span className="text-xs text-subtle">Mostrando {shown} de {visible.length}</span></div>}
       </div>
       {!focus && <p className="px-1 text-[11px] text-subtle">Transferências entre suas contas, pagamentos de fatura e lançamentos ignorados aparecem esmaecidos e não entram nas entradas e saídas. Toque num lançamento para classificar, transformar em transferência, ligar um estorno à compra ou excluir.</p>}
     </div>

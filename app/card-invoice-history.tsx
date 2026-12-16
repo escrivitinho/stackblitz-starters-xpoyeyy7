@@ -9,7 +9,7 @@ import type { Transaction } from "./transactions";
 import { swatchStyle, type CreditCard } from "./lib/cards";
 import { formatCents } from "./lib/money";
 
-function invoiceTotal(entries: CardEntry[]): number {
+export function invoiceTotal(entries: CardEntry[]): number {
   return entries.reduce((total, entry) => {
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
     if (kind === "payment") return total;
