@@ -37,6 +37,8 @@ import BudgetScreen from "./budget-screen";
 import { sanitizeBudget, type Budget } from "./lib/budget";
 import { installmentGroups } from "./lib/installments";
 import { planShares } from "./lib/receivables";
+import Subscriptions from "./subscriptions";
+import { emptySubscriptions, sanitizeSubscriptions, subscriptionFor, applyToCharge, type SubscriptionState } from "./lib/subscriptions";
 import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
 import {
   calculateTransactionTotals,
@@ -99,6 +101,7 @@ const navigation = [
   { name: "Categorias", icon: "⌁" },
   { name: "Contas", icon: "▤" },
   { name: "Cartões", icon: "▣" },
+  { name: "Assinaturas", icon: "↻" },
   { name: "Central de Importações", icon: "⇩" },
   { name: "Investimentos", icon: "◈" },
   { name: "Orçamento", icon: "◷" },
@@ -137,6 +140,7 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "Categorias": "Categorias, subcategorias e regras de classificação automática.",
   "Contas": "Suas contas e o dinheiro disponível em cada uma.",
   "Cartões": "Faturas de cada cartão e compras parceladas.",
+  "Assinaturas": "O que se repete todo mês, quem divide com você e quanto já está comprometido.",
   "Central de Importações": "Extratos e faturas do Google Drive ou por arquivo.",
   "Investimentos": "Sua carteira e a evolução do que está investido.",
   "Configurações": "Backup e restauração dos seus dados.",
@@ -151,6 +155,7 @@ const PAGE_SLUGS: Record<string, string> = {
   "Lançamentos · Cartões": "lancamentos-cartoes",
   "Lançamentos · Conciliação": "conciliacao",
   "Cartões": "cartoes",
+  "Assinaturas": "assinaturas",
   "Categorias": "categorias",
   "Configurações": "configuracoes",
   "Central de Importações": "importacoes",
@@ -169,6 +174,7 @@ function NavIcon({ name }: { name: string }) {
     "Categorias": "M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h6v6h-6z",
     "Contas": "M4 9.5 12 5l8 4.5M5 10v8m4.7-8v8m4.6-8v8M19 10v8M4 19h16",
     "Cartões": "M3.5 7.5A1.5 1.5 0 0 1 5 6h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5zM3.5 10h17M7 14.5h4",
+    "Assinaturas": "M17 3l3 3-3 3M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M7 21l-3-3 3-3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4",
     "Central de Importações": "M12 4v10m0 0-4-4m4 4 4-4M5 16v2.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V16",
     "Investimentos": "M4 17l5-5 4 3 7-8M15 7h5v5",
     "Orçamento": "M12 4a8 8 0 1 0 8 8h-8z M14 4.3A8 8 0 0 1 19.7 10H14z",
@@ -464,6 +470,7 @@ function Home() {
   const [familyAssumptions, setFamilyAssumptions] = useState<FamilyAssumptions>({});
   /** Tetos do Orçamento; null enquanto você não edita (a tela mostra os valores sugeridos). */
   const [budget, setBudget] = useState<Budget | null>(null);
+  const [subscriptions, setSubscriptions] = useState<SubscriptionState>(emptySubscriptions);
   function dismissImported(item: Transaction) {
     const key = importDismissKey(item);
     if (key) setDismissedImportKeys((current) => current.includes(key) ? current : [...current, key]);
@@ -729,6 +736,7 @@ function Home() {
     setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
     setFamilyAssumptions(sanitizeFamilyAssumptions(stored.familyAssumptions));
     setBudget(sanitizeBudget(stored.budget));
+    setSubscriptions(sanitizeSubscriptions(stored.subscriptions));
     setDismissedImportKeys(Array.isArray(stored.dismissedImportKeys) ? (stored.dismissedImportKeys as unknown[]).filter((key): key is string => typeof key === "string") : []);
     const cloudInvestments = Array.isArray(stored.investments) ? stored.investments as Investment[] : [];
     const legacyInvestments = readLegacyInvestments();
@@ -751,7 +759,7 @@ function Home() {
     }
   }
 
-  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,cards,importDestinations,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{})});
+  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,cards,importDestinations,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{}),...(subscriptions.items.length||subscriptions.dismissed.length?{subscriptions}:{})});
   const cloud = useCloudState({ token: cloudToken, payload: cloudPayload, applyLoaded: applyLoadedState, onSaved: afterCloudSave });
   const { loaded: storageLoaded, status: cloudStatus, setStatus: setCloudStatus, error: cloudError, blocked: cloudBlocked } = cloud;
 
@@ -850,9 +858,21 @@ const accountsWithBalance = accounts.filter(
   }
 
   // Importações (Central de Importações e Drive): só entra o que ainda não existe.
-  function addImportedTransactions(items: Transaction[]) { setTransactions((current) => { const known = new Set(current.map((t) => t.importHash).filter(Boolean)); return [...current, ...items.filter((item) => !known.has(item.importHash)).map(classifyImported)]; }); }
+  function addImportedTransactions(items: Transaction[]) { setTransactions((current) => { const known = new Set(current.map((t) => t.importHash).filter(Boolean)); return [...current, ...items.filter((item) => !known.has(item.importHash)).map(classifyImported).map(withSubscription)]; }); }
+  /** Cobrança nova de assinatura ativa já chega com a categoria e a divisão da assinatura. */
+  function withSubscription<T extends Transaction | CardEntry>(item: T): T {
+    const isCard = "card" in item;
+    if (!isCard && (item as Transaction).type !== "expense") return item;
+    const sub = subscriptionFor(isCard ? "cartao" : "conta", item.description, item.date.slice(0, 7), subscriptions);
+    if (!sub) return item;
+    const next = applyToCharge(item, { ...sub, people: sub.people?.length ? sub.people : undefined }, item.date.slice(0, 7), Boolean(sub.categoryId));
+    if (isCard || !sub.categoryId) return next;
+    const category = categories.find((c) => c.id === sub.categoryId);
+    const subName = category?.subcategories.find((x) => x.id === sub.subcategoryId)?.name;
+    return category && subName ? { ...next, group: category.name, subcategory: subName } : next;
+  }
   function addPendingTransactions(items: Transaction[]) { setPendingTransactions((current) => { const known = new Set(current.map((t) => t.importHash)); return [...current, ...items.filter((item) => !known.has(item.importHash))]; }); }
-  function addImportedCards(items: CardEntry[]) { setCardEntries(current=>[...current,...items.filter(item=>!current.some(entry=>entry.importKey===item.importKey)).map(item=>classifyCardByDescription(item,descriptionRules,categories))]); }
+  function addImportedCards(items: CardEntry[]) { setCardEntries(current=>[...current,...items.filter(item=>!current.some(entry=>entry.importKey===item.importKey)).map(item=>withSubscription(classifyCardByDescription(item,descriptionRules,categories)))]); }
   const overviewTotals = useMemo(() => monthReportTotals(reportClassified, overviewMonth, familyAssumptions), [reportClassified, overviewMonth, familyAssumptions]);
   const shiftOverviewMonth = (delta: number) => setOverviewMonth(current => { const [y, m] = current.split("-").map(Number); const d = new Date(y, m - 1 + delta, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); });
   const overviewMonthLabel = (() => { const [y, m] = overviewMonth.split("-").map(Number); const text = new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return text.charAt(0).toUpperCase() + text.slice(1); })();
@@ -878,6 +898,7 @@ const accountsWithBalance = accounts.filter(
       dismissedImportKeys,
       familyAssumptions,
       ...(budget ? { budget } : {}),
+      ...(subscriptions.items.length || subscriptions.dismissed.length ? { subscriptions } : {}),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -986,6 +1007,7 @@ const accountsWithBalance = accounts.filter(
         dismissedImportKeys: (Array.isArray(data.dismissedImportKeys) ? data.dismissedImportKeys.filter((key: unknown): key is string => typeof key === "string") : []) as string[],
         familyAssumptions: sanitizeFamilyAssumptions(data.familyAssumptions),
         ...(sanitizeBudget(data.budget) ? { budget: sanitizeBudget(data.budget) as Budget } : {}),
+        ...(sanitizeSubscriptions(data.subscriptions).items.length || sanitizeSubscriptions(data.subscriptions).dismissed.length ? { subscriptions: sanitizeSubscriptions(data.subscriptions) } : {}),
       };
       const restoredPayload = JSON.stringify(restored);
       // Grava no Supabase primeiro; a tela só muda depois da confirmação do banco.
@@ -1004,6 +1026,7 @@ const accountsWithBalance = accounts.filter(
       setDismissedImportKeys(restored.dismissedImportKeys);
       setFamilyAssumptions(restored.familyAssumptions);
       setBudget("budget" in restored ? (restored.budget as Budget) : null);
+      setSubscriptions("subscriptions" in restored ? (restored.subscriptions as SubscriptionState) : emptySubscriptions);
       setSelectedTransactionIds([]);
       setSelectedAccountId(null);
       setEditId(null);
@@ -1769,7 +1792,7 @@ if (amountCents <= 0) {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
           <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
-            {["Cartões","Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
+            {["Cartões","Assinaturas","Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
                 className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
                 <NavIcon name={page === "Lançamentos · Extratos" || page === "Lançamentos · Conciliação" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
@@ -2585,6 +2608,7 @@ if (amountCents <= 0) {
           <CardsManager entries={cardEntries} onChange={setCardEntries} onUndoableChange={(next, message) => commitWithUndo(message, { cards: next })} categories={categories} onCategoriesChange={setCategories} cards={cards} onCardsChange={changeCards}
             focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />} />
         )}
+        {active === "Assinaturas" && <Subscriptions transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} state={subscriptions} onStateChange={setSubscriptions} onApply={commitWithUndo} />}
         {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} cards={cards} onCardsChange={changeCards} categories={categories} transactions={transactions} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onApply={commitWithUndo} />}
 
         {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries} cards={cards} importDestinations={importDestinations} onImportDestinations={setImportDestinations}
@@ -2630,7 +2654,7 @@ if (amountCents <= 0) {
         )}
 
 
-        {!["Visão geral", "Contas", "Lançamentos", "Lançamentos · Extratos", "Lançamentos · Cartões", "Lançamentos · Conciliação", "Cartões", "Categorias", "Configurações", "Central de Importações", "Investimentos", "Relatórios", "Orçamento"].includes(active) && (
+        {!["Visão geral", "Contas", "Lançamentos", "Lançamentos · Extratos", "Lançamentos · Cartões", "Lançamentos · Conciliação", "Cartões", "Assinaturas", "Categorias", "Configurações", "Central de Importações", "Investimentos", "Relatórios", "Orçamento"].includes(active) && (
           <div className="flex min-h-[420px] flex-col items-center justify-center surface p-8 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E7EEF7] text-3xl text-muted">✧</div>
             <h3 className="mt-5 text-xl font-semibold text-ink">{active}</h3>

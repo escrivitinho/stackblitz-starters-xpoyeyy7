@@ -19,7 +19,7 @@ const showMonth = (month: string) => month.slice(5, 7) + "/" + month.slice(0, 4)
 const shortMonth = (month: string) => new Date(month + "-01T12:00:00Z").toLocaleDateString("pt-BR", { month: "short", timeZone: "UTC" }).replace(".", "") + "/" + month.slice(2, 4);
 
 type Parcel = { index: number; month: string; amountCents: number; status: "paga" | "atual" | "futura"; estimated: boolean; manual: boolean; repeated: boolean; ignored: boolean };
-type Purchase = {
+export type Purchase = {
   key: string; card: string; label: string; total: number; parcels: Parcel[];
   totalCents: number; paidCount: number; remainingCents: number; remainingCount: number;
   firstMonth: string; endMonth: string; next?: Parcel; purchaseDate?: string; estimated: boolean; people: string[]; ignored: boolean;
@@ -28,7 +28,7 @@ type Purchase = {
 };
 
 /** Monta a compra inteira: parcelas lançadas e, para as que ainda não chegaram, uma estimativa pelo valor da parcela conhecida mais próxima. */
-function buildPurchases(entries: CardEntry[], currentMonth: string): Purchase[] {
+export function buildPurchases(entries: CardEntry[], currentMonth: string): Purchase[] {
   const now = monthNumber(currentMonth);
   return installmentPurchases(entries).map((purchase) => {
     const known = new Map<number, { entry: CardEntry; repeated: boolean }>();
