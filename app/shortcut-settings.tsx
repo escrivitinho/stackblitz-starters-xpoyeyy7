@@ -4,6 +4,30 @@ import { useEffect, useState } from "react";
 import { cloudKey, inboxUploadEndpoint, inboxRpc, newInboxKey } from "./lib/inbox";
 
 type Status = { key_created_at: string | null; pending: number };
+type LogRow = { id: string; filename: string; size_bytes: number | null; kind: string | null; received_at: string; imported_at: string | null; outcome: string | null; error: string | null; waiting: boolean };
+
+const when = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/** Situação de um envio no histórico: chegou e foi importado, chegou e espera, ou foi recusado. */
+function LogItem({ row }: { row: LogRow }) {
+  const state = row.error ? { label: "Recusado", tone: "border-rose-200/70 bg-rose-50/70 text-rose-700" }
+    : row.imported_at ? { label: "Importado", tone: "border-emerald-200/70 bg-emerald-50/90 text-emerald-700" }
+    : row.waiting ? { label: "Esperando", tone: "border-amber-200/70 bg-amber-50/70 text-amber-800" }
+    : { label: "Sem resultado", tone: "border-line bg-white/80 text-muted" };
+  const detail = row.error ? "Motivo: " + row.error
+    : row.imported_at ? (row.outcome || "importado") + " · importado em " + when(row.imported_at)
+    : row.waiting ? "Chegou. Será importado quando você abrir o MONEO."
+    : "Saiu da caixa sem resultado anotado.";
+  return (
+    <li className="flex items-start gap-3 py-2.5">
+      <span className={`mt-0.5 shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${state.tone}`}>{state.label}</span>
+      <div className="min-w-0">
+        <p className="text-sm text-ink">{when(row.received_at)}{row.kind ? " · " + row.kind : ""}{row.size_bytes ? " · " + Math.max(1, Math.round(row.size_bytes / 1024)) + " KB" : ""}</p>
+        <p className="break-words text-xs text-muted">{detail}</p>
+      </div>
+    </li>
+  );
+}
 
 function CopyField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -28,13 +52,21 @@ export default function ShortcutSettings({ token, onCheckNow }: { token: string;
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [log, setLog] = useState<LogRow[] | null>(null);
 
   async function refresh() {
-    try { setStatus(await inboxRpc<Status>(token, "moneo_inbox_status")); setError(""); }
+    try {
+      const [nextStatus, nextLog] = await Promise.all([inboxRpc<Status>(token, "moneo_inbox_status"), inboxRpc<LogRow[]>(token, "moneo_inbox_log_list")]);
+      setStatus(nextStatus); setLog(nextLog ?? []); setError("");
+    }
     catch (cause) { setError("Não deu para consultar a caixa de entrada: " + (cause instanceof Error ? cause.message : "erro") + "."); }
   }
   useEffect(() => {
-    if (token) void refresh();
+    if (!token) return;
+    void refresh();
+    // Com a tela aberta, o histórico se atualiza sozinho (por exemplo, logo depois de um envio pelo iPhone).
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 15_000);
+    return () => window.clearInterval(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -79,6 +111,15 @@ export default function ShortcutSettings({ token, onCheckNow }: { token: string;
         <p className="mt-1 text-xs text-muted">Copie para o Atalho (passo 3, cabeçalho x-moneo-chave). O MONEO não guarda a chave, só uma impressão dela: se perder, gere outra. Quem tiver a chave consegue mandar arquivos para a sua caixa de entrada, mas não consegue ler nada.</p>
         <CopyField label="Chave do Atalho" value={newKey} />
       </div>}
+      <div className="mt-6">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-base font-semibold text-ink">Últimos envios</h3>
+          <button type="button" onClick={() => void refresh()} className="text-xs font-medium text-muted">Atualizar</button>
+        </div>
+        {log === null ? <p className="mt-2 text-sm text-muted">Consultando…</p>
+          : log.length === 0 ? <p className="mt-2 text-sm text-muted">Nenhum envio registrado ainda. Cada envio pelo Atalho aparece aqui, inclusive os recusados, com o motivo.</p>
+          : <ul className="mt-1 divide-y divide-line">{log.map((row) => <LogItem key={row.id} row={row} />)}</ul>}
+      </div>
       <details className="mt-5 text-sm text-ink">
         <summary className="cursor-pointer font-semibold">Como montar o Atalho (uma vez só)</summary>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted">
@@ -91,7 +132,7 @@ export default function ShortcutSettings({ token, onCheckNow }: { token: string;
               <li>Corpo da Solicitação: <b className="text-ink">Arquivo</b>, e escolha <b className="text-ink">Entrada do Atalho</b>.</li>
             </ul>
           </li>
-          <li>Adicione <b className="text-ink">Mostrar Notificação</b> com o <b className="text-ink">Conteúdo do URL</b>. Deve aparecer &quot;Recebido pelo MONEO&quot;.</li>
+          <li>Adicione <b className="text-ink">Mostrar Notificação</b> com o <b className="text-ink">Conteúdo do URL</b>. Deve aparecer &quot;Recebido pelo MONEO&quot;. Se aparecer &quot;Não recebido&quot;, o motivo vem junto e também fica em Últimos envios.</li>
           <li>Para usar: no app do banco, gere o extrato (OFX, PDF da Caixa ou CSV da fatura Nubank), toque em Compartilhar e escolha <b className="text-ink">Enviar ao MONEO</b>. Um arquivo por vez.</li>
         </ol>
         <CopyField label="Endereço (URL)" value={inboxUploadEndpoint} />

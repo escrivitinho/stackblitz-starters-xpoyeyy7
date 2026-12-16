@@ -804,7 +804,7 @@ const accountsWithBalance = accounts.filter(
     const head = "Atalho: " + (files.length === 1 ? files[0].name : files.length + " arquivos") + ". ";
     const body = parts.length ? parts.join(", ") + "." : "Nada novo, já estava tudo no MONEO.";
     const problems = r.problems.length ? " Não lido: " + r.problems.join("; ") + "." : "";
-    return head + body + problems;
+    return { message: head + body + problems, results: r.perFile ?? [] };
   }
   const inbox = useInbox({ token: cloudToken, ready: storageLoaded && !cloudBlocked, importFiles: importInboxFiles, notify });
   const overviewTotals = useMemo(() => monthReportTotals(reportClassified, overviewMonth, familyAssumptions), [reportClassified, overviewMonth, familyAssumptions]);

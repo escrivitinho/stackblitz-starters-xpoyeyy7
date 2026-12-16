@@ -72,8 +72,8 @@ type Options = {
   token: string;
   /** Estado carregado e gravação funcionando. */
   ready: boolean;
-  /** Importa os arquivos e devolve a mensagem para o aviso. */
-  importFiles: (files: BankFile[]) => Promise<string>;
+  /** Importa os arquivos e devolve a mensagem para o aviso e o resultado de cada arquivo, na mesma ordem. */
+  importFiles: (files: BankFile[]) => Promise<{ message: string; results: string[] }>;
   notify: (message: string) => void;
 };
 
@@ -93,9 +93,12 @@ export function useInbox({ token, ready, importFiles, notify }: Options) {
       const rows = await inboxRpc<Row[]>(current.token, "moneo_inbox_claim");
       if (!rows?.length) { if (force) current.notify("Caixa de entrada vazia."); return; }
       const files = rows.map((row) => ({ name: row.filename, buffer: base64ToBuffer(row.content) }));
-      current.notify(await current.importFiles(files));
+      const { message, results } = await current.importFiles(files);
+      current.notify(message);
       // Só apaga da caixa depois de gravado. Se não gravar, os arquivos voltam em 10 minutos e as chaves evitam duplicar.
-      if (await waitUntilSaved()) await inboxRpc(latest.current.token, "moneo_inbox_done", { p_ids: rows.map((row) => row.id) });
+      // O resultado de cada arquivo fica no histórico (Configurações › Atalho do iPhone).
+      const p_results = Object.fromEntries(rows.map((row, index) => [row.id, results[index] ?? "importado"]));
+      if (await waitUntilSaved()) await inboxRpc(latest.current.token, "moneo_inbox_done", { p_ids: rows.map((row) => row.id), p_results });
     } catch (cause) {
       if (force) current.notify("Não deu para ler a caixa de entrada: " + (cause instanceof Error ? cause.message : "erro") + ".");
     } finally {

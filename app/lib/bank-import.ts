@@ -51,6 +51,8 @@ export type ImportSummary = {
   problems: string[];
   /** Nomes dos arquivos enviados à mão (vazio na varredura do Drive). */
   sent?: string[];
+  /** Resultado de cada arquivo enviado à mão, na mesma ordem de `sent`. */
+  perFile?: string[];
 };
 
 export const emptySummary = (dryRun = false): ImportSummary => ({ dryRun, years: [], missingFolders: [], files: [], ofxNew: 0, ofxExisting: 0, ofxPending: 0, ofxDismissed: 0, emptyFiles: [], cardNew: 0, cardExisting: 0, problems: [] });
@@ -212,6 +214,19 @@ export function withNewIds(data: ImportData, staged: Transaction[], pending: Tra
   };
 }
 
+/** Uma linha por arquivo para o histórico do Atalho: "Fatura Nubank (CSV): 3 novas, 38 já estavam". */
+function describeFile(kind: string, before: Omit<ImportSummary, "problems"> & { problems: number }, after: ImportSummary) {
+  if (after.problems.length > before.problems) return (kind ? kind + ": " : "") + "não importado (" + after.problems[after.problems.length - 1].replace(/^[^:]*: /, "") + ")";
+  const parts: string[] = [];
+  const delta = (key: "ofxNew" | "ofxExisting" | "ofxPending" | "ofxDismissed" | "cardNew" | "cardExisting") => after[key] - before[key];
+  if (delta("ofxNew") + delta("cardNew")) parts.push(delta("ofxNew") + delta("cardNew") + " nova(s)");
+  if (delta("ofxPending")) parts.push(delta("ofxPending") + " para verificar em Pendentes");
+  if (delta("ofxExisting") + delta("cardExisting")) parts.push(delta("ofxExisting") + delta("cardExisting") + " já estavam no MONEO");
+  if (delta("ofxDismissed")) parts.push(delta("ofxDismissed") + " descartada(s) antes por você");
+  if (after.emptyFiles.length > before.emptyFiles.length) parts.push("sem movimentações");
+  return (kind || "Arquivo") + ": " + (parts.join(", ") || "nada novo");
+}
+
 export type BankFile = { name: string; buffer: ArrayBuffer };
 
 /**
@@ -221,16 +236,19 @@ export type BankFile = { name: string; buffer: ArrayBuffer };
 export async function readBankFiles(files: BankFile[], data: ImportData, options: { ofxAccountId?: number; onProgress?: (text: string) => void } = {}) {
   const known = buildKnown(data);
   const knownCards = new Set(data.cardEntries.map((entry) => entry.importKey));
-  const result: ImportSummary = { ...emptySummary(), sent: files.map((file) => file.name) };
+  const result: ImportSummary = { ...emptySummary(), sent: files.map((file) => file.name), perFile: [] };
   const staged: Transaction[] = [], pending: Transaction[] = [], cardAdditions: CardEntry[] = [];
   const findAccount = (bank: string) => data.accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === bank);
   for (let index = 0; index < files.length; index++) {
     const file = files[index];
     options.onProgress?.("Lendo " + (index + 1) + " de " + files.length + ": " + file.name);
+    const before = { ...result, problems: result.problems.length };
+    let kind = "";
     try {
       if (file.buffer.byteLength > MAX_FILE_BYTES) throw new Error("arquivo acima de 5 MB");
       const head = new TextDecoder("latin1").decode(new Uint8Array(file.buffer.slice(0, 5)));
       if (head === "%PDF-") {
+        kind = "Extrato da Caixa (PDF)";
         const account = findAccount("CAIXA");
         if (!account) throw new Error("nenhuma conta chamada Caixa no MONEO");
         stageCaixaPdf(parseCaixaAppPdf(await extractPdfItems(file.buffer)), account.id, known, data.categories, result, staged, pending);
@@ -238,18 +256,23 @@ export async function readBankFiles(files: BankFile[], data: ImportData, options
       }
       const text = decodeText(file.buffer);
       if (/<OFX>/i.test(text)) {
+        kind = "Extrato OFX";
         if (/<CCSTMTRS>/i.test(text)) throw new Error("fatura de cartão em OFX ainda não é aceita; envie o CSV da fatura do Nubank");
         const chosen = options.ofxAccountId === undefined ? undefined : data.accounts.find((item) => item.id === options.ofxAccountId);
         const bank = ofxBankName(text);
         const account = chosen ?? (bank ? findAccount(bank) : undefined);
         if (!account) throw new Error(bank ? "nenhuma conta chamada " + bank + " no MONEO; escolha a conta em Central de Importações e envie de novo" : "não deu para saber de que banco é; escolha a conta em Central de Importações e envie de novo");
+        kind = "Extrato OFX " + account.name;
         stageOfx(text, account.id, account.name.toLocaleUpperCase("pt-BR") === "CAIXA", known, data.categories, result, staged, pending, file.name);
         continue;
       }
-      if (/^\uFEFF?\s*date\s*,\s*title\s*,\s*amount/i.test(text)) { stageNubankCsv(text, knownCards, known.dismissed, result, cardAdditions); continue; }
+      if (/^\uFEFF?\s*date\s*,\s*title\s*,\s*amount/i.test(text)) { kind = "Fatura Nubank (CSV)"; stageNubankCsv(text, knownCards, known.dismissed, result, cardAdditions); continue; }
       throw new Error("formato não reconhecido; envie OFX, CSV do Nubank ou PDF da Caixa");
     } catch (cause) {
       result.problems.push(file.name + ": " + (cause instanceof Error ? cause.message : "erro de leitura"));
+    } finally {
+      // No finally: os "continue" acima também passam por aqui, e cada arquivo ganha exatamente uma linha.
+      result.perFile!.push(describeFile(kind, before, result));
     }
   }
   return { result, ...withNewIds(data, staged, pending), cardAdditions };
