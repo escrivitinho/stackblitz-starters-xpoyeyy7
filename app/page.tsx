@@ -35,6 +35,7 @@ import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type 
 import TopExpenses from "./top-expenses";
 import BudgetScreen from "./budget-screen";
 import { sanitizeBudget, type Budget } from "./lib/budget";
+import { installmentGroups } from "./lib/installments";
 import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
 import {
   calculateTransactionTotals,
@@ -2545,7 +2546,19 @@ if (amountCents <= 0) {
             onToggleCardReview={(id, reviewed) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, reviewed } : entry))}
             onSetReceivable={(kind, id, person, cents) => {
               if (kind === "conta") setTransactions((current) => current.map((item) => item.id === id && item.type === "expense" ? { ...item, paidFor: person, receivableCents: cents } : item));
-              else setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, paidFor: person, receivableCents: cents } : entry));
+              // Compra parcelada: a marcação vale para todas as parcelas, e "Quanto" é do total da compra, repartido entre elas.
+              else setCardEntries((current) => {
+                const members = installmentGroups(current).get(id as string) ?? current.filter((entry) => entry.id === id);
+                const total = members.reduce((n, entry) => n + entry.amountCents, 0);
+                const share = new Map<string, number | undefined>();
+                let given = 0;
+                members.forEach((entry, i) => {
+                  const part = cents === undefined ? undefined : i === members.length - 1 ? Math.max(1, cents - given) : Math.max(1, Math.floor(cents * entry.amountCents / total));
+                  if (part !== undefined) given += part;
+                  share.set(entry.id, part);
+                });
+                return current.map((entry) => share.has(entry.id) ? { ...entry, paidFor: person, receivableCents: share.get(entry.id) } : entry);
+              });
             }}
             onSetCardCredit={(id, nature) => commitWithUndo(nature === "payment" ? "Marcado como pagamento da fatura." : nature === "cashback" ? "Marcado como cashback e conferido." : "Marcado como ajuste de fatura e conferido.", {
               cards: cardEntries.map((entry) => entry.id !== id ? entry : nature === "payment"

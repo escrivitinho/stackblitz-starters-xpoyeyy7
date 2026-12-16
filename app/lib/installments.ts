@@ -61,3 +61,46 @@ export function restoreInstallments(entries: CardEntry[], list: ManualInstallmen
   const dates = new Map(list.map((item) => [item.entry.id, originalDate(list, item)]));
   return entries.map((entry) => (dates.has(entry.id) ? { ...entry, date: dates.get(entry.id)! } : entry));
 }
+
+/** Parcela de compra parcelada lida da descrição ("… Parcela 2/6" ou "… 2/6"), importada ou manual. */
+export function installmentOf(entry: CardEntry): { base: string; label: string; index: number; total: number } | null {
+  const match = entry.description.match(/^(.*?)[\s\-–:]*(?:parcela\s*)?(\d{1,2})\s*\/\s*(\d{1,2})\s*$/i);
+  if (!match) return null;
+  const index = Number(match[2]), total = Number(match[3]);
+  const base = match[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  if (!base || total < 2 || index < 1 || index > total) return null;
+  return { base, label: match[1].trim(), index, total };
+}
+
+const monthNumber = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+
+/**
+ * Parcelas da mesma compra, venham do banco ou digitadas: mesmo cartão, mesma descrição, mesmo total de parcelas
+ * e a mesma 1ª fatura (com 1 mês de folga, porque o fechamento pode empurrar uma delas). Devolve, para cada parcela
+ * de uma compra com mais de uma parcela lançada, a lista da compra em ordem.
+ */
+export function installmentGroups(entries: CardEntry[]): Map<string, CardEntry[]> {
+  const buckets = new Map<string, Array<{ entry: CardEntry; index: number; start: number }>>();
+  for (const entry of entries) {
+    if ((entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase")) !== "purchase") continue;
+    const info = installmentOf(entry);
+    if (!info) continue;
+    const key = entry.card + "|" + info.base + "|" + info.total;
+    buckets.set(key, [...(buckets.get(key) ?? []), { entry, index: info.index, start: monthNumber(entry.date) - info.index }]);
+  }
+  const out = new Map<string, CardEntry[]>();
+  for (const list of Array.from(buckets.values())) {
+    list.sort((a, b) => a.start - b.start || a.index - b.index);
+    let cluster: typeof list = [];
+    const flush = () => {
+      if (cluster.length > 1) { const members = [...cluster].sort((a, b) => a.index - b.index).map((item) => item.entry); for (const m of members) out.set(m.id, members); }
+      cluster = [];
+    };
+    for (const item of list) {
+      if (cluster.length && (item.start - cluster[0].start > 1 || cluster.some((c) => c.index === item.index))) flush();
+      cluster.push(item);
+    }
+    flush();
+  }
+  return out;
+}

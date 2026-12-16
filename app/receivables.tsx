@@ -52,7 +52,7 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
     const clear = { paidFor: undefined, receivableCents: undefined };
     onApply(`${item.description}: não fica mais a receber de ${item.person}.`, item.kind === "conta"
       ? { transactions: transactions.map((t) => t.id === item.id ? { ...t, ...clear } : t) }
-      : { cards: cardEntries.map((e) => e.id === item.id ? { ...e, ...clear } : e) });
+      : { cards: cardEntries.map((e) => item.memberIds.includes(e.id) ? { ...e, ...clear } : e) });
   }
 
   return (
@@ -83,7 +83,7 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="break-words text-sm font-medium text-ink">{item.description}</p>
-                            <p className="mt-0.5 text-xs text-muted">{show(item.date)} · {item.origin}{item.owedCents < item.expenseCents ? " · parte de " + formatCents(item.expenseCents) : ""}</p>
+                            <p className="mt-0.5 text-xs text-muted">{show(item.date)} · {item.origin}{item.owedCents < item.expenseCents ? " · parte de " + formatCents(item.expenseCents) : item.installments ? " · total da compra" : ""}</p>
                           </div>
                           <div className="shrink-0 text-right">
                             <p className="text-sm font-semibold tabular-nums text-ink">{formatCents(item.remainingCents)}</p>
