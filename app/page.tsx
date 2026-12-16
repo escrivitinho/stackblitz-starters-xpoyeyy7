@@ -2432,20 +2432,10 @@ if (amountCents <= 0) {
         {active === "Lançamentos" && (
           <div className="space-y-4">
           {showTransactionForm && transactionFormBlock}
-          {!reportFocus && pendingTransactions.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-4 py-2.5 text-[13px] text-ink">
-              <span>{pendingTransactions.length} lançamento(s) importado(s) parecem repetidos e esperam sua aprovação antes de entrar na lista.</span>
-              <button type="button" onClick={() => { setActive("Lançamentos · Extratos"); setTransactionTab("pending"); }} className="rounded-full border border-line bg-white px-4 py-2 text-[13px] font-semibold text-ink">Revisar</button>
-            </div>
-          )}
-          {!reportFocus && transferSuggestions.length > 0 && (
-            <details className="surface p-4 md:p-5">
-              <summary className="cursor-pointer text-[14px] font-semibold text-ink">{transferSuggestions.length} possível(is) transferência(s) entre suas contas <span className="font-normal text-muted">· confirme só as que forem entre contas suas</span></summary>
-              <div className="mt-4 space-y-3">{transferSuggestions.map(renderTransferSuggestion)}</div>
-            </details>
-          )}
           <UnifiedTransactions onNew={() => { resetTransactionForm(); setShowTransactionForm(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
-            onBulkReview={bulkReview} onBulkClassify={bulkClassify} onPairTransfer={pairAsTransfer} onDelete={deleteTransaction} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
+            onBulkReview={bulkReview} onBulkClassify={bulkClassify} onPairTransfer={pairAsTransfer} onDelete={deleteTransaction}
+            importPending={{ count: pendingTransactions.length, onReview: () => { setActive("Lançamentos · Extratos"); setTransactionTab("pending"); } }}
+            transferSuggestions={{ count: transferSuggestions.length, list: transferSuggestions.map(renderTransferSuggestion) }} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
             focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { const back = reportFocus?.from ?? "Relatórios"; setReportFocus(null); setActive(back); }}
             onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement, reimbursesId) => {
               const category = categories.find((item) => item.id === categoryId);

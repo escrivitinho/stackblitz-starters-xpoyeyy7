@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { type Transaction, THIRD_PARTY_ACCOUNT_ID, THIRD_PARTY_LABEL } from "./transactions";
 import type { Category } from "./categories-manager";
 import { GlassSelect, type CardEntry } from "./cards-manager";
@@ -76,6 +76,9 @@ type Props = {
   onBulkClassify?: (transactionIds: number[], cardIds: string[], categoryId: string, subcategoryId: string, skipped: number) => void;
   onPairTransfer?: (ids: number[]) => void;
   onDelete?: (id: number) => void;
+  /** Pendências que vêm da casca do app e entram no mesmo bloco das conferências. */
+  importPending?: { count: number; onReview: () => void };
+  transferSuggestions?: { count: number; list: ReactNode };
 };
 
 export default function UnifiedTransactions(props: Props) {
@@ -137,6 +140,7 @@ export default function UnifiedTransactions(props: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "" });
   const [selected, setSelected] = useState<string[]>([]);
+  const [showTransfers, setShowTransfers] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkValue, setBulkValue] = useState("");
 
@@ -263,24 +267,35 @@ export default function UnifiedTransactions(props: Props) {
         </>
       )}
 
-      {/* Resumo do que está filtrado */}
-      <div className="grid grid-cols-3 gap-2.5 md:gap-4">
-        {[{ label: "Entradas", value: entradas, color: "text-income" }, { label: "Saídas", value: saidas, color: "text-expense" }, { label: "A conferir", value: null as number | null, color: pendentes ? "text-amber-700" : "text-ink" }].map((card) => (
-          <div key={card.label} className="surface p-3.5 md:p-5">
-            <p className="text-[12px] text-muted md:text-sm">{card.label}</p>
-            <p className={`mt-1 text-[15px] font-semibold tracking-tight tabular-nums md:text-2xl ${card.color}`}>{card.value === null ? pendentes : formatCents(card.value)}</p>
-          </div>
-        ))}
+      {/* Resumo do que está filtrado, numa linha só */}
+      <div className="glass flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[16px] px-3.5 py-2.5 text-[13px] text-muted md:gap-x-4 md:px-4">
+        <span>Entradas <b className="font-semibold tabular-nums text-income">{formatCents(entradas)}</b></span>
+        <span>Saídas <b className="font-semibold tabular-nums text-expense">{formatCents(saidas)}</b></span>
+        {pendentes > 0
+          ? <button type="button" onClick={() => setStatus(status === "a-tratar" ? "todos" : "a-tratar")} aria-pressed={status === "a-tratar"} className={`-mx-2 rounded-full px-2 py-0.5 ${status === "a-tratar" ? "bg-amber-100/80 text-amber-800" : "hover:text-ink"}`}><b className="font-semibold tabular-nums text-amber-700">{pendentes}</b> a conferir</button>
+          : <span>Tudo conferido</span>}
       </div>
 
-      {readyToConfirm.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-amber-200/70 bg-amber-50/70 px-4 py-2.5 text-[13px] text-ink">
-          <span>{readyToConfirm.length} lançamento(s) desta lista já têm categoria e só esperam a sua conferência.</span>
-          <button type="button" onClick={() => {
-            props.onConfirmMany(readyToConfirm.filter((row) => row.kind === "conta").map((row) => row.id as number), readyToConfirm.filter((row) => row.kind === "cartao").map((row) => row.id as string));
-          }} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conferir todos ({readyToConfirm.length})</button>
-        </div>
-      )}
+      {/* Pendências: tudo o que espera uma decisão sua, num bloco só */}
+      {(() => {
+        const items: { key: string; text: ReactNode; action: ReactNode }[] = [];
+        if (readyToConfirm.length > 0) items.push({ key: "ready", text: <>{readyToConfirm.length} com categoria, só falta conferir</>,
+          action: <button type="button" onClick={() => props.onConfirmMany(readyToConfirm.filter((row) => row.kind === "conta").map((row) => row.id as number), readyToConfirm.filter((row) => row.kind === "cartao").map((row) => row.id as string))} className="rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-white">Conferir todos ({readyToConfirm.length})</button> });
+        if (!focus && props.transferSuggestions && props.transferSuggestions.count > 0) items.push({ key: "transfers", text: <>{props.transferSuggestions.count} {props.transferSuggestions.count === 1 ? "possível transferência" : "possíveis transferências"} entre suas contas</>,
+          action: <button type="button" aria-expanded={showTransfers} onClick={() => setShowTransfers((open) => !open)} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 text-[13px] font-semibold text-ink">{showTransfers ? "Fechar" : "Ver"}</button> });
+        if (!focus && props.importPending && props.importPending.count > 0) items.push({ key: "imports", text: <>{props.importPending.count} {props.importPending.count === 1 ? "importação parece repetida" : "importações parecem repetidas"}</>,
+          action: <button type="button" onClick={props.importPending.onReview} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 text-[13px] font-semibold text-ink">Revisar</button> });
+        if (!items.length) return null;
+        return (
+          <div className="rounded-[16px] border border-amber-200/70 bg-amber-50/70 px-4 py-2 text-[13px] text-ink">
+            <p className="pt-1 text-[12px] font-semibold uppercase tracking-wide text-amber-800">Pendências</p>
+            <ul className="divide-y divide-amber-200/60">
+              {items.map((item) => <li key={item.key} className="flex flex-wrap items-center justify-between gap-2 py-2"><span className="min-w-0 flex-1">{item.text}</span>{item.action}</li>)}
+            </ul>
+            {showTransfers && props.transferSuggestions && props.transferSuggestions.count > 0 && <div className="space-y-3 pb-2">{props.transferSuggestions.list}</div>}
+          </div>
+        );
+      })()}
 
       {/* Seleção e ações em lote (aparecem com dois ou mais selecionados) */}
       {props.onBulkReview && selectableVisible.length > 1 && (
@@ -331,12 +346,12 @@ export default function UnifiedTransactions(props: Props) {
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted">
                         <span className="md:hidden">{dateLabel(row.date)} ·</span>
                         <span className={`inline-flex items-center gap-1 ${row.kind === "cartao" ? "text-[#6b4fa3]" : ""}`}>{row.kind === "cartao" ? "▭" : "◦"} {row.origin}</span>
-                        <span className="basis-full md:hidden">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : "Sem categoria"}</span>
+                        {row.group && <span className="basis-full md:hidden">{row.group + (row.subcategory ? " › " + row.subcategory : "")}</span>}
                       </p>
                       {!row.isIncome && reimbursed.get(targetKey(row)) ? <p className="mt-0.5 text-[12px] text-income">Reembolsado {formatCents(reimbursed.get(targetKey(row))!)} · seu custo {formatCents(Math.max(0, -row.signedCents - reimbursed.get(targetKey(row))!))}</p> : null}
                       {row.reimbursesId && expenseByKey.get(row.reimbursesId) ? <p className="mt-0.5 text-[12px] text-muted">Reembolso de {expenseByKey.get(row.reimbursesId)!.description} ({dateLabel(expenseByKey.get(row.reimbursesId)!.date)})</p> : null}
                     </div>
-                    <span className="hidden min-w-0 truncate text-[12px] text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : "Sem categoria"}</span>
+                    <span className="hidden min-w-0 truncate text-[12px] text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : <span className="text-subtle">—</span>}</span>
                     <div className="flex flex-col items-end gap-1">
                       <span className={`whitespace-nowrap text-[14px] font-semibold tabular-nums ${row.signedCents > 0 ? "text-income" : "text-expense"}`}>{row.signedCents > 0 ? "+" : "−"}{formatCents(Math.abs(row.signedCents))}</span>
                       {row.kind === "conta" && !row.internal ? (

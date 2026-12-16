@@ -6,6 +6,7 @@ import {excelRules} from "./classification-preview";
 import {formatCents} from "./lib/money";
 import {familyMember,ASSUMED_SUBCATEGORY,type FamilyAssumptions} from "./lib/report-items";
 import { normalizeKey } from "./lib/text";
+import { classifyForReport, monthReportTotals } from "./lib/report-classify";
 
 type Period="month"|"last3"|"last6"|"year"|"average";
 const MONTH_SHORT=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
@@ -19,6 +20,11 @@ export default function TopExpenses({transactions,categories,familyAssumptions={
  const year=now.getFullYear();
  const month=String(now.getMonth()+1).padStart(2,"0");
  const expenseNames=useMemo(()=>new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalizeKey(rule[1]))),[]);
+ // Meses com algum lançamento (mesma regra do Relatório): a média mensal divide só por eles.
+ const classified=useMemo(()=>classifyForReport(transactions,categories),[transactions,categories]);
+ const hasEntries=(monthKey:string)=>monthReportTotals(classified,monthKey,familyAssumptions).count>0;
+ const yearMonthsWithEntries=Array.from({length:now.getMonth()+1},(_,i)=>year+"-"+String(i+1).padStart(2,"0")).filter(hasEntries).length||1;
+ const windowDivisor=(period==="last3"?previousMonths(now,3):period==="last6"?previousMonths(now,6):[]).filter(hasEntries).length||1;
  const ranked=useMemo(()=>{
   const windowMonths=period==="last3"?previousMonths(now,3):period==="last6"?previousMonths(now,6):[];
   const inWindow=(monthKey:string)=>windowMonths.includes(monthKey);
@@ -58,10 +64,10 @@ export default function TopExpenses({transactions,categories,familyAssumptions={
     sums.set(key,existing);
    }
   }
-  const elapsedMonths=now.getMonth()+1;
+  const elapsedMonths=yearMonthsWithEntries;
   const windowed=windowMonths.length>0;
-  return Array.from(sums.entries()).map(([name,values])=>({name,amount:windowed?values.window:period==="month"?values.current:period==="year"?values.annual:Math.round(values.annual/elapsedMonths),average:windowed?Math.round(values.window/windowMonths.length):Math.round(values.annual/elapsedMonths)})).filter(item=>item.amount>0).sort((a,b)=>b.amount-a.amount).slice(0,5);
- },[transactions,categories,familyAssumptions,period,level,year,month,expenseNames]);
+  return Array.from(sums.entries()).map(([name,values])=>({name,amount:windowed?values.window:period==="month"?values.current:period==="year"?values.annual:Math.round(values.annual/elapsedMonths),average:windowed?Math.round(values.window/windowDivisor):Math.round(values.annual/elapsedMonths)})).filter(item=>item.amount>0).sort((a,b)=>b.amount-a.amount).slice(0,5);
+ },[transactions,categories,familyAssumptions,period,level,year,month,expenseNames,yearMonthsWithEntries,windowDivisor]);
  const maximum=Math.max(1,...ranked.map(x=>x.amount));
  const windowLabel=(count:number)=>{const months=previousMonths(now,count);const first=months[0],last=months[months.length-1];return MONTH_SHORT[Number(first.slice(5))-1]+(first.slice(0,4)!==last.slice(0,4)?"/"+first.slice(2,4):"")+" a "+MONTH_SHORT[Number(last.slice(5))-1]+"/"+last.slice(2,4);};
  const periodText=period==="month"?"neste mês":period==="last3"?"nos últimos 3 meses ("+windowLabel(3)+")":period==="last6"?"nos últimos 6 meses ("+windowLabel(6)+")":period==="year"?"neste ano":"em média por mês";
@@ -78,6 +84,6 @@ export default function TopExpenses({transactions,categories,familyAssumptions={
    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-sm"><span className="min-w-0 font-semibold text-muted" title={item.name}><span className="mr-2 text-xs text-subtle">{index+1}.</span>{item.name}</span><div className="flex flex-wrap items-center gap-x-4 gap-y-1"><span className="font-semibold tabular-nums text-[#B45360]">{formatCents(item.amount)} <span className="text-xs font-normal text-subtle">{amountSuffix}</span></span><span className="text-xs tabular-nums text-muted">Média mensal: <strong className="text-muted">{formatCents(item.average)}</strong></span></div></div>
    <div className="h-2.5 overflow-hidden rounded-full bg-white/60 shadow-inner"><div className="h-full rounded-full bg-gradient-to-r from-rose-300/85 via-rose-400/80 to-red-400/80 transition-all duration-300" style={{width:`${item.amount/maximum*100}%`}}/></div>
   </div>):<p className="rounded-xl border border-white/70 bg-white/40 p-5 text-sm text-subtle">Nenhuma despesa encontrada neste período.</p>}</div>
-  <p className="mt-4 text-xs text-subtle">{period==="last3"||period==="last6"?<>Os últimos {period==="last3"?3:6} meses completos, sem o mês atual; a média mensal divide o total por {period==="last3"?3:6}.</>:<>Média mensal calculada sobre os meses decorridos do ano ({now.getMonth()+1} {now.getMonth()===0?"mês":"meses"}), incluindo meses sem gastos.</>} Inclui compras no cartão. Transferências e pagamentos de fatura não entram; de Mainha e Painho, só o que você assumiu.</p>
+  <p className="mt-4 text-xs text-subtle">{period==="last3"||period==="last6"?<>Os últimos {period==="last3"?3:6} meses completos, sem o mês atual. A média mensal divide só pelos meses que têm lançamentos, como no Relatório.</>:<>Média mensal sobre os meses do ano que têm lançamentos ({yearMonthsWithEntries} {yearMonthsWithEntries===1?"mês":"meses"}), como no Relatório.</>} Inclui compras no cartão. Transferências e pagamentos de fatura não entram; de Mainha e Painho, só o que você assumiu.</p>
  </section>;
 }

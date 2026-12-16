@@ -188,3 +188,12 @@ body {
 @media (prefers-reduced-transparency: reduce) {
   :root[data-theme="dark"] .glass, :root[data-theme="dark"] .glass-strong { background: rgba(24, 31, 43, .97); }
 }
+
+/*
+ * Cantos com continuidade de curvatura (G2, "squircle") onde o navegador sabe desenhar:
+ * Chrome e Edge 139+. Safari e Firefox ignoram e seguem com o arco de círculo (G1) do border-radius.
+ * Círculos e pílulas (rounded-full) ficam redondos de propósito: num círculo o squircle vira quadrado arredondado.
+ */
+@supports (corner-shape: squircle) {
+  :where(*:not(.rounded-full)) { corner-shape: squircle; }
+}
