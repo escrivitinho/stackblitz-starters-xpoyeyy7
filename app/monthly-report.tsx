@@ -8,7 +8,7 @@ import { familyMember, FAMILY_CATEGORIES, ASSUMED_SUBCATEGORY, type FamilyAssump
 import { normalizeKey } from "./lib/text";
 import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
 import ReportSummary from "./report-summary";
-import { classifyForReport } from "./lib/report-classify";
+import { classifyForReport, monthReportTotals } from "./lib/report-classify";
 
 const monthNames=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const money=(n:number)=>formatCents(n);
@@ -43,11 +43,7 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
  const classified=useMemo(()=>classifyForReport(transactions,categories),[transactions,categories]);
  const monthly=useMemo(()=>Array.from({length:12},(_,index)=>{
   const prefix=year+"-"+String(index+1).padStart(2,"0");
-  const items=classified.filter(({transaction:t,type,family})=>t.date.startsWith(prefix)&&!t.internalTransferPairId&&t.type!=="transfer"&&type!=="transfer"&&!family);
-  const income=items.filter(t=>t.type==="income").reduce((sum,t)=>sum+t.signedAmount,0);
-  const assumed=FAMILY_CATEGORIES.reduce((sum,person)=>sum+(familyAssumptions[person]?.[prefix]??0),0);
-  const expense=items.filter(t=>t.type==="expense").reduce((sum,t)=>sum+t.signedAmount,0)+assumed;
-  return {month:monthNames[index],income,expense,balance:income-expense,count:items.length+(assumed?1:0)};
+  return {month:monthNames[index],...monthReportTotals(classified,prefix,familyAssumptions)};
  }),[classified,year,familyAssumptions]);
  const categoryRows=useMemo(()=>{
   const data=classified.filter(({transaction:t,type,family})=>t.date.startsWith(String(year)+"-")&&!t.internalTransferPairId&&t.type!=="transfer"&&type!=="transfer"&&!family);

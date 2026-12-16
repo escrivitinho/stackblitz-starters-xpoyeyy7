@@ -22,6 +22,7 @@ import UnifiedTransactions from "./unified-transactions";
 import MobilePreview from "./lib/mobile-preview";
 import { isMobilePreview } from "./lib/preview";
 import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumptions } from "./lib/report-items";
+import { classifyForReport, monthReportTotals } from "./lib/report-classify";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport, { type ReportEditTarget } from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
@@ -702,6 +703,12 @@ const accountsWithBalance = accounts.filter(
   const investedCents = investments.reduce((sum, item) => sum + (item.awaitingMovements ? 0 : item.currentCents), 0);
   // Relatórios: extratos + compras do cartão (o pagamento da fatura continua como transferência, sem contar duas vezes).
   const reportTransactions = useMemo(() => [...transactions, ...cardEntriesForReports(cardEntries, categories)], [transactions, cardEntries, categories]);
+  const reportClassified = useMemo(() => classifyForReport(reportTransactions, categories), [reportTransactions, categories]);
+  const currentMonthKey = (() => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); })();
+  const [overviewMonth, setOverviewMonth] = useState(currentMonthKey);
+  const overviewTotals = useMemo(() => monthReportTotals(reportClassified, overviewMonth, familyAssumptions), [reportClassified, overviewMonth, familyAssumptions]);
+  const shiftOverviewMonth = (delta: number) => setOverviewMonth(current => { const [y, m] = current.split("-").map(Number); const d = new Date(y, m - 1 + delta, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); });
+  const overviewMonthLabel = (() => { const [y, m] = overviewMonth.split("-").map(Number); const text = new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return text.charAt(0).toUpperCase() + text.slice(1); })();
 
 
   function exportBackup() {
@@ -1425,15 +1432,33 @@ if (amountCents <= 0) {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="surface p-5">
-                <p className="flex items-center gap-2 text-[13px] font-medium text-muted"><span className="h-2 w-2 rounded-full bg-income" />Receitas registradas</p>
-                <p className="mt-2 text-[22px] font-semibold tracking-tight text-income tabular-nums">{formatBalance(totals.incomeCents)}</p>
+            <div className="surface p-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[13px] font-medium text-muted">Resultado do mês</p>
+                  <p className="text-[15px] font-semibold text-ink">{overviewMonthLabel}{overviewMonth === currentMonthKey && <span className="ml-1.5 text-[13px] font-normal text-subtle">(até hoje)</span>}</p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button type="button" aria-label="Mês anterior" onClick={() => shiftOverviewMonth(-1)} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/70">‹</button>
+                  {overviewMonth !== currentMonthKey && <button type="button" onClick={() => setOverviewMonth(currentMonthKey)} className="rounded-full px-2.5 py-1.5 text-[13px] font-medium text-muted hover:bg-white/70">Hoje</button>}
+                  <button type="button" aria-label="Próximo mês" disabled={overviewMonth >= currentMonthKey} onClick={() => shiftOverviewMonth(1)} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/70 disabled:opacity-30">›</button>
+                </div>
               </div>
-              <div className="surface p-5">
-                <p className="flex items-center gap-2 text-[13px] font-medium text-muted"><span className="h-2 w-2 rounded-full bg-expense" />Despesas registradas</p>
-                <p className="mt-2 text-[22px] font-semibold tracking-tight text-expense tabular-nums">{formatBalance(totals.expenseCents)}</p>
+              <div className="mt-4 grid grid-cols-3 gap-3">
+                <div>
+                  <p className="flex items-center gap-1.5 text-[13px] text-muted"><span className="h-2 w-2 rounded-full bg-income" />Receitas</p>
+                  <p className="mt-1 text-[15px] font-semibold tracking-tight text-income tabular-nums sm:text-[20px]">{formatBalance(overviewTotals.income)}</p>
+                </div>
+                <div>
+                  <p className="flex items-center gap-1.5 text-[13px] text-muted"><span className="h-2 w-2 rounded-full bg-expense" />Despesas</p>
+                  <p className="mt-1 text-[15px] font-semibold tracking-tight text-expense tabular-nums sm:text-[20px]">{formatBalance(overviewTotals.expense)}</p>
+                </div>
+                <div>
+                  <p className="text-[13px] text-muted">Saldo</p>
+                  <p className={`mt-1 text-[15px] font-semibold tracking-tight tabular-nums sm:text-[20px] ${overviewTotals.balance < 0 ? "text-expense" : "text-ink"}`}>{formatBalance(overviewTotals.balance)}</p>
+                </div>
               </div>
+              <button type="button" onClick={() => goToPage("Relatórios")} className="mt-3 text-left text-[13px] text-subtle hover:text-ink">Mesma conta do Relatório: contas e cartões, sem transferências nem faturas. Ver relatório ›</button>
             </div>
 
             </div>

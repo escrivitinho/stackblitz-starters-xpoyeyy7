@@ -1,7 +1,7 @@
 import type { Transaction } from "../transactions";
 import type { Category } from "../categories-manager";
 import { excelRules } from "../classification-preview";
-import { familyMember } from "./report-items";
+import { familyMember, FAMILY_CATEGORIES, type FamilyAssumptions } from "./report-items";
 import { normalizeKey } from "./text";
 
 /** Lançamento classificado como o Relatório entende: tipo efetivo, valor com sinal e categoria. */
@@ -49,4 +49,13 @@ export function classifyForReport(transactions: Transaction[], categories: Categ
    return {transaction:t,type,signedAmount,group:categoryName,subcategory,family:type==="transfer"?undefined:familyMember(categoryName)};
   });
 
+}
+
+/** Receitas, despesas e quantidade de itens de um mês (AAAA-MM), com a mesma regra do Relatório. */
+export function monthReportTotals(classified: ReportItem[], prefix: string, familyAssumptions: FamilyAssumptions = {}) {
+  const items = classified.filter(({ transaction: t, type, family }) => t.date.startsWith(prefix) && !t.internalTransferPairId && t.type !== "transfer" && type !== "transfer" && !family);
+  const income = items.filter(t => t.type === "income").reduce((sum, t) => sum + t.signedAmount, 0);
+  const assumed = FAMILY_CATEGORIES.reduce((sum, person) => sum + (familyAssumptions[person]?.[prefix] ?? 0), 0);
+  const expense = items.filter(t => t.type === "expense").reduce((sum, t) => sum + t.signedAmount, 0) + assumed;
+  return { income, expense, balance: income - expense, count: items.length + (assumed ? 1 : 0) };
 }
