@@ -247,7 +247,6 @@ export default function UnifiedTransactions(props: Props) {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-amber-200/70 bg-amber-50/70 px-4 py-2.5 text-[13px] text-ink">
           <span>{readyToConfirm.length} lançamento(s) desta lista já têm categoria e só esperam a sua conferência.</span>
           <button type="button" onClick={() => {
-            if (!window.confirm("Conferir " + readyToConfirm.length + " lançamento(s) com a categoria que já têm? Confira a lista antes; dá para reabrir um a um depois.")) return;
             props.onConfirmMany(readyToConfirm.filter((row) => row.kind === "conta").map((row) => row.id as number), readyToConfirm.filter((row) => row.kind === "cartao").map((row) => row.id as string));
           }} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conferir todos ({readyToConfirm.length})</button>
         </div>

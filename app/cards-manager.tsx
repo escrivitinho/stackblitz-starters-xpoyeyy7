@@ -176,7 +176,7 @@ function AnticipatePanel({ entry, entries, onChange }: { entry: CardEntry; entri
   </details>;
 }
 
-export default function CardsManager({ entries, onChange, categories, onCategoriesChange, descriptionRules = [], importOnly = false, driveFile, focusIds, focusNotice }: { focusIds?: string[]; focusNotice?: ReactNode;  entries: CardEntry[]; onChange: (entries: CardEntry[]) => void; categories: Category[]; onCategoriesChange?: (categories: Category[]) => void; descriptionRules?: DescriptionRule[]; importOnly?: boolean; driveFile?: File | null }) {
+export default function CardsManager({ entries, onChange, onUndoableChange, categories, onCategoriesChange, descriptionRules = [], importOnly = false, driveFile, focusIds, focusNotice }: { focusIds?: string[]; focusNotice?: ReactNode;  entries: CardEntry[]; onChange: (entries: CardEntry[]) => void; onUndoableChange?: (entries: CardEntry[], message: string) => void; categories: Category[]; onCategoriesChange?: (categories: Category[]) => void; descriptionRules?: DescriptionRule[]; importOnly?: boolean; driveFile?: File | null }) {
   const [openedCard, setOpenedCard] = useState<CardEntry["card"] | null>(null);
   const [openedInvoice, setOpenedInvoice] = useState<string | null>(null);
   const [showManualPurchase, setShowManualPurchase] = useState(false);
@@ -290,12 +290,16 @@ export default function CardsManager({ entries, onChange, categories, onCategori
   };
   const visibleEligibleIds = filtered.filter(eligibleForBulk).map(entry => entry.id);
   const selectedEligible = entries.filter(entry => selectedEntryIds.includes(entry.id) && eligibleForBulk(entry));
+  /** Ações em lote: com aviso "Desfazer" da casca do app quando disponível; senão, aviso local. */
+  const commitBulk = (next: CardEntry[], message: string) => {
+    if (onUndoableChange) { onUndoableChange(next, message); setBulkNotice(""); }
+    else { onChange(next); setBulkNotice(message); }
+  };
   function applyBulkCategory() {
     const category = expenseCategories.find(item => item.id === bulkCategoryId);
     if (!category || !category.subcategories.some(item => item.id === bulkSubcategoryId) || selectedEligible.length === 0) return;
     const ids = new Set(selectedEligible.map(entry => entry.id));
-    onChange(entries.map(entry => ids.has(entry.id) ? {...entry,categoryId:bulkCategoryId,subcategoryId:bulkSubcategoryId,refundedPurchaseId:undefined,reviewed:true} : entry));
-    setBulkNotice(selectedEligible.length + " lançamento(s) categorizado(s) e conferido(s).");
+    commitBulk(entries.map(entry => ids.has(entry.id) ? {...entry,categoryId:bulkCategoryId,subcategoryId:bulkSubcategoryId,refundedPurchaseId:undefined,reviewed:true} : entry), selectedEligible.length + " lançamento(s) categorizado(s) e conferido(s).");
     setSelectedEntryIds([]);
     setBulkOpen(false);
     setBulkCategoryId("");
@@ -491,7 +495,7 @@ export default function CardsManager({ entries, onChange, categories, onCategori
         <div className="sticky top-0 z-50 mt-4 rounded-2xl border border-white/85 bg-[#F4F7FC]/95 p-3 shadow-[0_8px_28px_rgba(55,75,110,0.12)] backdrop-blur-2xl">
         <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-2 text-sm font-medium text-muted"><input type="checkbox" checked={visibleEligibleIds.length > 0 && visibleEligibleIds.every(id=>selectedEntryIds.includes(id))} onChange={event=>setSelectedEntryIds(current=>event.target.checked?Array.from(new Set([...current,...visibleEligibleIds])):current.filter(id=>!visibleEligibleIds.includes(id)))} /> Selecionar elegíveis visíveis</label>
-          {selectedEligible.length > 0 && <span className="text-sm text-muted">{selectedEligible.length} selecionado(s)</span>}{selectedEligible.length > 1 && <><button type="button" onClick={()=>{setBulkOpen(value=>!value);setBulkNotice("");}} className="rounded-full border border-[#A7BBD6] bg-white/85 px-3 py-2 text-sm font-semibold text-ink">Categorizar em lote</button><button type="button" disabled={!selectedEligible.some(entry => !entry.reviewed && entryIsComplete(entry))} onClick={()=>{const ids=new Set(selectedEligible.filter(entry=>!entry.reviewed&&entryIsComplete(entry)).map(entry=>entry.id));onChange(entries.map(entry=>ids.has(entry.id)?{...entry,reviewed:true}:entry));setBulkNotice(ids.size+" lançamento(s) conferido(s)."+(selectedEligible.length-ids.size>0?" Os sem categoria ficaram de fora.":""));setSelectedEntryIds([]);}} className="rounded-full bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">Conferir selecionados</button><button type="button" disabled={!selectedEligible.some(entry => entry.reviewed)} onClick={()=>{const ids=new Set(selectedEligible.filter(entry=>entry.reviewed).map(entry=>entry.id));onChange(entries.map(entry=>ids.has(entry.id)?{...entry,reviewed:false}:entry));setSelectedEntryIds([]);}} className="rounded-full border border-line bg-white/85 px-3 py-2 text-sm font-semibold text-muted disabled:opacity-40">Reabrir</button><button type="button" onClick={()=>{setSelectedEntryIds([]);setBulkOpen(false);}} className="rounded-full px-3 py-2 text-sm text-muted">Limpar seleção</button></>}
+          {selectedEligible.length > 0 && <span className="text-sm text-muted">{selectedEligible.length} selecionado(s)</span>}{selectedEligible.length > 1 && <><button type="button" onClick={()=>{setBulkOpen(value=>!value);setBulkNotice("");}} className="rounded-full border border-[#A7BBD6] bg-white/85 px-3 py-2 text-sm font-semibold text-ink">Categorizar em lote</button><button type="button" disabled={!selectedEligible.some(entry => !entry.reviewed && entryIsComplete(entry))} onClick={()=>{const ids=new Set(selectedEligible.filter(entry=>!entry.reviewed&&entryIsComplete(entry)).map(entry=>entry.id));commitBulk(entries.map(entry=>ids.has(entry.id)?{...entry,reviewed:true}:entry),ids.size+" lançamento(s) conferido(s)."+(selectedEligible.length-ids.size>0?" Os sem categoria ficaram de fora.":""));setSelectedEntryIds([]);}} className="rounded-full bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">Conferir selecionados</button><button type="button" disabled={!selectedEligible.some(entry => entry.reviewed)} onClick={()=>{const ids=new Set(selectedEligible.filter(entry=>entry.reviewed).map(entry=>entry.id));commitBulk(entries.map(entry=>ids.has(entry.id)?{...entry,reviewed:false}:entry),ids.size+" lançamento(s) reaberto(s).");setSelectedEntryIds([]);}} className="rounded-full border border-line bg-white/85 px-3 py-2 text-sm font-semibold text-muted disabled:opacity-40">Reabrir</button><button type="button" onClick={()=>{setSelectedEntryIds([]);setBulkOpen(false);}} className="rounded-full px-3 py-2 text-sm text-muted">Limpar seleção</button></>}
         </div>
         {bulkOpen && selectedEligible.length > 1 && <div className="relative mt-3 max-h-[65vh] space-y-3 overflow-y-auto rounded-2xl border border-white/90 bg-white/80 p-4 shadow-sm">
           <p className="text-sm font-semibold text-ink">Categorizar {selectedEligible.length} lançamento(s) em lote</p>

@@ -276,13 +276,12 @@ function Home() {
   function applyBulkCategory() {
     const category = categories.find(item => item.id === bulkCategoryId);
     const subcategory = category?.subcategories.find(item => item.id === bulkSubcategoryId);
-    if (!category || !subcategory) { window.alert("Selecione uma categoria e uma subcategoria."); return; }
+    if (!category || !subcategory) { notify("Escolha uma categoria e uma subcategoria."); return; }
     const eligible = transactions.filter(item => selectedTransactionIds.includes(item.id) && !lockedTransactionIds.includes(item.id) && !item.internalTransferPairId && item.type === category.type && item.type !== "transfer");
-    if (!eligible.length) { window.alert("Nenhum lançamento selecionado pode receber esta classificação. Confira o tipo e se já foram conferidos."); return; }
+    if (!eligible.length) { notify("Nenhum lançamento selecionado pode receber esta classificação. Confira o tipo e se já foram conferidos."); return; }
     const excluded = selectedTransactionIds.length - eligible.length;
-    if (!window.confirm(`Aplicar "${category.name} → ${subcategory.name}" a ${eligible.length} lançamento(s)?${excluded ? ` ${excluded} lançamento(s) serão ignorados por estarem bloqueados, vinculados ou serem de outro tipo.` : ""}`)) return;
     const ids = new Set(eligible.map(item => item.id));
-    setTransactions(current => current.map(item => ids.has(item.id) ? { ...item, categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name } : item));
+    commitWithUndo(`${eligible.length} lançamento(s) em ${category.name} → ${subcategory.name}.${excluded ? ` ${excluded} ficaram de fora (conferidos, vinculados ou de outro tipo).` : ""}`, { transactions: transactions.map(item => ids.has(item.id) ? { ...item, categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name } : item) });
     setSelectedTransactionIds([]);
     setBulkCategoryOpen(false);
     setBulkCategoryId("");
@@ -320,7 +319,9 @@ function Home() {
     setLockedTransactionIds((current) => Array.from(new Set([...current.filter((id) => !removeTx.has(id)), ...Array.from(txUpdates.keys())])));
   }
   function setTransactionLock(ids: number[], locked: boolean) {
-    setLockedTransactionIds(current => locked ? Array.from(new Set([...current, ...ids])) : current.filter(id => !ids.includes(id)));
+    const next = locked ? Array.from(new Set([...lockedTransactionIds, ...ids])) : lockedTransactionIds.filter(id => !ids.includes(id));
+    if (ids.length > 1) commitWithUndo(ids.length + (locked ? " lançamento(s) conferido(s)." : " lançamento(s) reaberto(s)."), { locked: next });
+    else setLockedTransactionIds(next);
     setSelectedTransactionIds([]);
     setEditId(null);
   }
@@ -396,11 +397,15 @@ function Home() {
   /** Tetos do Orçamento; null enquanto você não edita (a tela mostra os valores sugeridos). */
   const [budget, setBudget] = useState<Budget | null>(null);
   function dismissImported(item: Transaction) {
-    if (item.type === "transfer" || item.source !== "ofx") return;
+    const key = importDismissKey(item);
+    if (key) setDismissedImportKeys((current) => current.includes(key) ? current : [...current, key]);
+  }
+  /** Chave que impede o lançamento importado excluído de voltar na próxima importação. */
+  function importDismissKey(item: Transaction): string | undefined {
+    if (item.type === "transfer" || item.source !== "ofx") return undefined;
     const isCaixa = accounts.find((account) => account.id === item.accountId)?.name.toLocaleUpperCase("pt-BR") === "CAIXA";
     const externalId = isCaixa && isLegacyCaixaId(item.externalId) ? caixaImportId(item.date, item.externalId!, item.amountCents, 1) : item.externalId;
-    const key = externalId ? ofxImportKey(item.accountId, externalId) : item.importHash?.startsWith("ofx-sem-id:") || item.importHash?.startsWith("caixa-pdf:") ? item.importHash : undefined;
-    if (key) setDismissedImportKeys((current) => current.includes(key) ? current : [...current, key]);
+    return externalId ? ofxImportKey(item.accountId, externalId) : item.importHash?.startsWith("ofx-sem-id:") || item.importHash?.startsWith("caixa-pdf:") ? item.importHash : undefined;
   }
   function classifyImported(item: Transaction): Transaction {
     if (item.type === "transfer") return item;
@@ -706,6 +711,34 @@ const accountsWithBalance = accounts.filter(
   const reportClassified = useMemo(() => classifyForReport(reportTransactions, categories), [reportTransactions, categories]);
   const currentMonthKey = (() => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); })();
   const [overviewMonth, setOverviewMonth] = useState(currentMonthKey);
+  /** Aviso no rodapé com "Desfazer": guarda o estado anterior das fatias alteradas e só desfaz se nada mudou depois. */
+  type UndoSlices = { transactions?: Transaction[]; locked?: number[]; cards?: CardEntry[]; dismissed?: string[] };
+  const [toast, setToast] = useState<{ key: number; message: string; before?: UndoSlices; after?: UndoSlices } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(current => current?.key === toast.key ? null : current), toast.after ? 9000 : 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  const notify = (message: string) => setToast({ key: Date.now(), message });
+  function commitWithUndo(message: string, after: UndoSlices) {
+    const before: UndoSlices = {};
+    if (after.transactions) { before.transactions = transactions; setTransactions(after.transactions); }
+    if (after.locked) { before.locked = lockedTransactionIds; setLockedTransactionIds(after.locked); }
+    if (after.cards) { before.cards = cardEntries; setCardEntries(after.cards); }
+    if (after.dismissed) { before.dismissed = dismissedImportKeys; setDismissedImportKeys(after.dismissed); }
+    setToast({ key: Date.now(), message, before, after });
+  }
+  function undoLast() {
+    if (!toast?.before || !toast.after) return;
+    const { before, after } = toast;
+    const untouched = (!after.transactions || after.transactions === transactions) && (!after.locked || after.locked === lockedTransactionIds) && (!after.cards || after.cards === cardEntries) && (!after.dismissed || after.dismissed === dismissedImportKeys);
+    if (!untouched) { notify("Não deu para desfazer: houve outra alteração depois desta. Ajuste à mão."); return; }
+    if (before.transactions) setTransactions(before.transactions);
+    if (before.locked) setLockedTransactionIds(before.locked);
+    if (before.cards) setCardEntries(before.cards);
+    if (before.dismissed) setDismissedImportKeys(before.dismissed);
+    notify("Desfeito.");
+  }
   const overviewTotals = useMemo(() => monthReportTotals(reportClassified, overviewMonth, familyAssumptions), [reportClassified, overviewMonth, familyAssumptions]);
   const shiftOverviewMonth = (delta: number) => setOverviewMonth(current => { const [y, m] = current.split("-").map(Number); const d = new Date(y, m - 1 + delta, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); });
   const overviewMonthLabel = (() => { const [y, m] = overviewMonth.split("-").map(Number); const text = new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return text.charAt(0).toUpperCase() + text.slice(1); })();
@@ -1209,13 +1242,13 @@ if (amountCents <= 0) {
 
   function deleteTransaction(id: number) {
     if (isTransactionLocked(id)) return;
-    if (confirm("Deseja excluir este lançamento?")) {
-      const removed = transactions.find((transaction) => transaction.id === id);
-      if (removed) dismissImported(removed);
-      setTransactions((current) =>
-        current.filter((transaction) => transaction.id !== id)
-      );
-    }
+    const removed = transactions.find((transaction) => transaction.id === id);
+    if (!removed) return;
+    const key = importDismissKey(removed);
+    commitWithUndo(`"${removed.displayDescription || removed.description}" excluído.`, {
+      transactions: transactions.filter((transaction) => transaction.id !== id),
+      ...(key && !dismissedImportKeys.includes(key) ? { dismissed: [...dismissedImportKeys, key] } : {}),
+    });
   }
 
   function getCategoryNames(transaction: Transaction) {
@@ -1288,6 +1321,12 @@ if (amountCents <= 0) {
 
   return (
     <main className="moneo-app min-h-screen text-ink md:flex">
+
+      {toast && <div role="status" aria-live="polite" className="glass-strong fixed bottom-[92px] left-4 right-16 z-[60] flex items-center gap-3 rounded-[18px] px-4 py-3 text-[14px] text-ink shadow-lg md:bottom-5 md:left-1/2 md:right-auto md:w-max md:max-w-[560px] md:-translate-x-1/2">
+        <span className="min-w-0 flex-1">{toast.message}</span>
+        {toast.after && <button type="button" onClick={undoLast} className="shrink-0 rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-white">Desfazer</button>}
+        <button type="button" aria-label="Fechar aviso" onClick={() => setToast(null)} className="shrink-0 px-1 text-muted hover:text-ink">×</button>
+      </div>}
 
       {/* Indicador de salvamento: só aparece enquanto grava no Supabase (erros têm tela própria). */}
       {cloudStatus.startsWith("Salvando") && <div role="status" aria-label={cloudStatus} title={cloudStatus} className="glass fixed bottom-[92px] right-4 z-50 flex h-9 w-9 items-center justify-center rounded-full md:bottom-5 md:right-5">
@@ -2362,8 +2401,11 @@ if (amountCents <= 0) {
             onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, reviewed: true } : entry))}
             onToggleCardReview={(id, reviewed) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, reviewed } : entry))}
             onConfirmMany={(transactionIds, cardIds) => {
-              if (transactionIds.length) setLockedTransactionIds((current) => Array.from(new Set([...current, ...transactionIds])));
-              if (cardIds.length) { const ids = new Set(cardIds); setCardEntries((current) => current.map((entry) => ids.has(entry.id) ? { ...entry, reviewed: true } : entry)); }
+              const ids = new Set(cardIds);
+              commitWithUndo((transactionIds.length + cardIds.length) + " lançamento(s) conferido(s).", {
+                ...(transactionIds.length ? { locked: Array.from(new Set([...lockedTransactionIds, ...transactionIds])) } : {}),
+                ...(cardIds.length ? { cards: cardEntries.map((entry) => ids.has(entry.id) ? { ...entry, reviewed: true } : entry) } : {}),
+              });
             }}
             onOpenFull={(kind, id) => openFromReport(kind === "conta" ? "transactions" : "cards", "lançamento selecionado", kind === "conta" ? [id as number] : [], kind === "cartao" ? [id as string] : [])}
           />
@@ -2374,7 +2416,7 @@ if (amountCents <= 0) {
         )}
 
         {active === "Lançamentos · Cartões" && (
-          <CardsManager entries={cardEntries} onChange={setCardEntries} categories={categories} onCategoriesChange={setCategories}
+          <CardsManager entries={cardEntries} onChange={setCardEntries} onUndoableChange={(next, message) => commitWithUndo(message, { cards: next })} categories={categories} onCategoriesChange={setCategories}
             focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />} />
         )}
         {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} />}
