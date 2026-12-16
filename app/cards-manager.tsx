@@ -7,7 +7,7 @@ import { formatCents, parseLooseAmount } from "./lib/money";
 import type { Category } from "./categories-manager";
 import { classifyCardByDescription, type DescriptionRule } from "./description-rules";
 import { foldText, normalizeLoose } from "./lib/text";
-import { swatchStyle, invoiceDate, type CreditCard } from "./lib/cards";
+import { swatchStyle, invoiceDate, firstInvoiceMonth, type CreditCard } from "./lib/cards";
 import CardRegistry from "./card-registry";
 
 export type CardEntry = {
@@ -192,7 +192,8 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
   const [manualDescription, setManualDescription] = useState("");
   const [manualAmount, setManualAmount] = useState("");
   const [manualInstallments, setManualInstallments] = useState(1);
-  const [manualInvoiceOffset, setManualInvoiceOffset] = useState<1 | 2>(1);
+  // 0 = fatura sugerida (pelo fechamento, ou o mês seguinte sem fechamento cadastrado); 1 = a seguinte.
+  const [manualInvoiceOffset, setManualInvoiceOffset] = useState<0 | 1>(0);
   const [manualError, setManualError] = useState("");
   const [manualSuccess, setManualSuccess] = useState("");
   function addManualPurchase() {
@@ -209,13 +210,15 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
     if (!Number.isInteger(manualInstallments) || manualInstallments < 1 || manualInstallments > 48) {
       setManualError("Escolha entre 1 e 48 parcelas."); return;
     }
-    const [year, month] = manualDate.split("-").map(Number);
+    const first = firstInvoiceMonth(manualCardInfo, manualDate);
+    if (!first) { setManualError("Informe uma data válida."); return; }
     const groupId = crypto.randomUUID();
     const base = Math.floor(total / manualInstallments);
     const remainder = total % manualInstallments;
     const created: CardEntry[] = Array.from({ length: manualInstallments }, (_, index) => ({
       id: crypto.randomUUID(), card: manualCard,
-      date: invoiceDate(manualCardInfo, year, month + manualInvoiceOffset - 1 + index),
+      date: invoiceDate(manualCardInfo, first.year, first.monthIndex + manualInvoiceOffset + index),
+      purchaseDate: manualDate,
       description: manualDescription.trim() + (manualInstallments > 1 ? " - Parcela " + (index + 1) + "/" + manualInstallments : ""),
       amountCents: base + (index < remainder ? 1 : 0),
       importKey: "manual-card:" + groupId + ":" + (index + 1),
@@ -379,12 +382,12 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
           <p className="mt-5 text-xs text-subtle">Agrupamento provisório pelo mês da data registrada. O ciclo de fechamento e vencimento será configurado depois; valores não representam necessariamente a fatura oficial do banco.</p>
         </section>
       ) : <div className="grid gap-4 sm:grid-cols-2">
-        {cards.map(({ name: card, color, dueDay }) => {
+        {cards.map(({ name: card, color, dueDay, closingDay }) => {
           const cardEntries = entries.filter((entry) => entry.card === card);
           return <button type="button" key={card} onClick={() => { setOpenedCard(card); setOpenedInvoice(null); }} className="surface group p-6 text-left transition hover:shadow-[0_10px_30px_rgba(28,42,66,0.10)]">
             <p className="flex items-center gap-2.5 text-sm font-semibold text-ink"><span aria-hidden="true" className="h-6 w-9 rounded-[6px]" style={swatchStyle(color)} />{card}<span className="ml-auto text-subtle transition group-hover:translate-x-0.5">›</span></p>
             <p className="mt-4 text-[26px] font-bold tracking-tight text-ink tabular-nums">{cardEntries.length} <span className="text-base font-medium text-muted">movimentações</span></p>
-            <p className="mt-1 text-xs text-subtle">Consultar faturas · vence dia {String(dueDay).padStart(2, "0")}</p>
+            <p className="mt-1 text-xs text-subtle">Consultar faturas · {closingDay ? "fecha dia " + String(closingDay).padStart(2, "0") + ", " : ""}vence dia {String(dueDay).padStart(2, "0")}</p>
           </button>;
         })}
       </div>}
@@ -403,17 +406,18 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
         <div className="mt-4 space-y-2">
           <p className="text-xs font-medium text-muted">Primeira fatura</p>
           <div className="flex flex-wrap justify-center gap-3">
-            {([1, 2] as const).map((offset) => {
-              const [year, month] = manualDate.split("-").map(Number);
-              const valid = Number.isInteger(year) && Number.isInteger(month) && month >= 1 && month <= 12;
-              const invoiceDate = valid ? new Date(Date.UTC(year, month + offset - 1, 1)) : null;
-              const label = invoiceDate ? String(invoiceDate.getUTCMonth() + 1).padStart(2, "0") + "/" + invoiceDate.getUTCFullYear() : offset === 1 ? "Próxima fatura" : "Fatura posterior";
+            {([0, 1] as const).map((offset) => {
+              const first = firstInvoiceMonth(manualCardInfo, manualDate);
+              const invoiceDate = first ? new Date(Date.UTC(first.year, first.monthIndex + offset, 1)) : null;
+              const label = invoiceDate ? String(invoiceDate.getUTCMonth() + 1).padStart(2, "0") + "/" + invoiceDate.getUTCFullYear() : offset === 0 ? "Próxima fatura" : "Fatura posterior";
               return <button key={offset} type="button" aria-pressed={manualInvoiceOffset === offset} onClick={() => setManualInvoiceOffset(offset)}
                 className={`min-h-12 w-44 rounded-full border px-4 py-3 text-sm font-semibold backdrop-blur-xl ${manualInvoiceOffset === offset ? "border-sky-400/80 bg-sky-200/75 text-sky-950 shadow-md" : "border-white/80 bg-white/60 text-muted"}`}>{label}{manualInvoiceOffset === offset ? " ✓" : ""}</button>;
             })}
           </div>
         </div>
-        <p className="mt-3 text-xs text-subtle">A primeira fatura é sugerida para o mês seguinte à compra, com opção de adiar um mês. Vencimento: {manualCardInfo ? manualCardInfo.name + " dia " + String(manualCardInfo.dueDay).padStart(2, "0") : "cadastre o cartão"}, ajustável em Cadastro de cartões. Confirme com a fatura oficial; a regra de corte é aproximada.</p>
+        <p className="mt-3 text-xs text-subtle">{manualCardInfo?.closingDay
+          ? <>A fatura é sugerida pelo fechamento: {manualCardInfo.name} fecha dia {String(manualCardInfo.closingDay).padStart(2, "0")} e vence dia {String(manualCardInfo.dueDay).padStart(2, "0")}. Compra a partir do fechamento vai para a fatura seguinte. Ajustável em Cadastro de cartões.</>
+          : <>A primeira fatura é sugerida para o mês seguinte à compra, com opção de adiar um mês. Vencimento: {manualCardInfo ? manualCardInfo.name + " dia " + String(manualCardInfo.dueDay).padStart(2, "0") : "cadastre o cartão"}. Cadastre o dia do fechamento em Cadastro de cartões para o MONEO acertar a fatura sozinho.</>}</p>
         {manualError && <p role="alert" className="mt-3 text-sm text-rose-700">{manualError}</p>}
         {manualSuccess && <p role="status" className="mt-3 text-sm text-emerald-700">{manualSuccess}</p>}
         <button type="button" onClick={addManualPurchase} className="mt-4 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">Registrar compra</button>

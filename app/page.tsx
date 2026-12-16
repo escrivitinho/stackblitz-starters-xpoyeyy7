@@ -14,7 +14,7 @@ import { todayISO, displayDate } from "./lib/dates";
 
 import CardsManager, { GlassSelect, type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
-import { sanitizeCards, invoiceDate, cardColor, type CreditCard } from "./lib/cards";
+import { sanitizeCards, invoiceDate, firstInvoiceMonth, cardColor, type CreditCard } from "./lib/cards";
 import DriveSettings from "./drive-settings";
 import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
 import { readLegacyMemory, sanitizeDestinationMemory, type DestinationMemory } from "./lib/file-analysis";
@@ -781,9 +781,9 @@ function Home() {
   const [installmentCount, setInstallmentCount] = useState(1);
   const [invoiceCompetenceOverride, setInvoiceCompetenceOverride] = useState("");
   const [isInstallment, setIsInstallment] = useState(false);
-  const [purchaseYear, purchaseMonth] = transactionDate.split("-").map(Number);
-  const suggestedInvoice = Number.isInteger(purchaseYear) && purchaseMonth >= 1 && purchaseMonth <= 12 ? new Date(Date.UTC(purchaseYear, purchaseMonth, 1)) : null;
-  const suggestedCompetence = suggestedInvoice ? String(suggestedInvoice.getUTCMonth() + 1).padStart(2, "0") + String(suggestedInvoice.getUTCFullYear()) : "";
+  // Fatura sugerida: pelo dia do fechamento do cartão, quando cadastrado; senão, o mês seguinte ao da compra.
+  const suggestedInvoice = firstInvoiceMonth(creditCard, transactionDate);
+  const suggestedCompetence = suggestedInvoice ? String(suggestedInvoice.monthIndex + 1).padStart(2, "0") + String(suggestedInvoice.year) : "";
   const invoiceCompetence = invoiceCompetenceOverride || suggestedCompetence;
 
 
@@ -1545,6 +1545,7 @@ if (amountCents <= 0) {
                         onChange={(e) => setInvoiceCompetenceOverride(e.target.value.replace(/\D/g, "").slice(0, 6))}
                         inputMode="numeric" maxLength={7} placeholder="MMAAAA"
                         className="w-full rounded-xl border border-line bg-white/80 px-4 py-3 text-sm outline-none focus:border-subtle" />
+                      <span className="block text-xs text-subtle">{creditCard?.closingDay ? "Sugerida pelo fechamento (dia " + String(creditCard.closingDay).padStart(2, "0") + "): compra a partir desse dia vai para a fatura seguinte." : "Sugerida para o mês seguinte. Cadastre o fechamento do cartão para acertar sozinho."}</span>
                     </label>
                     <div className="space-y-2">
                       <span className="block text-xs font-medium text-muted">Parcelado?</span>

@@ -9,6 +9,8 @@ export type CreditCard = {
   bank: string;
   /** Dia do vencimento: é a data que o MONEO usa para a fatura das compras lançadas à mão. */
   dueDay: number;
+  /** Dia do fechamento (opcional): compra feita a partir desse dia vai para a fatura seguinte. */
+  closingDay?: number;
   color: CardColor;
 };
 
@@ -42,9 +44,13 @@ function guessColor(bank: string): CardColor {
   return "cinza";
 }
 
-export function newCard(name: string, bank: string, dueDay: number, color?: CardColor): CreditCard {
-  return { name: name.trim(), bank: bank.trim() || bankFromCardName(name), dueDay: clampDay(dueDay), color: color ?? guessColor(bank || name) };
+export function newCard(name: string, bank: string, dueDay: number, color?: CardColor, closingDay?: number): CreditCard {
+  const card: CreditCard = { name: name.trim(), bank: bank.trim() || bankFromCardName(name), dueDay: clampDay(dueDay), color: color ?? guessColor(bank || name) };
+  if (validDay(closingDay)) card.closingDay = closingDay;
+  return card;
 }
+
+const validDay = (day: unknown): day is number => typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= 31;
 
 const clampDay = (day: number) => (Number.isInteger(day) && day >= 1 && day <= 31 ? day : 10);
 
@@ -60,7 +66,9 @@ export function sanitizeCards(raw: unknown, usedNames: string[]): CreditCard[] {
     const c = item as Record<string, unknown>;
     if (typeof c.name !== "string" || !c.name.trim() || list.some((card) => card.name === c.name)) continue;
     const color = typeof c.color === "string" && c.color in CARD_COLORS ? (c.color as CardColor) : guessColor(String(c.bank ?? c.name));
-    list.push({ name: c.name, bank: typeof c.bank === "string" && c.bank.trim() ? c.bank : bankFromCardName(c.name), dueDay: clampDay(Number(c.dueDay)), color });
+    const card: CreditCard = { name: c.name, bank: typeof c.bank === "string" && c.bank.trim() ? c.bank : bankFromCardName(c.name), dueDay: clampDay(Number(c.dueDay)), color };
+    if (validDay(c.closingDay)) card.closingDay = c.closingDay;
+    list.push(card);
   }
   for (const name of usedNames) {
     if (typeof name === "string" && name && !list.some((card) => card.name === name)) {
@@ -77,6 +85,24 @@ export function invoiceDate(card: CreditCard | undefined, year: number, monthInd
   const day = Math.min(card?.dueDay ?? 10, last);
   return new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), day)).toISOString().slice(0, 10);
 }
+
+/**
+ * Mês da primeira fatura (vencimento) de uma compra, como `{ year, monthIndex }`.
+ * Com fechamento cadastrado: compra antes do dia do fechamento entra na fatura que fecha naquele mês; no dia
+ * do fechamento ou depois, na seguinte. A fatura vence no mesmo mês do fechamento quando o vencimento é depois
+ * dele (fecha 1, vence 8), ou no mês seguinte (fecha 28, vence 5).
+ * Sem fechamento: o mês seguinte ao da compra, como antes.
+ */
+export function firstInvoiceMonth(card: CreditCard | undefined, purchaseDate: string): { year: number; monthIndex: number } | null {
+  const [year, month, day] = purchaseDate.split("-").map(Number);
+  if (!Number.isInteger(year) || !(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return null;
+  const monthIndex = month - 1;
+  if (!card?.closingDay) return normalize(year, monthIndex + 1);
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const closingMonth = day >= Math.min(card.closingDay, lastDay) ? monthIndex + 1 : monthIndex;
+  return normalize(year, card.dueDay > card.closingDay ? closingMonth : closingMonth + 1);
+}
+const normalize = (year: number, monthIndex: number) => { const d = new Date(Date.UTC(year, monthIndex, 1)); return { year: d.getUTCFullYear(), monthIndex: d.getUTCMonth() }; };
 
 /** O cartão do Nubank no cadastro (pelo nome de sempre ou pelo banco), para o CSV da fatura do Nubank. */
 export function nubankCard(cards: CreditCard[]): CreditCard | undefined {
