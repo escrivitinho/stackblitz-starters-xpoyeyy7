@@ -2410,7 +2410,7 @@ if (amountCents <= 0) {
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {accounts.map((account) => (
-                <div key={account.id} className="group relative surface p-5 transition hover:shadow-[0_12px_38px_rgba(80,110,150,0.13)]">
+                <div key={account.id} className="group relative overflow-hidden surface p-5 transition hover:shadow-[0_12px_38px_rgba(80,110,150,0.13)]">
                   <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-sky-100/70 blur-[60px]" />
                   <div className="relative flex items-start justify-between gap-3">
                     <button onClick={() => setSelectedAccountId(account.id)} className="flex items-center gap-3 text-left">

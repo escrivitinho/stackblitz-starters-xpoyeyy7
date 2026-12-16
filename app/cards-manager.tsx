@@ -344,7 +344,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
                   const creditTotal = credits.reduce((sum, entry) => sum + Math.abs(entry.amountCents), 0);
                   const label = new Date(month + "-01T12:00:00Z").toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
                   return <button type="button" key={month} onClick={() => setOpenedInvoice(month)} className="flex w-full items-center justify-between gap-4 rounded-2xl border border-white/90 bg-white/65 px-5 py-4 text-left shadow-sm backdrop-blur-xl transition hover:-translate-y-0.5 hover:bg-white/85">
-                    <span><span className="block font-semibold capitalize text-ink">{label}</span><span className="mt-1 block text-xs text-subtle">{purchases.length} compras · {credits.length} créditos/estornos</span></span>
+                    <span><span className="block font-semibold text-ink first-letter:uppercase">{label}</span><span className="mt-1 block text-xs text-subtle">{purchases.length} compras · {credits.length} créditos/estornos</span></span>
                     <span className="text-right"><span className="block font-semibold text-expense">{formatCents(purchaseTotal - creditTotal)}</span><span className="text-xs text-subtle">Compras − créditos ›</span></span>
                   </button>;
                 })}
@@ -353,7 +353,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
             </>
           ) : (
             <>
-              <p className="mt-2 text-sm capitalize text-subtle">Fatura de {new Date(openedInvoice + "-01T12:00:00Z").toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" })}</p>
+              <p className="mt-2 text-sm text-subtle">Fatura de {new Date(openedInvoice + "-01T12:00:00Z").toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" })}</p>
               {(() => {
                 const invoiceEntries = entries.filter((entry) => entry.card === openedCard && entry.date.startsWith(openedInvoice)).sort((a, b) => b.date.localeCompare(a.date));
                 const purchases = invoiceEntries.filter((entry) => (entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase")) === "purchase");

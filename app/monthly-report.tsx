@@ -39,7 +39,7 @@ export default function MonthlyReport({transactions,categories,familyAssumptions
  const years=useMemo(()=>Array.from(new Set(transactions.filter(t=>/^\d{4}-\d{2}-\d{2}$/.test(t.date)).map(t=>Number(t.date.slice(0,4))))).sort((a,b)=>b-a),[transactions]);
  const [selectedYear,setSelectedYear]=useState<number|null>(null);
  const [reportTab,setReportTab]=useState<"summary"|"charts"|"analytic"|"monthly"|"family">("summary");
- const year=selectedYear!==null&&years.includes(selectedYear)?selectedYear:(years[0]??new Date().getFullYear());
+ const year=selectedYear!==null&&years.includes(selectedYear)?selectedYear:(years.find(y=>y<=new Date().getFullYear())??years[0]??new Date().getFullYear());
  const classified=useMemo(()=>classifyForReport(transactions,categories),[transactions,categories]);
  const monthly=useMemo(()=>Array.from({length:12},(_,index)=>{
   const prefix=year+"-"+String(index+1).padStart(2,"0");

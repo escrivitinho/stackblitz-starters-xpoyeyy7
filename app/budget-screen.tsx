@@ -62,7 +62,9 @@ export default function BudgetScreen({ transactions, categories, familyAssumptio
     const inGroups = groups.reduce((n, g) => n + g.spent, 0);
     const groupKeys = new Set(plan.groups.flatMap((group) => group.subcategories.map((s) => { const [c, sub] = s.split(" › "); return budgetKey(c ?? "", sub ?? ""); })));
     const restRefunds = items.filter((item) => item.signedAmount < 0 && !groupKeys.has(budgetKey(item.group || "", item.subcategory || ""))).reduce((n, item) => n + item.signedAmount, 0);
-    const lastCard = classified.filter(({ transaction: t }) => fromCard(t)).map(({ transaction: t }) => t.date).sort().pop() ?? null;
+    // Parcelas lançadas à mão têm data de fatura futura: só conta o que já aconteceu.
+    const todayIso = new Date().toLocaleDateString("en-CA");
+    const lastCard = classified.filter(({ transaction: t }) => fromCard(t) && t.date <= todayIso).map(({ transaction: t }) => t.date).sort().pop() ?? null;
     return { total, groups, rest: total - inGroups, restRefunds, lastCard };
   }, [classified, month, plan, familyAssumptions]);
 

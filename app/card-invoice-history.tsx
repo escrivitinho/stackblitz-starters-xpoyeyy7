@@ -58,7 +58,7 @@ export default function CardInvoiceHistory({ entries, cards, onCardsChange, cate
                   const total = invoiceTotal(cardEntries.filter((entry) => entry.date.startsWith(month)));
                   return (
                     <div key={month} className="rounded-2xl border border-white/90 bg-white/75 p-5 shadow-sm backdrop-blur-xl">
-                      <p className="text-sm capitalize text-subtle">{monthLabel(month)}</p>
+                      <p className="text-sm text-subtle first-letter:uppercase">{monthLabel(month)}</p>
                       <p className="mt-3 text-2xl font-semibold text-ink">{formatCents(total)}</p>
                       <p className="mt-2 text-xs text-subtle">Total da fatura</p>
                     </div>
