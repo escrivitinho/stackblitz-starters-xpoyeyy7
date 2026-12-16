@@ -42,6 +42,9 @@ type Row = {
   isPassThrough?: boolean;
   /** Reembolso: a despesa que ele paga ("t:<id>" ou "c:<id>"). */
   reimbursesId?: string;
+  /** Gasto por conta de alguém (fica a receber) e quanto dele a pessoa devolve. */
+  paidFor?: string;
+  receivableCents?: number;
   /** Fora de relatórios e totais por escolha sua (continua no extrato e na fatura). */
   ignored?: boolean;
 };
@@ -53,6 +56,15 @@ const shiftMonth = (month: string, delta: number) => {
   return date.getUTCFullYear() + "-" + String(date.getUTCMonth() + 1).padStart(2, "0");
 };
 const monthLabel = (month: string) => month.slice(5) + "/" + month.slice(0, 4);
+/** Gasto que pode ficar a receber: despesa de conta (não repasse) ou compra no cartão. */
+const receivableField = (row: Row) => !row.isIncome && !row.internal && !row.cardCredit && !(row.kind === "conta" && row.isPassThrough);
+/** "Quanto" a receber: vazio ou igual ao gasto = valor inteiro (undefined). */
+function parseReceivable(text: string, totalCents: number): number | undefined {
+  const raw = text.trim().replace(/\s|R\$/gi, "");
+  if (!raw) return undefined;
+  const cents = Math.round(Number(raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw) * 100);
+  return Number.isFinite(cents) && cents > 0 && cents < totalCents ? cents : undefined;
+}
 const dateLabel = (date: string) => date.slice(8, 10) + "/" + date.slice(5, 7);
 
 type Props = {
@@ -73,6 +85,8 @@ type Props = {
   onToggleCardReview: (id: string, reviewed: boolean) => void;
   /** Define o que é um crédito no cartão: pagamento da fatura, cashback ou ajuste. */
   onSetCardCredit?: (id: string, nature: "payment" | "cashback" | "adjustment") => void;
+  /** Marca o gasto como por conta de alguém (a receber) e, se for só uma parte, quanto. Sem pessoa, deixa de ser a receber. */
+  onSetReceivable?: (kind: "conta" | "cartao", id: number | string, person: string | undefined, cents: number | undefined) => void;
   onConfirmMany: (transactionIds: number[], cardIds: string[]) => void;
   onOpenFull: (kind: "conta" | "cartao", id: number | string) => void;
   /** Abre o formulário de novo lançamento. */
@@ -118,7 +132,8 @@ export default function UnifiedTransactions(props: Props) {
       out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
         signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
         status: paired || ignored ? "neutro" : locked && !broken ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : ignored ? "Ignorada" : broken ? "Sem categoria" : locked ? "Conferido" : "Conferir",
-        ignored, editable: !paired && (!locked || ignored || broken), internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined });
+        ignored, editable: !paired && (!locked || ignored || broken), internal: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined,
+        paidFor: t.type === "expense" ? t.paidFor : undefined, receivableCents: t.type === "expense" ? t.receivableCents : undefined });
     }
     for (const entry of cardEntries) {
       const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
@@ -132,7 +147,8 @@ export default function UnifiedTransactions(props: Props) {
         signedCents: -entry.amountCents, categoryId: entry.categoryId, subcategoryId: entry.subcategoryId, group: category?.name ?? "", subcategory: sub?.name ?? "",
         status: kind === "payment" || ignored ? "neutro" : done ? "concluido" : "a-tratar", complete,
         statusLabel: kind === "payment" ? "Pagamento" : ignored ? "Ignorada" : done ? "Conferido" : complete ? "Conferir" : "Sem categoria",
-        editable: kind === "purchase" || kind === "credit" || ignored, cardCredit: kind === "credit", internal: kind === "payment", isIncome: entry.amountCents < 0, isReimbursement: false });
+        editable: kind === "purchase" || kind === "credit" || ignored, cardCredit: kind === "credit", internal: kind === "payment", isIncome: entry.amountCents < 0, isReimbursement: false,
+        paidFor: kind === "purchase" ? entry.paidFor : undefined, receivableCents: kind === "purchase" ? entry.receivableCents : undefined });
     }
     return out.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -151,7 +167,7 @@ export default function UnifiedTransactions(props: Props) {
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState<"origem" | "status" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "" });
+  const [draft, setDraft] = useState({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "", paidFor: "", receivable: "" });
   const [selected, setSelected] = useState<string[]>([]);
   const [showTransfers, setShowTransfers] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -208,12 +224,18 @@ export default function UnifiedTransactions(props: Props) {
     if (!row.editable) return;
     if (editing === row.key) { setEditing(null); return; }
     setEditing(row.key);
-    setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement || row.isPassThrough === true, reimbursesId: row.reimbursesId ?? "" });
+    setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement || row.isPassThrough === true, reimbursesId: row.reimbursesId ?? "",
+      paidFor: row.paidFor ?? "", receivable: row.receivableCents ? (row.receivableCents / 100).toFixed(2).replace(".", ",") : "" });
   }
   function save(row: Row) {
     if (!draft.categoryId || !draft.subcategoryId) return;
     if (row.kind === "conta") props.onClassifyTransaction(row.id as number, draft.categoryId, draft.subcategoryId, row.isIncome && draft.reimbursement, row.isIncome && draft.reimbursement ? draft.reimbursesId || undefined : undefined);
     else props.onClassifyCard(row.id as string, draft.categoryId, draft.subcategoryId);
+    if (receivableField(row) && props.onSetReceivable) {
+      const person = draft.paidFor.trim().replace(/\s+/g, " ");
+      const cents = person ? parseReceivable(draft.receivable, -row.signedCents) : undefined;
+      if (person !== (row.paidFor ?? "") || cents !== row.receivableCents) props.onSetReceivable(row.kind, row.id, person || undefined, cents);
+    }
     setEditing(null);
   }
 
@@ -343,6 +365,7 @@ export default function UnifiedTransactions(props: Props) {
       )}
 
       {/* Lista */}
+      <datalist id="moneo-pessoas">{Array.from(new Set(rows.map((row) => row.paidFor?.trim()).filter((name): name is string => Boolean(name)))).sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => <option key={name} value={name} />)}</datalist>
       <div className="surface p-2 md:p-3">
         {status === "ignorados" && !focus && <p className="px-3 pb-2 pt-1 text-xs text-muted">Ignorados de todos os meses. Continuam no extrato, na fatura e no saldo, mas ficam fora de relatórios e totais. Para voltar a contar, abra o lançamento e toque em “Voltar a contar nos relatórios”, ou selecione vários.</p>}
         {visible.length === 0 ? <p className="px-3 py-10 text-center text-sm text-muted">{status === "ignorados" ? "Nenhum lançamento ignorado." : "Nenhum lançamento com esses filtros."}</p> :
@@ -369,7 +392,14 @@ export default function UnifiedTransactions(props: Props) {
                         <span className={`inline-flex items-center gap-1 ${row.kind === "cartao" ? "text-[#6b4fa3]" : ""}`}>{row.kind === "cartao" ? "▭" : "◦"} {row.origin}</span>
                         {row.group && <span className="basis-full md:hidden">{row.group + (row.subcategory ? " › " + row.subcategory : "")}</span>}
                       </p>
-                      {!row.isIncome && reimbursed.get(targetKey(row)) ? <p className="mt-0.5 text-xs text-income">Reembolsado {formatCents(reimbursed.get(targetKey(row))!)} · seu custo {formatCents(Math.max(0, -row.signedCents - reimbursed.get(targetKey(row))!))}</p> : null}
+                      {!row.isIncome && row.paidFor ? (() => {
+                        const owed = row.receivableCents ?? -row.signedCents;
+                        const got = reimbursed.get(targetKey(row)) ?? 0;
+                        const left = Math.max(0, owed - got);
+                        const cost = got ? " · seu custo " + formatCents(Math.max(0, -row.signedCents - got)) : "";
+                        return <p className={`mt-0.5 text-xs ${left ? "text-amber-700" : "text-income"}`}>{left ? `A receber de ${row.paidFor}: falta ${formatCents(left)}${got ? " (já devolveu " + formatCents(got) + ")" : ""}` : `${row.paidFor} já devolveu ${formatCents(got)}`}{cost}</p>;
+                      })() : null}
+                      {!row.isIncome && !row.paidFor && reimbursed.get(targetKey(row)) ? <p className="mt-0.5 text-xs text-income">Reembolsado {formatCents(reimbursed.get(targetKey(row))!)} · seu custo {formatCents(Math.max(0, -row.signedCents - reimbursed.get(targetKey(row))!))}</p> : null}
                       {row.reimbursesId && expenseByKey.get(row.reimbursesId) ? <p className="mt-0.5 text-xs text-muted">Reembolso de {expenseByKey.get(row.reimbursesId)!.description} ({dateLabel(expenseByKey.get(row.reimbursesId)!.date)})</p> : null}
                     </div>
                     <span className="hidden min-w-0 truncate text-xs text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : <span className="text-subtle">—</span>}</span>
@@ -401,10 +431,10 @@ export default function UnifiedTransactions(props: Props) {
                         </div>
                       )}
                       {row.kind === "conta" && row.isIncome && (
-                        <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
+                        <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft((current) => ({ ...current, categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" }))} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
                       )}
                       {row.kind === "conta" && !row.isIncome && (
-                        <div className="flex gap-1.5">{[["Despesa", false], ["Repasse (abate uma receita)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
+                        <div className="flex gap-1.5">{[["Despesa", false], ["Repasse (abate uma receita)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft((current) => ({ ...current, categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" }))} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
                       )}
                       {row.kind === "conta" && row.isIncome && draft.reimbursement && (() => {
                         // Despesas dos 90 dias anteriores (e até 3 dias depois), da mais recente para a mais antiga.
@@ -428,6 +458,18 @@ export default function UnifiedTransactions(props: Props) {
                           onCreate={props.onCreateSubcategory ? (name) => { if (!draft.categoryId) { window.alert("Escolha a categoria antes de criar a subcategoria \"" + name + "\"."); return; } const id = props.onCreateSubcategory!(name, draft.categoryId); setDraft((current) => ({ ...current, subcategoryId: id })); } : undefined}
                           onChange={(value) => { const [categoryId, subcategoryId] = value ? value.split("::") : [draft.categoryId, ""]; setDraft((current) => ({ ...current, categoryId, subcategoryId })); }} />
                       </div>}
+                      {receivableField(row) && (
+                        <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                          <label className="block text-xs text-muted">A receber de <span className="text-subtle">(opcional: alguém vai te devolver)</span>
+                            <input list="moneo-pessoas" value={draft.paidFor} onChange={(event) => setDraft((current) => ({ ...current, paidFor: event.target.value }))} placeholder="Ex.: Ana"
+                              className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm" />
+                          </label>
+                          <label className="block text-xs text-muted">Quanto <span className="text-subtle">(vazio = tudo)</span>
+                            <input value={draft.receivable} disabled={!draft.paidFor.trim()} onChange={(event) => setDraft((current) => ({ ...current, receivable: event.target.value }))} inputMode="decimal" placeholder={formatCents(-row.signedCents)}
+                              className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm disabled:opacity-50" />
+                          </label>
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1">
                           <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink">Editor completo ›</button>

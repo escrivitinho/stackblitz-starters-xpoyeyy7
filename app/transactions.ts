@@ -13,7 +13,10 @@ type TransactionBase = {
   subcategory: string;
   categoryId?: string;
   subcategoryId?: string;
+  /** Pessoa por conta de quem foi o gasto: com ela preenchida, o gasto fica "a receber" até os reembolsos vinculados cobrirem o valor. */
   paidFor?: string;
+  /** Quanto dessa despesa a pessoa vai devolver, quando é só uma parte. Sem ele, o valor inteiro. */
+  receivableCents?: number;
   isReimbursement?: boolean;
   /** Despesa que este reembolso paga: "t:<id>" (conta) ou "c:<id>" (cartão). */
   reimbursesId?: string;

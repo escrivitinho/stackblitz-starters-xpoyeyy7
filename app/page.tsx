@@ -20,6 +20,7 @@ import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import"
 import { readLegacyMemory, sanitizeDestinationMemory, type DestinationMemory } from "./lib/file-analysis";
 import MonthInput from "./lib/month-input";
 import DuplicateNotice from "./duplicate-notice";
+import Receivables from "./receivables";
 import Reconcile, { type ReconcileResult } from "./reconcile";
 import { useCloudState, type StoredState } from "./lib/use-cloud-state";
 import UnifiedTransactions from "./unified-transactions";
@@ -1851,8 +1852,10 @@ if (amountCents <= 0) {
             </div>
 
             </div>
-            <div className="min-w-0 xl:sticky xl:top-5">
+            <div className="min-w-0 space-y-5 xl:sticky xl:top-5">
               <TopExpenses transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} />
+              <Receivables transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
+                onApply={commitWithUndo} onHowTo={() => goToPage("Lançamentos")} />
             </div>
           </div>
         )}
@@ -2540,6 +2543,10 @@ if (amountCents <= 0) {
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
             onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, reviewed: true } : entry))}
             onToggleCardReview={(id, reviewed) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, reviewed } : entry))}
+            onSetReceivable={(kind, id, person, cents) => {
+              if (kind === "conta") setTransactions((current) => current.map((item) => item.id === id && item.type === "expense" ? { ...item, paidFor: person, receivableCents: cents } : item));
+              else setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, paidFor: person, receivableCents: cents } : entry));
+            }}
             onSetCardCredit={(id, nature) => commitWithUndo(nature === "payment" ? "Marcado como pagamento da fatura." : nature === "cashback" ? "Marcado como cashback e conferido." : "Marcado como ajuste de fatura e conferido.", {
               cards: cardEntries.map((entry) => entry.id !== id ? entry : nature === "payment"
                 ? { ...entry, kind: "payment" as const, creditNature: undefined, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined }

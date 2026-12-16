@@ -17,6 +17,8 @@ export type CardEntry = {
   date: string;
   purchaseDate?: string;
   paidFor?: string;
+  /** Quanto a pessoa de `paidFor` vai devolver, quando é só uma parte. Sem ele, o valor inteiro. */
+  receivableCents?: number;
   description: string;
   amountCents: number;
   importKey: string;
