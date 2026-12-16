@@ -3,7 +3,7 @@
 
 import MoneoAuthGate, { useMoneoToken, useMoneoSignOut } from "./moneo-auth-gate";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import CategoriesManager, { type Category } from "./categories-manager";
 import { useTheme } from "./lib/theme";
 import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
@@ -156,6 +156,7 @@ function NavIcon({ name }: { name: string }) {
     "Visão geral": "M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z",
     "Relatórios": "M5 19V11m5 8V6m5 13v-9m5 9V14",
     "Lançamentos": "M7 7h11l-3-3M17 17H6l3 3",
+    "Conciliação": "M4 7h9M4 12h6M4 17h5M13.5 15.5l2.5 2.5 4.5-5.5",
     "Categorias": "M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h6v6h-6z",
     "Contas": "M4 9.5 12 5l8 4.5M5 10v8m4.7-8v8m4.6-8v8M19 10v8M4 19h16",
     "Cartões": "M3.5 7.5A1.5 1.5 0 0 1 5 6h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5zM3.5 10h17M7 14.5h4",
@@ -190,10 +191,10 @@ function transactionRowStyle(type: TransactionType, locked: boolean): React.CSSP
 function ReportFocusChip({ label, onBack, onClear, origin = "Relatórios" }: { label: string; onBack: () => void; onClear: () => void; origin?: string }) {
   const name = origin === "Orçamento" ? "orçamento" : "relatório";
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-[13px] text-ink">
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-sm text-ink">
       <span className="min-w-0 flex-1">Do {name}: <b>{label}</b></span>
-      <button type="button" onClick={onBack} className="rounded-full border border-line bg-white px-3 py-1 text-[12px] font-medium">‹ Voltar ao {name}</button>
-      <button type="button" onClick={onClear} className="rounded-full px-3 py-1 text-[12px] font-medium text-muted hover:text-ink">Ver todos</button>
+      <button type="button" onClick={onBack} className="rounded-full border border-line bg-white px-3 py-1 text-xs font-medium">‹ Voltar ao {name}</button>
+      <button type="button" onClick={onClear} className="rounded-full px-3 py-1 text-xs font-medium text-muted hover:text-ink">Ver todos</button>
     </div>
   );
 }
@@ -514,13 +515,17 @@ function Home() {
     if (transactionSort === column) setTransactionSortDirection(current => current === "asc" ? "desc" : "asc");
     else { setTransactionSort(column); setTransactionSortDirection(column === "date" ? "desc" : "asc"); }
   }
+  // A busca filtra numa prioridade mais baixa: digitar não espera a lista inteira se refazer.
+  const deferredTransactionSearch = useDeferredValue(transactionSearch);
+  // Lista mais leve: 100 por vez; qualquer mudança de filtro, busca ou ordem volta para os primeiros 100.
+  const [extratosLimit, setExtratosLimit] = useState({ key: "", count: 100 });
   const filteredTransactions = transactions.filter((item) =>
     (!reportFocus || reportFocus.transactionIds.includes(item.id)) &&
     (reconciliationFilter === "all" || (reconciliationFilter === "locked" ? lockedTransactionIds.includes(item.id) : !lockedTransactionIds.includes(item.id))) &&
     (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!item.categoryId || !item.subcategoryId || normalizeKey(item.group) === "outros" || normalizeKey(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
     (!transactionMonthFilter || item.date.startsWith(transactionMonthFilter)) &&
     // Pesquisa única, igual à dos cartões: descrição, categoria, subcategoria, data (DD/MM) e valor, todas as palavras.
-    (!transactionSearch.trim() || (() => { const category = categories.find(c => c.id === item.categoryId); const haystack = normalizeKey([item.displayDescription || item.description, item.description, category?.name || item.group, category?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory, item.paidFor, displayDate(item.date), formatCents(Math.abs(item.amountCents))].filter(Boolean).join(" ")); return normalizeKey(transactionSearch.trim()).split(/\s+/).every(word => haystack.includes(word)); })()) &&
+    (!deferredTransactionSearch.trim() || (() => { const category = categories.find(c => c.id === item.categoryId); const haystack = normalizeKey([item.displayDescription || item.description, item.description, category?.name || item.group, category?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory, item.paidFor, displayDate(item.date), formatCents(Math.abs(item.amountCents))].filter(Boolean).join(" ")); return normalizeKey(deferredTransactionSearch.trim()).split(/\s+/).every(word => haystack.includes(word)); })()) &&
     (!transactionColumnFilters.date || displayDate(item.date).toLocaleLowerCase("pt-BR").includes(transactionColumnFilters.date.toLocaleLowerCase("pt-BR")) || item.date.includes(transactionColumnFilters.date)) &&
     (!transactionColumnFilters.description || normalizeKey(item.displayDescription || item.description).includes(normalizeKey(transactionColumnFilters.description))) &&
     (!transactionColumnFilters.category || normalizeKey([categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ")).includes(normalizeKey(transactionColumnFilters.category))) &&
@@ -531,6 +536,8 @@ function Home() {
     const value = (item: Transaction) => transactionSort === "date" ? item.date : transactionSort === "description" ? (item.displayDescription || item.description) : [categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ");
     return (value(a).localeCompare(value(b), "pt-BR", { sensitivity: "base" }) || a.id - b.id) * direction;
   });
+  const extratosKey = [reportFocus?.label, reconciliationFilter, transactionTypeFilter, transactionMonthFilter, deferredTransactionSearch, JSON.stringify(transactionColumnFilters), transactionSort, transactionSortDirection].join("|");
+  const extratosShown = extratosLimit.key === extratosKey ? extratosLimit.count : 100;
 
   const [editId, setEditId] = useState<number | null>(null);
   const [editCategoryId, setEditCategoryId] = useState("");
@@ -1343,11 +1350,11 @@ if (amountCents <= 0) {
     return <main className="moneo-app flex min-h-screen items-center justify-center p-6 text-ink">
       <div className="surface w-full max-w-md p-8">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-primary text-[15px] font-semibold text-white">M</div>
-          <h1 className="text-[17px] font-semibold tracking-tight">MONEO</h1>
+          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-primary text-base font-semibold text-white">M</div>
+          <h1 className="text-base font-semibold tracking-tight">MONEO</h1>
         </div>
         {cloudError ? <>
-          <p className="mt-6 text-[15px] font-semibold text-expense">{cloudStatus}</p>
+          <p className="mt-6 text-base font-semibold text-expense">{cloudStatus}</p>
           <p className="mt-2 text-sm leading-6 text-muted">{cloudError}</p>
           <button type="button" onClick={() => window.location.reload()} className="mt-6 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white">Recarregar</button>
         </> : <p className="mt-6 flex items-center gap-2 text-sm text-muted"><span className="h-2 w-2 animate-pulse rounded-full bg-primary" />{cloudStatus}</p>}
@@ -1595,9 +1602,9 @@ if (amountCents <= 0) {
   return (
     <main className="moneo-app min-h-screen text-ink md:flex">
 
-      {toast && <div role="status" aria-live="polite" className="glass-strong fixed bottom-[92px] left-4 right-16 z-[60] flex items-center gap-3 rounded-[18px] px-4 py-3 text-[14px] text-ink shadow-lg md:bottom-5 md:left-1/2 md:right-auto md:w-max md:max-w-[560px] md:-translate-x-1/2">
+      {toast && <div role="status" aria-live="polite" className="glass-strong fixed bottom-[92px] left-4 right-16 z-[60] flex items-center gap-3 rounded-[18px] px-4 py-3 text-sm text-ink shadow-lg md:bottom-5 md:left-1/2 md:right-auto md:w-max md:max-w-[560px] md:-translate-x-1/2">
         <span className="min-w-0 flex-1">{toast.message}</span>
-        {toast.after && <button type="button" onClick={undoLast} className="shrink-0 rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-white">Desfazer</button>}
+        {toast.after && <button type="button" onClick={undoLast} className="shrink-0 rounded-full bg-primary px-3.5 py-1.5 text-sm font-semibold text-white">Desfazer</button>}
         <button type="button" aria-label="Fechar aviso" onClick={() => setToast(null)} className="shrink-0 px-1 text-muted hover:text-ink">×</button>
       </div>}
 
@@ -1609,10 +1616,10 @@ if (amountCents <= 0) {
       {/* MENU LATERAL (desktop): painel de vidro flutuante */}
       <aside className="glass fixed inset-y-3 left-3 z-40 hidden w-[236px] flex-col overflow-y-auto overscroll-contain rounded-[26px] px-3 py-5 md:flex">
         <div className="mb-7 flex items-center gap-3 px-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-primary text-[15px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_4px_12px_rgba(36,56,87,0.25)]">M</div>
+          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-primary text-base font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_4px_12px_rgba(36,56,87,0.25)]">M</div>
           <div className="leading-tight">
-            <h1 className="text-[15px] font-semibold tracking-tight">MONEO</h1>
-            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-subtle">Finance</p>
+            <h1 className="text-base font-semibold tracking-tight">MONEO</h1>
+            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-subtle">Finance</p>
           </div>
         </div>
 
@@ -1626,7 +1633,7 @@ if (amountCents <= 0) {
                 aria-expanded={item.name === "Lançamentos" ? launchMenuOpen : undefined}
                 aria-current={isActive ? "page" : undefined}
                 onClick={() => { if (item.name === "Lançamentos") setLaunchMenuOpen(true); goToPage(item.name); }}
-                className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${isActive ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}
+                className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-sm ${isActive ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}
               >
                 <NavIcon name={item.name} />
                 <span className="flex-1">{item.name}</span>
@@ -1636,7 +1643,7 @@ if (amountCents <= 0) {
                 <div className="ml-[22px] mt-0.5 flex flex-col gap-0.5 border-l border-line/80 pl-2">
                   {[{ name: "Todos", page: "Lançamentos" }, { name: "Conciliação", page: "Lançamentos · Conciliação" }, { name: "Extratos (editor)", page: "Lançamentos · Extratos" }, { name: "Cartões (editor)", page: "Lançamentos · Cartões" }].map((subitem) => (
                     <button key={subitem.page} type="button" onClick={() => goToPage(subitem.page)} aria-current={active === subitem.page ? "page" : undefined}
-                      className={`w-full rounded-[10px] px-3 py-2 text-left text-[13px] ${active === subitem.page ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
+                      className={`w-full rounded-[10px] px-3 py-2 text-left text-sm ${active === subitem.page ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
                       {subitem.name}
                     </button>
                   ))}
@@ -1648,16 +1655,16 @@ if (amountCents <= 0) {
 
         <div className="mt-auto border-t border-white/70 pt-3">
           <button onClick={() => goToPage("Configurações")} aria-current={active === "Configurações" ? "page" : undefined}
-            className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] ${active === "Configurações" ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
+            className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-sm ${active === "Configurações" ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
             <NavIcon name="Configurações" /> Configurações
           </button>
-          <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
+          <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-sm text-muted hover:bg-white/50 hover:text-ink">
             <NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}
           </button>
-          <button type="button" onClick={() => setMobilePreviewOpen(true)} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
+          <button type="button" onClick={() => setMobilePreviewOpen(true)} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-sm text-muted hover:bg-white/50 hover:text-ink">
             <NavIcon name="Celular" /> Ver como celular
           </button>
-          <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[14px] text-muted hover:bg-white/50 hover:text-ink">
+          <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-sm text-muted hover:bg-white/50 hover:text-ink">
             <NavIcon name="Sair" /> Sair da conta
           </button>
         </div>
@@ -1668,15 +1675,15 @@ if (amountCents <= 0) {
 
       {/* BARRA DE ABAS (celular): vidro flutuante na base da tela */}
       <nav aria-label="Menu principal" className="glass-strong fixed inset-x-3 bottom-3 z-[55] flex items-stretch justify-around rounded-[24px] px-1.5 py-1.5 md:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
-        {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Cartões","Faturas"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
+        {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Lançamentos · Conciliação","Conciliar"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
           <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
-            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
-            <NavIcon name={page} />
+            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[11px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
+            <NavIcon name={page === "Lançamentos · Conciliação" ? "Conciliação" : page} />
             <span className="truncate">{label}</span>
           </button>
         ))}
         <button type="button" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen((open) => !open)}
-          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[10.5px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Cartões","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
+          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[11px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Lançamentos · Conciliação","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
           <NavIcon name="Mais" />
           <span>Mais</span>
         </button>
@@ -1684,14 +1691,14 @@ if (amountCents <= 0) {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
           <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
-            {["Lançamentos · Conciliação","Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
+            {["Cartões","Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
-                className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
+                className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
                 <NavIcon name={page === "Lançamentos · Extratos" || page === "Lançamentos · Conciliação" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
               </button>
             ))}
-            <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-ink"><NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}</button>
-            <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-[15px] text-muted"><NavIcon name="Sair" /> Sair da conta</button>
+            <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base text-ink"><NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}</button>
+            <button type="button" onClick={signOut} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base text-muted"><NavIcon name="Sair" /> Sair da conta</button>
           </div>
         </div>
       )}
@@ -1705,7 +1712,7 @@ if (amountCents <= 0) {
             <h2 className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-ink md:text-[34px]">
               {selectedAccount ? selectedAccount.name : active}
             </h2>
-            <p className="mt-1 text-[15px] text-muted">
+            <p className="mt-1 text-base text-muted">
               {selectedAccount ? "Saldo e movimentações desta conta." : PAGE_SUBTITLES[active] ?? "Acompanhe suas finanças em um só lugar."}
             </p>
           </div>
@@ -1725,52 +1732,52 @@ if (amountCents <= 0) {
                   changeTransactionType(type);
                   setShowTransactionForm(true);
                   setActive("Lançamentos");
-                }} className="glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-[14px] font-semibold text-ink hover:bg-white/70">
-                  <span aria-hidden="true" className={`flex h-5 w-5 items-center justify-center rounded-full text-[13px] font-bold text-white ${type === "income" ? "bg-income" : type === "expense" ? "bg-expense" : "bg-primary"}`}>{type === "transfer" ? "⇄" : "+"}</span>{label}
+                }} className="glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-ink hover:bg-white/70">
+                  <span aria-hidden="true" className={`flex h-5 w-5 items-center justify-center rounded-full text-sm font-bold text-white ${type === "income" ? "bg-income" : type === "expense" ? "bg-expense" : "bg-primary"}`}>{type === "transfer" ? "⇄" : "+"}</span>{label}
                 </button>
               ))}
             </div>
             <div className="surface p-6">
-              <p className="text-[13px] font-medium text-muted">Patrimônio total</p>
+              <p className="text-sm font-medium text-muted">Patrimônio total</p>
               <p className="mt-1 text-[40px] font-bold leading-tight tracking-[-0.03em] text-ink tabular-nums">{formatBalance(totalBalanceCents + investedCents)}</p>
               <div className="mt-5 grid grid-cols-2 gap-4 border-t border-line/70 pt-4">
                 <div>
-                  <p className="text-[13px] text-muted">Disponível nas contas</p>
-                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(totalBalanceCents)}</p>
+                  <p className="text-sm text-muted">Disponível nas contas</p>
+                  <p className="mt-0.5 text-xl font-semibold tracking-tight text-ink tabular-nums">{formatBalance(totalBalanceCents)}</p>
                 </div>
                 <button type="button" onClick={() => goToPage("Investimentos")} className="text-left">
-                  <p className="text-[13px] text-muted">Investido</p>
-                  <p className="mt-0.5 text-[20px] font-semibold tracking-tight text-ink tabular-nums">{formatBalance(investedCents)}</p>
+                  <p className="text-sm text-muted">Investido</p>
+                  <p className="mt-0.5 text-xl font-semibold tracking-tight text-ink tabular-nums">{formatBalance(investedCents)}</p>
                 </button>
               </div>
             </div>
             <div className="surface p-5">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[13px] font-medium text-muted">Resultado do mês</p>
-                  <p className="text-[15px] font-semibold text-ink">{overviewMonthLabel}{overviewMonth === currentMonthKey && <span className="ml-1.5 text-[13px] font-normal text-subtle">(até hoje)</span>}</p>
+                  <p className="text-sm font-medium text-muted">Resultado do mês</p>
+                  <p className="text-base font-semibold text-ink">{overviewMonthLabel}{overviewMonth === currentMonthKey && <span className="ml-1.5 text-sm font-normal text-subtle">(até hoje)</span>}</p>
                 </div>
                 <div className="flex items-center gap-1">
                   <button type="button" aria-label="Mês anterior" onClick={() => shiftOverviewMonth(-1)} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/70">‹</button>
-                  {overviewMonth !== currentMonthKey && <button type="button" onClick={() => setOverviewMonth(currentMonthKey)} className="rounded-full px-2.5 py-1.5 text-[13px] font-medium text-muted hover:bg-white/70">Hoje</button>}
+                  {overviewMonth !== currentMonthKey && <button type="button" onClick={() => setOverviewMonth(currentMonthKey)} className="rounded-full px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-white/70">Hoje</button>}
                   <button type="button" aria-label="Próximo mês" disabled={overviewMonth >= currentMonthKey} onClick={() => shiftOverviewMonth(1)} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/70 disabled:opacity-30">›</button>
                 </div>
               </div>
               <div className="mt-4 grid grid-cols-3 gap-3">
                 <div>
-                  <p className="flex items-center gap-1.5 text-[13px] text-muted"><span className="h-2 w-2 rounded-full bg-income" />Receitas</p>
-                  <p className="mt-1 text-[15px] font-semibold tracking-tight text-income tabular-nums sm:text-[20px]">{formatBalance(overviewTotals.income)}</p>
+                  <p className="flex items-center gap-1.5 text-sm text-muted"><span className="h-2 w-2 rounded-full bg-income" />Receitas</p>
+                  <p className="mt-1 text-base font-semibold tracking-tight text-income tabular-nums sm:text-xl">{formatBalance(overviewTotals.income)}</p>
                 </div>
                 <div>
-                  <p className="flex items-center gap-1.5 text-[13px] text-muted"><span className="h-2 w-2 rounded-full bg-expense" />Despesas</p>
-                  <p className="mt-1 text-[15px] font-semibold tracking-tight text-expense tabular-nums sm:text-[20px]">{formatBalance(overviewTotals.expense)}</p>
+                  <p className="flex items-center gap-1.5 text-sm text-muted"><span className="h-2 w-2 rounded-full bg-expense" />Despesas</p>
+                  <p className="mt-1 text-base font-semibold tracking-tight text-expense tabular-nums sm:text-xl">{formatBalance(overviewTotals.expense)}</p>
                 </div>
                 <div>
-                  <p className="text-[13px] text-muted">Saldo</p>
-                  <p className={`mt-1 text-[15px] font-semibold tracking-tight tabular-nums sm:text-[20px] ${overviewTotals.balance < 0 ? "text-expense" : "text-ink"}`}>{formatBalance(overviewTotals.balance)}</p>
+                  <p className="text-sm text-muted">Saldo</p>
+                  <p className={`mt-1 text-base font-semibold tracking-tight tabular-nums sm:text-xl ${overviewTotals.balance < 0 ? "text-expense" : "text-ink"}`}>{formatBalance(overviewTotals.balance)}</p>
                 </div>
               </div>
-              <button type="button" onClick={() => goToPage("Relatórios")} className="mt-3 text-left text-[13px] text-subtle hover:text-ink">Mesma conta do Relatório: contas e cartões, sem transferências nem faturas. Ver relatório ›</button>
+              <button type="button" onClick={() => goToPage("Relatórios")} className="mt-3 text-left text-sm text-subtle hover:text-ink">Mesma conta do Relatório: contas e cartões, sem transferências nem faturas. Ver relatório ›</button>
             </div>
 
             </div>
@@ -1790,20 +1797,20 @@ if (amountCents <= 0) {
             {/* RESUMO */}
             <div className="grid grid-cols-3 gap-2.5 md:gap-4">
               <div className="surface p-3.5 md:p-5">
-                <p className="text-[12px] text-muted md:text-sm">Receitas</p>
-                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-income">
+                <p className="text-xs text-muted md:text-sm">Receitas</p>
+                <h3 className="mt-1.5 text-base font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-income">
                   {formatBalance(totals.incomeCents)}
                 </h3>
               </div>
               <div className="surface p-3.5 md:p-5">
-                <p className="text-[12px] text-muted md:text-sm">Despesas</p>
-                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-expense">
+                <p className="text-xs text-muted md:text-sm">Despesas</p>
+                <h3 className="mt-1.5 text-base font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-expense">
                   {formatBalance(totals.expenseCents)}
                 </h3>
               </div>
               <div className="surface p-3.5 md:p-5">
-                <p className="text-[12px] text-muted md:text-sm">Resultado</p>
-                <h3 className="mt-1.5 text-[15px] font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-ink">
+                <p className="text-xs text-muted md:text-sm">Resultado</p>
+                <h3 className="mt-1.5 text-base font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-ink">
                   {formatBalance(totals.incomeCents - totals.expenseCents)}
                 </h3>
               </div>
@@ -1839,7 +1846,7 @@ if (amountCents <= 0) {
               ] as const).map(([tab, label, shortLabel, count]) => (
                 <button key={tab} type="button" onClick={() => setTransactionTab(tab)}
                   role="tab" aria-selected={transactionTab === tab} aria-label={label + " (" + count + ")"}
-                  className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2 text-[12.5px] font-semibold sm:flex-none sm:gap-1.5 sm:px-4 sm:text-[13px] ${transactionTab === tab ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`}>
+                  className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2 text-xs font-semibold sm:flex-none sm:gap-1.5 sm:px-4 sm:text-sm ${transactionTab === tab ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`}>
                   {/* No celular, rótulo curto; o número vira um selo. */}
                   <span className="min-w-0 truncate sm:hidden">{shortLabel}</span><span className="hidden sm:inline">{label}</span>
                   <span className={`shrink-0 rounded-full px-1.5 text-[11px] tabular-nums ${transactionTab === tab ? "bg-primary/10 text-ink" : "bg-[rgba(28,42,66,0.06)] text-muted"}`}>{count}</span>
@@ -2001,12 +2008,12 @@ if (amountCents <= 0) {
                     </div>
                   </div>
                   {showColumnFilters && <div className="mb-3 grid grid-cols-2 gap-2 lg:hidden">{(["date","description","category","amount"] as const).map(column => <label key={column} className="space-y-1 text-xs text-muted">{({date:"Data",description:"Descrição",category:"Categoria",amount:"Valor"} as const)[column]}<input value={transactionColumnFilters[column]} onChange={event => setTransactionColumnFilters(current => ({...current,[column]:event.target.value}))} placeholder="Filtrar..." className="w-full rounded-lg border border-line bg-white/80 px-2 py-2" /></label>)}</div>}
-                  {filteredTransactions.map((transaction) => (
+                  {filteredTransactions.slice(0, extratosShown).map((transaction) => (
                     <div key={transaction.id} style={transactionRowStyle(transaction.type, isTransactionLocked(transaction.id))} onClick={(event) => { if ((event.target as HTMLElement).closest("button, input, select, textarea, a, label, [role='combobox'], [role='listbox']")) return; if (isTransactionLocked(transaction.id)) return; editId === transaction.id ? setEditId(null) : startEdit(transaction); }} className={`relative my-1.5 rounded-[16px] border py-3 pl-5 pr-4 transition-shadow hover:shadow-[0_6px_20px_rgba(28,42,66,0.08)] ${isTransactionLocked(transaction.id) ? "cursor-default" : "cursor-pointer"} ${editId === transaction.id ? "z-30 overflow-visible ring-1 ring-[#A7BBD6] shadow-md" : "z-0 overflow-hidden"}`}>
                       <div className="grid grid-cols-[28px_minmax(0,1fr)] gap-3 lg:grid-cols-[32px_135px_105px_minmax(230px,2fr)_minmax(160px,1.2fr)_minmax(125px,1fr)_145px] lg:items-start">
                         <input type="checkbox" aria-label={`Selecionar lançamento ${transaction.id}`} checked={selectedTransactionIds.includes(transaction.id)} onChange={event => setSelectedTransactionIds(current => event.target.checked ? [...current,transaction.id] : current.filter(id => id !== transaction.id))} className="mt-1" />
                         <div className="col-start-2 flex flex-wrap items-center gap-2 lg:col-start-2">
-                          {isTransactionLocked(transaction.id) ? <button type="button" title="Clique para reabrir este lançamento" onClick={() => setTransactionLock([transaction.id], false)} className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[12px] font-medium text-muted hover:bg-[rgba(28,42,66,0.1)]"><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3"><path d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>Conferido</button> : transaction.categoryId && transaction.subcategoryId ? <button type="button" title="Clique para marcar como conferido" onClick={() => setTransactionLock([transaction.id], true)} className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-100/80 px-2.5 text-[12px] font-semibold text-amber-800 hover:bg-amber-200/80"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />Conferir</button> : <span className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-100/80 px-2.5 text-[12px] font-semibold text-amber-800"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />Sem categoria</span>}
+                          {isTransactionLocked(transaction.id) ? <button type="button" title="Clique para reabrir este lançamento" onClick={() => setTransactionLock([transaction.id], false)} className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-[rgba(28,42,66,0.06)] px-2.5 text-xs font-medium text-muted hover:bg-[rgba(28,42,66,0.1)]"><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3"><path d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>Conferido</button> : transaction.categoryId && transaction.subcategoryId ? <button type="button" title="Clique para marcar como conferido" onClick={() => setTransactionLock([transaction.id], true)} className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-amber-100/80 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-200/80"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />Conferir</button> : <span className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-amber-100/80 px-2.5 text-xs font-semibold text-amber-800"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />Sem categoria</span>}
                           {!isTransactionLocked(transaction.id) && <button type="button" onClick={() => deleteTransaction(transaction.id)} className="text-xs font-medium text-muted transition-colors hover:text-rose-700" title="Excluir lançamento">Excluir</button>}
                         </div>
                         <span className="col-start-2 text-xs text-muted lg:col-start-3 lg:pt-1">{displayDate(transaction.date)}</span>
@@ -2040,7 +2047,9 @@ if (amountCents <= 0) {
                         <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditId(null)} className="rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-muted">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">{editAsTransfer ? "Confirmar transferência" : "Salvar e conferir"}</button></div>
                       </div>}
                     </div>
-                  ))}               </div>
+                  ))}
+                  {filteredTransactions.length > extratosShown && <div className="flex flex-col items-center gap-1 py-4"><button type="button" onClick={() => setExtratosLimit({ key: extratosKey, count: extratosShown + 100 })} className="rounded-full border border-line bg-white/80 px-5 py-2.5 text-sm font-semibold text-ink">Mostrar mais 100</button><span className="text-xs text-subtle">Mostrando {extratosShown} de {filteredTransactions.length}</span></div>}
+                  </div>
               )}
             </div>
 
@@ -2128,7 +2137,7 @@ if (amountCents <= 0) {
                 <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-full border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
               </div>
               )}
-              <div className="sticky top-12 z-30 mt-3 hidden gap-3 rounded-xl border border-white/80 bg-[#F1F3F8]/95 px-3 py-3 text-[10px] font-semibold uppercase tracking-wider text-subtle backdrop-blur-2xl md:grid md:grid-cols-[28px_110px_105px_minmax(0,2fr)_minmax(0,1fr)_105px]">
+              <div className="sticky top-12 z-30 mt-3 hidden gap-3 rounded-xl border border-white/80 bg-[#F1F3F8]/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-subtle backdrop-blur-2xl md:grid md:grid-cols-[28px_110px_105px_minmax(0,2fr)_minmax(0,1fr)_105px]">
                 <span>✓</span><span>Situação</span><span>Data</span><span>Descrição</span><span>Categoria</span><span className="text-right">Valor</span>
               </div>
               {accountTransactions.length===0 ? <p className="py-10 text-center text-sm text-subtle">Nenhuma movimentação registrada nesta conta.</p> :
@@ -2141,15 +2150,15 @@ if (amountCents <= 0) {
                       {/* Celular: descrição em largura total, com data, categoria e situação abaixo. Computador: colunas. */}
                       <div className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 md:grid-cols-[28px_110px_105px_minmax(0,2fr)_minmax(0,1fr)_105px] md:gap-3">
                         <input aria-label="Selecionar lançamento" type="checkbox" checked={selectedTransactionIds.includes(transaction.id)} onChange={event=>setSelectedTransactionIds(current=>event.target.checked?[...current,transaction.id]:current.filter(id=>id!==transaction.id))} className="mt-1" />
-                        <div className="hidden md:block"><button type="button" onClick={()=>locked?setTransactionLock([transaction.id],false):setTransactionLock([transaction.id],true)} title={locked?"Clique para reabrir":"Clique para conferir"} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${locked?"bg-[rgba(28,42,66,0.06)] font-medium text-muted":"bg-amber-100/80 font-semibold text-amber-800"}`}>{!locked&&<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{locked?"Conferido":(transaction.categoryId && transaction.subcategoryId ? "Conferir" : "Sem categoria")}</button></div>
+                        <div className="hidden md:block"><button type="button" onClick={()=>locked?setTransactionLock([transaction.id],false):setTransactionLock([transaction.id],true)} title={locked?"Clique para reabrir":"Clique para conferir"} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs ${locked?"bg-[rgba(28,42,66,0.06)] font-medium text-muted":"bg-amber-100/80 font-semibold text-amber-800"}`}>{!locked&&<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{locked?"Conferido":(transaction.categoryId && transaction.subcategoryId ? "Conferir" : "Sem categoria")}</button></div>
                         <span className="hidden pt-1 text-xs text-muted md:block">{displayDate(transaction.date)}</span>
-                        <button type="button" onClick={()=>{if(locked)return;editId===transaction.id?setEditId(null):startEdit(transaction)}} className="min-w-0 break-words text-left text-[14px] font-medium leading-snug text-ink">{transaction.displayDescription||transaction.description}
+                        <button type="button" onClick={()=>{if(locked)return;editId===transaction.id?setEditId(null):startEdit(transaction)}} className="min-w-0 break-words text-left text-sm font-medium leading-snug text-ink">{transaction.displayDescription||transaction.description}
                           <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-normal text-muted md:hidden">
                             <span>{displayDate(transaction.date)}</span><span aria-hidden="true">·</span><span className="break-words">{names.group}{names.subcategory?" → "+names.subcategory:""}</span>
                           </span>
                         </button>
                         <span className="hidden break-words text-xs leading-5 text-muted md:block">{names.group} {names.subcategory?"→ "+names.subcategory:""}</span>
-                        <div className="flex flex-col items-end whitespace-nowrap text-right"><div><span className={`text-[14px] font-semibold tabular-nums ${incoming?"text-income":"text-expense"}`}>{incoming?"+":"−"}{formatBalance(transaction.amountCents)}</span>{!locked&&<button type="button" onClick={()=>editId===transaction.id?setEditId(null):startEdit(transaction)} className="ml-1 text-xs text-muted" aria-label="Editar lançamento">⌄</button>}</div>
+                        <div className="flex flex-col items-end whitespace-nowrap text-right"><div><span className={`text-sm font-semibold tabular-nums ${incoming?"text-income":"text-expense"}`}>{incoming?"+":"−"}{formatBalance(transaction.amountCents)}</span>{!locked&&<button type="button" onClick={()=>editId===transaction.id?setEditId(null):startEdit(transaction)} className="ml-1 text-xs text-muted" aria-label="Editar lançamento">⌄</button>}</div>
                           <button type="button" onClick={()=>locked?setTransactionLock([transaction.id],false):setTransactionLock([transaction.id],true)} className={`mt-1.5 inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] md:hidden ${locked?"bg-[rgba(28,42,66,0.06)] text-muted":"bg-amber-100/80 font-semibold text-amber-800"}`}>{locked?"Conferido":(transaction.categoryId && transaction.subcategoryId ? "Conferir" : "Sem categoria")}</button>
                         </div>
                       </div>
@@ -2406,7 +2415,7 @@ if (amountCents <= 0) {
                       <p className="mt-2 text-xs font-medium text-rose-700">⚠ Saldo negativo</p>
                     )}
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                      <span className="rounded-full border border-blue-100 bg-blue-50/70 px-3 py-1.5 text-[10px] font-medium text-blue-700">
+                      <span className="rounded-full border border-blue-100 bg-blue-50/70 px-3 py-1.5 text-[11px] font-medium text-blue-700">
                         {account.source === "manual" ? "Saldo calculado a partir do saldo inicial" : account.source === "statement" ? "Saldo calculado por extrato" : "Saldo ainda não informado"}
                       </span>
                       <button onClick={() => removeAccount(account.id)} className="text-xs text-subtle hover:text-rose-600">

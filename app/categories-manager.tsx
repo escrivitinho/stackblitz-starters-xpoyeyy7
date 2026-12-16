@@ -304,7 +304,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                       ) : (
                         <button onClick={() => setError("")} className="min-w-0 flex-1 text-left">
                           <span className="block truncate text-sm font-semibold text-[#354B68]">{category.name}</span>
-                          <span className={`mt-1 inline-flex rounded-full px-2 py-1 text-[10px] font-medium ${typeStyles[category.type]}`}>{typeLabels[category.type]}</span>
+                          <span className={`mt-1 inline-flex rounded-full px-2 py-1 text-[11px] font-medium ${typeStyles[category.type]}`}>{typeLabels[category.type]}</span>
                         </button>
                       )}
                       {editingCategoryId !== category.id && (

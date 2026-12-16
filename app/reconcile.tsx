@@ -169,27 +169,27 @@ export default function Reconcile(props: {
     setPickLeft(null); setPickRight(null);
   }
 
-  const chip = (active: boolean) => `whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium ${active ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`;
+  const chip = (active: boolean) => `whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium ${active ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`;
   const money = (item: ReconcileItem) => <span className={`whitespace-nowrap font-semibold tabular-nums ${item.type === "income" ? "text-income" : "text-expense"}`}>{item.type === "income" ? "+" : "−"}{formatCents(item.amountCents)}</span>;
   const Line = ({ item, compact = false }: { item: ReconcileItem; compact?: boolean }) => (
     <div className="flex min-w-0 items-start justify-between gap-3">
       <div className="min-w-0">
-        <p className={`truncate text-ink ${compact ? "text-[13px]" : "text-[14px]"}`}>{item.description}</p>
-        <p className="mt-0.5 text-[12px] text-muted md:truncate">{shortDate(item.date)} · {item.sideLabel}{catName(item.categoryId, item.subcategoryId) ? " · " + catName(item.categoryId, item.subcategoryId) : ""}{item.paidFor ? " · pago para " + item.paidFor : ""}</p>
+        <p className={`truncate text-ink ${compact ? "text-sm" : "text-sm"}`}>{item.description}</p>
+        <p className="mt-0.5 text-xs text-muted md:truncate">{shortDate(item.date)} · {item.sideLabel}{catName(item.categoryId, item.subcategoryId) ? " · " + catName(item.categoryId, item.subcategoryId) : ""}{item.paidFor ? " · pago para " + item.paidFor : ""}</p>
       </div>
-      <span className="shrink-0 text-[13px]">{money(item)}</span>
+      <span className="shrink-0 text-sm">{money(item)}</span>
     </div>
   );
   const pool = sorted.filter((c) => c.type === (selectedImported?.type ?? "expense"));
-  const choice = (active: boolean) => `max-w-full truncate rounded-full border px-3 py-1.5 text-left text-[12px] ${active ? "border-primary bg-primary text-white" : "border-line bg-white text-muted hover:text-ink"}`;
+  const choice = (active: boolean) => `max-w-full truncate rounded-full border px-3 py-1.5 text-left text-xs ${active ? "border-primary bg-primary text-white" : "border-line bg-white text-muted hover:text-ink"}`;
 
   return (
     <div className="space-y-4 md:space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <div className="glass flex items-center gap-1 rounded-full p-1">
-          <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, -1))} aria-label="Mês anterior" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">‹</button>
-          <span className="min-w-[78px] text-center text-[15px] font-semibold tabular-nums text-ink">{monthLabel(currentMonth)}</span>
-          <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, 1))} aria-label="Próximo mês" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">›</button>
+          <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, -1))} aria-label="Mês anterior" className="rounded-full px-3 py-1.5 text-base font-semibold text-muted hover:text-ink">‹</button>
+          <span className="min-w-[78px] text-center text-base font-semibold tabular-nums text-ink">{monthLabel(currentMonth)}</span>
+          <button type="button" onClick={() => setMonth(shiftMonth(currentMonth, 1))} aria-label="Próximo mês" className="rounded-full px-3 py-1.5 text-base font-semibold text-muted hover:text-ink">›</button>
         </div>
         <div className="glass flex max-w-full gap-0.5 overflow-x-auto rounded-full p-1" role="group" aria-label="Filtrar por banco">
           {["Todos", ...banks].map((name) => <button key={name} type="button" aria-pressed={bank === name} onClick={() => setBank(name)} className={chip(bank === name)}>{name}</button>)}
@@ -200,21 +200,21 @@ export default function Reconcile(props: {
       <section className="surface p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-[16px] font-semibold text-ink">Pares encontrados</h3>
-            <p className="mt-0.5 text-[12px] text-muted">Mesma conta ou cartão, mesmo valor e data próxima. Ao conciliar, ficam a data e o valor do banco, e a sua descrição e categoria.</p>
+            <h3 className="text-base font-semibold text-ink">Pares encontrados</h3>
+            <p className="mt-0.5 text-xs text-muted">Mesma conta ou cartão, mesmo valor e data próxima. Ao conciliar, ficam a data e o valor do banco, e a sua descrição e categoria.</p>
           </div>
-          {monthPairs.length > 1 && <button type="button" onClick={() => props.onReconcile(monthPairs.map((pair) => defaultResult(pair.manual, pair.imported)))} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conciliar todos ({monthPairs.length})</button>}
+          {monthPairs.length > 1 && <button type="button" onClick={() => props.onReconcile(monthPairs.map((pair) => defaultResult(pair.manual, pair.imported)))} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conciliar todos ({monthPairs.length})</button>}
         </div>
-        {monthPairs.length === 0 ? <p className="mt-3 text-[13px] text-subtle">Nenhum par encontrado neste mês.</p> : (
+        {monthPairs.length === 0 ? <p className="mt-3 text-sm text-subtle">Nenhum par encontrado neste mês.</p> : (
           <ul className="mt-3 divide-y divide-line/60">
             {monthPairs.map((pair) => (
               <li key={pair.manual.key} className="grid grid-cols-1 items-center gap-2 py-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] md:gap-4">
-                <div className="min-w-0 rounded-[14px] bg-white/70 px-3 py-2"><p className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-subtle">Seu lançamento</p><Line item={pair.manual} compact /></div>
+                <div className="min-w-0 rounded-[14px] bg-white/70 px-3 py-2"><p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-subtle">Seu lançamento</p><Line item={pair.manual} compact /></div>
                 <span aria-hidden className="hidden text-subtle md:block">⇄</span>
-                <div className="min-w-0 rounded-[14px] bg-white/70 px-3 py-2"><p className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-subtle">Do banco</p><Line item={pair.imported} compact /></div>
+                <div className="min-w-0 rounded-[14px] bg-white/70 px-3 py-2"><p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-subtle">Do banco</p><Line item={pair.imported} compact /></div>
                 <div className="flex gap-2 md:flex-col">
-                  <button type="button" onClick={() => props.onReconcile([defaultResult(pair.manual, pair.imported)])} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white">Conciliar</button>
-                  <button type="button" onClick={() => { setPickLeft(pair.manual.key); setPickRight(pair.imported.key); openPair(pair.manual, pair.imported); setTimeout(() => document.getElementById("painel-conciliacao")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }} className="rounded-full border border-line bg-white px-4 py-2 text-[13px] font-medium text-muted">Ajustar</button>
+                  <button type="button" onClick={() => props.onReconcile([defaultResult(pair.manual, pair.imported)])} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white">Conciliar</button>
+                  <button type="button" onClick={() => { setPickLeft(pair.manual.key); setPickRight(pair.imported.key); openPair(pair.manual, pair.imported); setTimeout(() => document.getElementById("painel-conciliacao")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }} className="rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-muted">Ajustar</button>
                 </div>
               </li>
             ))}
@@ -226,23 +226,23 @@ export default function Reconcile(props: {
       {selectedManual && selectedImported && (
         <section id="painel-conciliacao" className="surface scroll-mt-4 space-y-4 border-primary/30 p-4 md:p-5" aria-label="Conciliar par escolhido">
           <div className="flex items-start justify-between gap-3">
-            <h3 className="text-[16px] font-semibold text-ink">Como fica o lançamento</h3>
-            <button type="button" onClick={() => { setPickLeft(null); setPickRight(null); }} className="rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-medium">Cancelar</button>
+            <h3 className="text-base font-semibold text-ink">Como fica o lançamento</h3>
+            <button type="button" onClick={() => { setPickLeft(null); setPickRight(null); }} className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium">Cancelar</button>
           </div>
-          {!sameType ? <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-[13px] text-amber-800">Um é entrada e o outro é saída. Escolha um par do mesmo tipo.</p> : <>
+          {!sameType ? <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-sm text-amber-800">Um é entrada e o outro é saída. Escolha um par do mesmo tipo.</p> : <>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div><p className="mb-1 text-[12px] text-muted">Valor (sempre o do banco)</p><p className="text-[15px]">{money(selectedImported)}</p>
-                {selectedManual.amountCents !== selectedImported.amountCents && <p className="mt-1 text-[12px] text-amber-700">Você lançou {formatCents(selectedManual.amountCents)}. Vai ficar o valor do banco.</p>}
-                {selectedManual.side !== selectedImported.side && <p className="mt-1 text-[12px] text-amber-700">Você lançou em {selectedManual.sideLabel}; vai ficar em {selectedImported.sideLabel}, onde o banco registrou.</p>}
+              <div><p className="mb-1 text-xs text-muted">Valor (sempre o do banco)</p><p className="text-base">{money(selectedImported)}</p>
+                {selectedManual.amountCents !== selectedImported.amountCents && <p className="mt-1 text-xs text-amber-700">Você lançou {formatCents(selectedManual.amountCents)}. Vai ficar o valor do banco.</p>}
+                {selectedManual.side !== selectedImported.side && <p className="mt-1 text-xs text-amber-700">Você lançou em {selectedManual.sideLabel}; vai ficar em {selectedImported.sideLabel}, onde o banco registrou.</p>}
               </div>
-              <div><p className="mb-1 text-[12px] text-muted">{selectedImported.kind === "cartao" ? "Data da compra" : "Data"}</p>
+              <div><p className="mb-1 text-xs text-muted">{selectedImported.kind === "cartao" ? "Data da compra" : "Data"}</p>
                 <div className="flex flex-wrap gap-1.5">
                   <button type="button" onClick={() => setFinal((f) => ({ ...f, date: "manual" }))} className={choice(final.date === "manual")}>A sua · {shortDate(selectedManual.date)}</button>
                   <button type="button" onClick={() => setFinal((f) => ({ ...f, date: "banco" }))} className={choice(final.date === "banco")}>Do banco · {shortDate(selectedImported.date)}</button>
                 </div>
               </div>
             </div>
-            <div><p className="mb-1 text-[12px] text-muted">Descrição</p>
+            <div><p className="mb-1 text-xs text-muted">Descrição</p>
               <div className="flex flex-wrap gap-1.5">
                 <button type="button" onClick={() => setFinal((f) => ({ ...f, description: "manual" }))} className={choice(final.description === "manual")}>A sua · {selectedManual.description}</button>
                 <button type="button" onClick={() => setFinal((f) => ({ ...f, description: "banco" }))} className={choice(final.description === "banco")}>Do banco · {selectedImported.description}</button>
@@ -254,7 +254,7 @@ export default function Reconcile(props: {
                   options={[{ value: "", label: "Sem categoria" }, ...pool.flatMap((c) => c.subcategories.map((s) => ({ value: c.id + "::" + s.id, label: s.name, detail: c.name }))).sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))]}
                   onChange={(value) => setFinal((f) => ({ ...f, categoryKey: value }))} />
               </div>
-              {(selectedManual.paidFor || selectedImported.paidFor) && <div><p className="mb-1 text-[12px] text-muted">Pago para</p>
+              {(selectedManual.paidFor || selectedImported.paidFor) && <div><p className="mb-1 text-xs text-muted">Pago para</p>
                 <div className="flex flex-wrap gap-1.5">
                   {selectedManual.paidFor && <button type="button" onClick={() => setFinal((f) => ({ ...f, paidFor: "manual" }))} className={choice(final.paidFor === "manual")}>{selectedManual.paidFor}</button>}
                   {selectedImported.paidFor && selectedImported.paidFor !== selectedManual.paidFor && <button type="button" onClick={() => setFinal((f) => ({ ...f, paidFor: "banco" }))} className={choice(final.paidFor === "banco")}>{selectedImported.paidFor}</button>}
@@ -263,7 +263,7 @@ export default function Reconcile(props: {
               </div>}
             </div>
             <div className="flex justify-end">
-              <button type="button" onClick={confirmManualPair} className="rounded-full bg-primary px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conciliar</button>
+              <button type="button" onClick={confirmManualPair} className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Conciliar</button>
             </div>
           </>}
         </section>
@@ -274,10 +274,10 @@ export default function Reconcile(props: {
         {([["left", "Seus lançamentos", "Lançados por você e ainda sem par no extrato ou na fatura.", left, pickLeft], ["right", "Dos arquivos do banco", "Importados e ainda não conferidos.", right, pickRight]] as const).map(([side, title, hint, items, picked]) => (
           <section key={side} className="surface min-w-0 p-3 md:p-4">
             <div className="px-1 pb-2">
-              <h3 className="text-[15px] font-semibold text-ink">{title} <span className="text-[13px] font-normal text-muted">({items.length})</span></h3>
-              <p className="text-[12px] text-muted">{hint}</p>
+              <h3 className="text-base font-semibold text-ink">{title} <span className="text-sm font-normal text-muted">({items.length})</span></h3>
+              <p className="text-xs text-muted">{hint}</p>
             </div>
-            {items.length === 0 ? <p className="px-1 py-6 text-center text-[13px] text-subtle">Nada aqui neste mês.</p> : (
+            {items.length === 0 ? <p className="px-1 py-6 text-center text-sm text-subtle">Nada aqui neste mês.</p> : (
               <ul className="space-y-1.5">
                 {items.map((item) => (
                   <li key={item.key}>
@@ -292,7 +292,7 @@ export default function Reconcile(props: {
           </section>
         ))}
       </div>
-      <p className="px-1 text-[12px] text-subtle">Para juntar um par que o Moneo não achou, toque em um lançamento de cada lado. O que fica só do lado do banco pode ser conferido direto na tela Lançamentos.</p>
+      <p className="px-1 text-xs text-subtle">Para juntar um par que o Moneo não achou, toque em um lançamento de cada lado. O que fica só do lado do banco pode ser conferido direto na tela Lançamentos.</p>
     </div>
   );
 }

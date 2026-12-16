@@ -19,11 +19,11 @@ export default function MobilePreview({ onClose }: { onClose: () => void }) {
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-[80] flex flex-col items-center justify-center gap-4 bg-[rgba(20,30,48,0.35)] backdrop-blur-[6px]" onClick={onClose} role="dialog" aria-modal="true" aria-label="Pré-visualização do celular">
-      <div className="glass-strong flex items-center gap-2 rounded-full p-1.5 pl-4 text-[13px] text-ink" onClick={(event) => event.stopPropagation()}>
+      <div className="glass-strong flex items-center gap-2 rounded-full p-1.5 pl-4 text-sm text-ink" onClick={(event) => event.stopPropagation()}>
         <span className="font-semibold">Visualização de celular</span>
         <span className="text-muted">· só para olhar, nada é salvo</span>
-        <button type="button" onClick={() => frame.current?.contentWindow?.location.reload()} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-[12px] font-medium">Recarregar</button>
-        <button type="button" onClick={onClose} className="rounded-full bg-primary px-4 py-1.5 text-[12px] font-semibold text-white">Fechar</button>
+        <button type="button" onClick={() => frame.current?.contentWindow?.location.reload()} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium">Recarregar</button>
+        <button type="button" onClick={onClose} className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-white">Fechar</button>
       </div>
       <div onClick={(event) => event.stopPropagation()} style={{ width: (WIDTH + BEZEL * 2) * scale, height: (HEIGHT + BEZEL * 2) * scale }}>
         <div className="origin-top-left rounded-[58px] bg-[#1c2230] shadow-[0_30px_80px_rgba(20,30,48,0.45),inset_0_0_0_2px_rgba(255,255,255,0.08)]" style={{ width: WIDTH + BEZEL * 2, height: HEIGHT + BEZEL * 2, padding: BEZEL, transform: `scale(${scale})` }}>

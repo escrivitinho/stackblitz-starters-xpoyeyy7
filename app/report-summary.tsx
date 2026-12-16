@@ -121,7 +121,7 @@ export default function ReportSummary({ items, year, familyAssumptions = {} }: {
   return <div className="space-y-6">
     <section className="surface p-5 sm:p-6">
       <p className="text-xs font-semibold uppercase tracking-wide text-subtle">{period} de {year}</p>
-      <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-ink">
+      <p className="mt-2 max-w-3xl text-base leading-relaxed text-ink">
         A diferença entre o que entrou e o que você gastou foi de <b className={data.balance >= 0 ? "text-income" : "text-expense"}>{money(data.balance)}</b>, e {data.negative === 0 ? <>nenhum dos {data.n} meses fechou no vermelho.</> : <><b>{data.negative}</b> dos {data.n} meses {data.negative === 1 ? "fechou" : "fecharam"} no vermelho.</>}
         {data.median > 0 && <> Seu salário de sempre, de <b>{money(data.median)}</b>, cobre <b className={data.coverage >= 100 ? "text-income" : "text-expense"}>{data.coverage}%</b> do gasto médio de um mês ({money(data.avgExpense)}).</>}
       </p>

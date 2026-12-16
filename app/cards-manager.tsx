@@ -1,7 +1,7 @@
 "use client";
 
 import { manualInstallments, anticipable, anticipateInstallments, restoreInstallments, originalDate } from "./lib/installments";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { sortCategories } from "./lib/sort-categories";
 import { formatCents } from "./lib/money";
 import type { Category } from "./categories-manager";
@@ -265,16 +265,18 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
       case "amount": return entry.amountCents;
     }
   };
+  // A busca filtra numa prioridade mais baixa e a lista mostra 100 por vez.
+  const deferredCardSearch = useDeferredValue(cardSearch);
   const filtered = entries.filter((entry) => {
     if (focusIds && !focusIds.includes(entry.id)) return false;
     if (cardFilter !== "Todos" && entry.card !== cardFilter) return false;
     if (monthFilter !== "Todos" && !entry.date.startsWith(monthFilter)) return false;
-    if (cardSearch.trim()) {
+    if (deferredCardSearch.trim()) {
       // Busca por descrição, categoria, subcategoria, quem pagou, data (DD/MM) ou valor (ex.: 39,99).
       const category = categories.find(item => item.id === entry.categoryId);
       const subcategory = category?.subcategories.find(item => item.id === entry.subcategoryId);
       const haystack = foldText([entry.description, category?.name, subcategory?.name, entry.paidFor, entry.date.split("-").reverse().join("/"), formatCents(Math.abs(entry.amountCents))].filter(Boolean).join(" "));
-      if (!foldText(cardSearch.trim()).split(/\s+/).every(word => haystack.includes(word))) return false;
+      if (!foldText(deferredCardSearch.trim()).split(/\s+/).every(word => haystack.includes(word))) return false;
     }
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
     const treated = entryIsTreated(entry);
@@ -288,6 +290,9 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
     return kind === "purchase" || (kind === "credit" && entry.creditNature === "refund");
   };
+  const [cardsLimit, setCardsLimit] = useState({ key: "", count: 100 });
+  const cardsKey = [focusIds?.join(","), cardFilter, monthFilter, treatmentFilter, deferredCardSearch, cardSort, cardSortDirection].join("|");
+  const cardsShown = cardsLimit.key === cardsKey ? cardsLimit.count : 100;
   const visibleEligibleIds = filtered.filter(eligibleForBulk).map(entry => entry.id);
   const selectedEligible = entries.filter(entry => selectedEntryIds.includes(entry.id) && eligibleForBulk(entry));
   /** Ações em lote: com aviso "Desfazer" da casca do app quando disponível; senão, aviso local. */
@@ -419,8 +424,8 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
           const cardEntries = entries.filter((entry) => entry.card === card);
           const violet = card === "Nubank Crédito";
           return <button type="button" key={card} onClick={() => { setOpenedCard(card); setOpenedInvoice(null); }} className="surface group p-6 text-left transition hover:shadow-[0_10px_30px_rgba(28,42,66,0.10)]">
-            <p className="flex items-center gap-2.5 text-[14px] font-semibold text-ink"><span aria-hidden="true" className={`h-6 w-9 rounded-[6px] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] ${violet ? "bg-[#820AD1]" : "bg-[#FF7A00]"}`} />{card}<span className="ml-auto text-subtle transition group-hover:translate-x-0.5">›</span></p>
-            <p className="mt-4 text-[26px] font-bold tracking-tight text-ink tabular-nums">{cardEntries.length} <span className="text-[15px] font-medium text-muted">movimentações</span></p>
+            <p className="flex items-center gap-2.5 text-sm font-semibold text-ink"><span aria-hidden="true" className={`h-6 w-9 rounded-[6px] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] ${violet ? "bg-[#820AD1]" : "bg-[#FF7A00]"}`} />{card}<span className="ml-auto text-subtle transition group-hover:translate-x-0.5">›</span></p>
+            <p className="mt-4 text-[26px] font-bold tracking-tight text-ink tabular-nums">{cardEntries.length} <span className="text-base font-medium text-muted">movimentações</span></p>
             <p className="mt-1 text-xs text-subtle">Consultar faturas</p>
           </button>;
         })}
@@ -516,7 +521,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
               </button>
             ))}
           </div>
-          {filtered.map((entry) => {
+          {filtered.slice(0, cardsShown).map((entry) => {
             const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
             const category = expenseCategories.find(item => item.id === entry.categoryId);
             const subcategory = category?.subcategories.find(item => item.id === entry.subcategoryId);
@@ -531,9 +536,9 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
             return <div key={entry.id} onClick={(event) => { if ((event.target as HTMLElement).closest("button, input, select, textarea, label, a, [role=combobox], [role=listbox]")) return; setEditingEntryId(current => current === entry.id ? null : entry.id); }} style={rowStyle} className={`relative cursor-pointer overflow-visible rounded-[16px] border py-3 pl-5 pr-4 transition-shadow hover:shadow-[0_6px_20px_rgba(28,42,66,0.08)] ${editing ? "z-40 ring-1 ring-[#A7BBD6]" : "z-0"}`}>
               {eligibleForBulk(entry) && <label className="mb-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted" onClick={event=>event.stopPropagation()}><input type="checkbox" checked={selectedEntryIds.includes(entry.id)} onChange={event=>{setBulkNotice("");setSelectedEntryIds(current=>event.target.checked?[...current.filter(id=>id!==entry.id),entry.id]:current.filter(id=>id!==entry.id));}} /> Selecionar</label>}
               <div className="grid grid-cols-1 gap-2 lg:grid-cols-[120px_100px_minmax(240px,2fr)_minmax(170px,1.2fr)_130px_130px] lg:gap-3">
-                {kind === "payment" ? <span className="inline-flex h-7 w-fit items-center whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[12px] font-medium text-muted">Pagamento</span>
+                {kind === "payment" ? <span className="inline-flex h-7 w-fit items-center whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-xs font-medium text-muted">Pagamento</span>
                   : <button type="button" disabled={!classified && !entryIsComplete(entry)} onClick={(event) => { event.stopPropagation(); updateEntry(entry.id, { reviewed: !classified }); }} title={classified ? "Reabrir" : entryIsComplete(entry) ? "Marcar como conferido" : "Classifique antes de conferir"}
-                    className={`inline-flex h-7 w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] ${classified ? "bg-[rgba(28,42,66,0.06)] font-medium text-muted" : "bg-amber-100/80 font-semibold text-amber-800"} disabled:cursor-default`}>{!classified && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{classified ? "Conferido" : entryIsComplete(entry) ? "Conferir" : "Sem categoria"}</button>}
+                    className={`inline-flex h-7 w-fit items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs ${classified ? "bg-[rgba(28,42,66,0.06)] font-medium text-muted" : "bg-amber-100/80 font-semibold text-amber-800"} disabled:cursor-default`}>{!classified && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}{classified ? "Conferido" : entryIsComplete(entry) ? "Conferir" : "Sem categoria"}</button>}
                 <span className="text-xs text-muted lg:pt-1">{entry.date.split("-").reverse().join("/")}</span>
                 <button type="button" aria-expanded={editing} aria-label={(editing ? "Fechar edição de " : "Editar ") + entry.description} onClick={() => setEditingEntryId(editing ? null : entry.id)} className="min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink">{entry.description}</button>
                 <span className="min-w-0 whitespace-normal break-words text-xs leading-relaxed text-muted lg:pt-1">{kind === "purchase" ? (category?.name ?? "Não classificada") + (subcategory ? " → " + subcategory.name : "") : kind === "credit" ? (entry.creditNature === "refund" ? "Estorno" + (category ? " · " + category.name + (subcategory ? " → " + subcategory.name : "") : "") : entry.creditNature === "cashback" ? "Cashback / recompensa" : entry.creditNature === "adjustment" ? "Ajuste de fatura" : "Crédito / estorno") : "Pagamento da fatura"}</span>
@@ -569,6 +574,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
               </div>}
             </div>;
           })}
+          {filtered.length > cardsShown && <div className="flex flex-col items-center gap-1 py-4"><button type="button" onClick={() => setCardsLimit({ key: cardsKey, count: cardsShown + 100 })} className="rounded-full border border-line bg-white/80 px-5 py-2.5 text-sm font-semibold text-ink">Mostrar mais 100</button><span className="text-xs text-subtle">Mostrando {cardsShown} de {filtered.length}</span></div>}
           {filtered.length === 0 && <p className="py-5 text-sm text-subtle">Nenhuma movimentação neste filtro.</p>}
         </div>
         <p className="mt-4 text-xs text-subtle">Os registros originais e seus identificadores de importação são preservados.</p>

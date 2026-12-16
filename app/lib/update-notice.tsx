@@ -55,10 +55,10 @@ export default function UpdateNotice() {
   }, []);
   if (!available) return null;
   return (
-    <div role="status" style={{ top: "max(12px, env(safe-area-inset-top))" }} className="glass-strong fixed left-1/2 z-[60] flex w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center gap-3 rounded-full py-2 pl-4 pr-2 text-[13px] text-ink">
+    <div role="status" style={{ top: "max(12px, env(safe-area-inset-top))" }} className="glass-strong fixed left-1/2 z-[60] flex w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center gap-3 rounded-full py-2 pl-4 pr-2 text-sm text-ink">
       <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-primary" />
       <span className="min-w-0 flex-1">Nova versão do MONEO. Atualiza sozinho quando você parar de editar.</span>
-      <button type="button" onClick={() => window.location.reload()} className="shrink-0 rounded-full bg-primary px-4 py-1.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Atualizar agora</button>
+      <button type="button" onClick={() => window.location.reload()} className="shrink-0 rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]">Atualizar agora</button>
     </div>
   );
 }

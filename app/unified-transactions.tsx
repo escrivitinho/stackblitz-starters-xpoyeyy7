@@ -199,28 +199,28 @@ export default function UnifiedTransactions(props: Props) {
     setEditing(null);
   }
 
-  const chip = (active: boolean) => `whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-semibold ${active ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`;
+  const chip = (active: boolean) => `whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-semibold ${active ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`;
 
   return (
     <div className="space-y-4">
       {focus ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-[13px] text-ink">
+        <div className="flex flex-wrap items-center gap-2 rounded-[16px] border border-sky-200/80 bg-sky-50/80 px-3 py-2 text-sm text-ink">
           <span className="min-w-0 flex-1">Do {focus.from === "Orçamento" ? "orçamento" : "relatório"}: <b>{focus.label}</b></span>
-          {props.onBackToReport && <button type="button" onClick={props.onBackToReport} className="rounded-full border border-line bg-white px-3 py-1 text-[12px] font-medium">‹ Voltar ao {focus.from === "Orçamento" ? "orçamento" : "relatório"}</button>}
-          {props.onClearFocus && <button type="button" onClick={props.onClearFocus} className="rounded-full px-3 py-1 text-[12px] font-medium text-muted hover:text-ink">Ver o mês inteiro</button>}
+          {props.onBackToReport && <button type="button" onClick={props.onBackToReport} className="rounded-full border border-line bg-white px-3 py-1 text-xs font-medium">‹ Voltar ao {focus.from === "Orçamento" ? "orçamento" : "relatório"}</button>}
+          {props.onClearFocus && <button type="button" onClick={props.onClearFocus} className="rounded-full px-3 py-1 text-xs font-medium text-muted hover:text-ink">Ver o mês inteiro</button>}
         </div>
       ) : (
         <>
           {/* Mês */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="glass flex items-center gap-1 rounded-full p-1">
-              <button type="button" onClick={() => { setMonth(shiftMonth(currentMonth, -1)); clearSelection(); }} aria-label="Mês anterior" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">‹</button>
-              <span className="min-w-[78px] text-center text-[15px] font-semibold tabular-nums text-ink">{monthLabel(currentMonth)}</span>
-              <button type="button" onClick={() => { setMonth(shiftMonth(currentMonth, 1)); clearSelection(); }} aria-label="Próximo mês" className="rounded-full px-3 py-1.5 text-[15px] font-semibold text-muted hover:text-ink">›</button>
+              <button type="button" onClick={() => { setMonth(shiftMonth(currentMonth, -1)); clearSelection(); }} aria-label="Mês anterior" className="rounded-full px-3 py-1.5 text-base font-semibold text-muted hover:text-ink">‹</button>
+              <span className="min-w-[78px] text-center text-base font-semibold tabular-nums text-ink">{monthLabel(currentMonth)}</span>
+              <button type="button" onClick={() => { setMonth(shiftMonth(currentMonth, 1)); clearSelection(); }} aria-label="Próximo mês" className="rounded-full px-3 py-1.5 text-base font-semibold text-muted hover:text-ink">›</button>
             </div>
             <div className="flex w-full items-center gap-2 sm:w-auto">
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar descrição ou categoria" aria-label="Buscar" className="min-w-0 flex-1 rounded-full border border-line bg-white/80 px-4 py-2 text-sm outline-none sm:w-72 sm:flex-none" />
-              {props.onNew && <button type="button" onClick={props.onNew} className="shrink-0 rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]"><span aria-hidden>+ </span>Novo<span className="hidden sm:inline"> lançamento</span></button>}
+              {props.onNew && <button type="button" onClick={props.onNew} className="shrink-0 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)]"><span aria-hidden>+ </span>Novo<span className="hidden sm:inline"> lançamento</span></button>}
             </div>
           </div>
           {/* Banco e origem */}
@@ -244,8 +244,8 @@ export default function UnifiedTransactions(props: Props) {
               return (
                 <div key={key} className="relative md:hidden">
                   <button type="button" aria-haspopup="menu" aria-expanded={menu === key} onClick={() => setMenu(menu === key ? null : key)}
-                    className={`glass flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium ${active ? "text-ink" : "text-muted"}`}>
-                    {title}{active && <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] text-white">{label}</span>}<span aria-hidden className="text-[10px]">▾</span>
+                    className={`glass flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium ${active ? "text-ink" : "text-muted"}`}>
+                    {title}{active && <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] text-white">{label}</span>}<span aria-hidden className="text-[11px]">▾</span>
                   </button>
                   {menu === key && (
                     <>
@@ -253,7 +253,7 @@ export default function UnifiedTransactions(props: Props) {
                       <div role="menu" aria-label={title} className="glass-strong absolute left-0 top-full z-50 mt-2 min-w-[160px] rounded-[18px] p-1.5">
                         {options.map(([value, text]) => (
                           <button key={value} type="button" role="menuitemradio" aria-checked={current === value} onClick={() => { pick(value); setMenu(null); }}
-                            className={`flex w-full items-center justify-between rounded-full px-3.5 py-2 text-left text-[14px] ${current === value ? "nav-item-active font-semibold text-ink" : "text-muted"}`}>
+                            className={`flex w-full items-center justify-between rounded-full px-3.5 py-2 text-left text-sm ${current === value ? "nav-item-active font-semibold text-ink" : "text-muted"}`}>
                             {text}{current === value && <span aria-hidden>✓</span>}
                           </button>
                         ))}
@@ -268,7 +268,7 @@ export default function UnifiedTransactions(props: Props) {
       )}
 
       {/* Resumo do que está filtrado, numa linha só */}
-      <div className="glass flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[16px] px-3.5 py-2.5 text-[13px] text-muted md:gap-x-4 md:px-4">
+      <div className="glass flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[16px] px-3.5 py-2.5 text-sm text-muted md:gap-x-4 md:px-4">
         <span>Entradas <b className="font-semibold tabular-nums text-income">{formatCents(entradas)}</b></span>
         <span>Saídas <b className="font-semibold tabular-nums text-expense">{formatCents(saidas)}</b></span>
         {pendentes > 0
@@ -280,15 +280,15 @@ export default function UnifiedTransactions(props: Props) {
       {(() => {
         const items: { key: string; text: ReactNode; action: ReactNode }[] = [];
         if (readyToConfirm.length > 0) items.push({ key: "ready", text: <>{readyToConfirm.length} com categoria, só falta conferir</>,
-          action: <button type="button" onClick={() => props.onConfirmMany(readyToConfirm.filter((row) => row.kind === "conta").map((row) => row.id as number), readyToConfirm.filter((row) => row.kind === "cartao").map((row) => row.id as string))} className="rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-white">Conferir todos ({readyToConfirm.length})</button> });
+          action: <button type="button" onClick={() => props.onConfirmMany(readyToConfirm.filter((row) => row.kind === "conta").map((row) => row.id as number), readyToConfirm.filter((row) => row.kind === "cartao").map((row) => row.id as string))} className="rounded-full bg-primary px-3.5 py-1.5 text-sm font-semibold text-white">Conferir todos ({readyToConfirm.length})</button> });
         if (!focus && props.transferSuggestions && props.transferSuggestions.count > 0) items.push({ key: "transfers", text: <>{props.transferSuggestions.count} {props.transferSuggestions.count === 1 ? "possível transferência" : "possíveis transferências"} entre suas contas</>,
-          action: <button type="button" aria-expanded={showTransfers} onClick={() => setShowTransfers((open) => !open)} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 text-[13px] font-semibold text-ink">{showTransfers ? "Fechar" : "Ver"}</button> });
+          action: <button type="button" aria-expanded={showTransfers} onClick={() => setShowTransfers((open) => !open)} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 text-sm font-semibold text-ink">{showTransfers ? "Fechar" : "Ver"}</button> });
         if (!focus && props.importPending && props.importPending.count > 0) items.push({ key: "imports", text: <>{props.importPending.count} {props.importPending.count === 1 ? "importação parece repetida" : "importações parecem repetidas"}</>,
-          action: <button type="button" onClick={props.importPending.onReview} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 text-[13px] font-semibold text-ink">Revisar</button> });
+          action: <button type="button" onClick={props.importPending.onReview} className="rounded-full border border-line bg-white/80 px-3.5 py-1.5 text-sm font-semibold text-ink">Revisar</button> });
         if (!items.length) return null;
         return (
-          <div className="rounded-[16px] border border-amber-200/70 bg-amber-50/70 px-4 py-2 text-[13px] text-ink">
-            <p className="pt-1 text-[12px] font-semibold uppercase tracking-wide text-amber-800">Pendências</p>
+          <div className="rounded-[16px] border border-amber-200/70 bg-amber-50/70 px-4 py-2 text-sm text-ink">
+            <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-amber-800">Pendências</p>
             <ul className="divide-y divide-amber-200/60">
               {items.map((item) => <li key={item.key} className="flex flex-wrap items-center justify-between gap-2 py-2"><span className="min-w-0 flex-1">{item.text}</span>{item.action}</li>)}
             </ul>
@@ -299,7 +299,7 @@ export default function UnifiedTransactions(props: Props) {
 
       {/* Seleção e ações em lote (aparecem com dois ou mais selecionados) */}
       {props.onBulkReview && selectableVisible.length > 1 && (
-        <div className="glass sticky top-2 z-40 flex flex-wrap items-center gap-2 rounded-[16px] px-3 py-2 text-[13px]">
+        <div className="glass sticky top-2 z-40 flex flex-wrap items-center gap-2 rounded-[16px] px-3 py-2 text-sm">
           <label className="flex items-center gap-2 text-muted"><input type="checkbox" checked={allVisibleSelected} onChange={(event) => { setSelected(event.target.checked ? selectableVisible.map((row) => row.key) : []); setBulkOpen(false); }} /> Selecionar visíveis</label>
           {picked.length > 0 && <span className="text-muted">{picked.length} selecionado(s)</span>}
           {picked.length > 1 && <>
@@ -340,38 +340,38 @@ export default function UnifiedTransactions(props: Props) {
                   <div className="min-w-0 flex-1">
                   <div role={row.editable ? "button" : undefined} tabIndex={row.editable ? 0 : undefined} onClick={() => startEdit(row)} onKeyDown={(event) => { if (event.key === "Enter") startEdit(row); }}
                     className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3 md:grid-cols-[52px_minmax(0,1fr)_minmax(0,200px)_auto] md:items-center ${row.editable ? "cursor-pointer hover:bg-white/60" : ""} ${row.internal ? "opacity-70" : ""} rounded-[14px]`}>
-                    <span className="hidden text-[12px] tabular-nums text-muted md:block">{dateLabel(row.date)}</span>
+                    <span className="hidden text-xs tabular-nums text-muted md:block">{dateLabel(row.date)}</span>
                     <div className="min-w-0">
-                      <p className="break-words text-[14px] font-medium leading-snug text-ink">{row.description}</p>
-                      <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted">
+                      <p className="break-words text-sm font-medium leading-snug text-ink">{row.description}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
                         <span className="md:hidden">{dateLabel(row.date)} ·</span>
                         <span className={`inline-flex items-center gap-1 ${row.kind === "cartao" ? "text-[#6b4fa3]" : ""}`}>{row.kind === "cartao" ? "▭" : "◦"} {row.origin}</span>
                         {row.group && <span className="basis-full md:hidden">{row.group + (row.subcategory ? " › " + row.subcategory : "")}</span>}
                       </p>
-                      {!row.isIncome && reimbursed.get(targetKey(row)) ? <p className="mt-0.5 text-[12px] text-income">Reembolsado {formatCents(reimbursed.get(targetKey(row))!)} · seu custo {formatCents(Math.max(0, -row.signedCents - reimbursed.get(targetKey(row))!))}</p> : null}
-                      {row.reimbursesId && expenseByKey.get(row.reimbursesId) ? <p className="mt-0.5 text-[12px] text-muted">Reembolso de {expenseByKey.get(row.reimbursesId)!.description} ({dateLabel(expenseByKey.get(row.reimbursesId)!.date)})</p> : null}
+                      {!row.isIncome && reimbursed.get(targetKey(row)) ? <p className="mt-0.5 text-xs text-income">Reembolsado {formatCents(reimbursed.get(targetKey(row))!)} · seu custo {formatCents(Math.max(0, -row.signedCents - reimbursed.get(targetKey(row))!))}</p> : null}
+                      {row.reimbursesId && expenseByKey.get(row.reimbursesId) ? <p className="mt-0.5 text-xs text-muted">Reembolso de {expenseByKey.get(row.reimbursesId)!.description} ({dateLabel(expenseByKey.get(row.reimbursesId)!.date)})</p> : null}
                     </div>
-                    <span className="hidden min-w-0 truncate text-[12px] text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : <span className="text-subtle">—</span>}</span>
+                    <span className="hidden min-w-0 truncate text-xs text-muted md:block">{row.group ? row.group + (row.subcategory ? " › " + row.subcategory : "") : <span className="text-subtle">—</span>}</span>
                     <div className="flex flex-col items-end gap-1">
-                      <span className={`whitespace-nowrap text-[14px] font-semibold tabular-nums ${row.signedCents > 0 ? "text-income" : "text-expense"}`}>{row.signedCents > 0 ? "+" : "−"}{formatCents(Math.abs(row.signedCents))}</span>
+                      <span className={`whitespace-nowrap text-sm font-semibold tabular-nums ${row.signedCents > 0 ? "text-income" : "text-expense"}`}>{row.signedCents > 0 ? "+" : "−"}{formatCents(Math.abs(row.signedCents))}</span>
                       {row.kind === "conta" && !row.internal ? (
                         <button type="button" onClick={(event) => { event.stopPropagation(); props.onToggleLock(row.id as number, row.status !== "concluido"); }} title={row.status === "concluido" ? "Reabrir" : "Conferir sem mudar a categoria"}
-                          className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
+                          className={`relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs md:h-6 md:px-2 md:text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
                       ) : row.kind === "cartao" && !row.internal && (row.complete || row.status === "concluido") ? (
                         <button type="button" onClick={(event) => { event.stopPropagation(); props.onToggleCardReview(row.id as string, row.status !== "concluido"); }} title={row.status === "concluido" ? "Reabrir" : "Conferir sem mudar a categoria"}
-                          className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
+                          className={`relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs md:h-6 md:px-2 md:text-[11px] ${row.status === "concluido" ? "bg-[rgba(28,42,66,0.06)] text-muted" : "bg-amber-100/80 font-semibold text-amber-800"}`}>{row.statusLabel}</button>
                       ) : (
-                        <span className={`inline-flex h-6 items-center rounded-full px-2 text-[11px] ${row.status === "a-tratar" ? "bg-amber-100/80 font-semibold text-amber-800" : "bg-[rgba(28,42,66,0.06)] text-muted"}`}>{row.statusLabel}</span>
+                        <span className={`inline-flex h-8 items-center rounded-full px-3 text-xs md:h-6 md:px-2 md:text-[11px] ${row.status === "a-tratar" ? "bg-amber-100/80 font-semibold text-amber-800" : "bg-[rgba(28,42,66,0.06)] text-muted"}`}>{row.statusLabel}</span>
                       )}
                     </div>
                   </div>
                   {open && (
                     <div className="space-y-3 px-3 pb-4" onClick={(event) => event.stopPropagation()}>
                       {row.kind === "conta" && row.isIncome && (
-                        <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
+                        <div className="flex gap-1.5">{[["Receita", false], ["Reembolso (abate uma despesa)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
                       )}
                       {row.kind === "conta" && !row.isIncome && (
-                        <div className="flex gap-1.5">{[["Despesa", false], ["Repasse (abate uma receita)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-[12px] font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
+                        <div className="flex gap-1.5">{[["Despesa", false], ["Repasse (abate uma receita)", true]].map(([label, value]) => <button key={String(label)} type="button" onClick={() => setDraft({ categoryId: "", subcategoryId: "", reimbursement: value as boolean, reimbursesId: "" })} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${draft.reimbursement === value ? "border-primary bg-primary text-white" : "border-line bg-white text-muted"}`}>{label}</button>)}</div>
                       )}
                       {row.kind === "conta" && row.isIncome && draft.reimbursement && (() => {
                         // Despesas dos 90 dias anteriores (e até 3 dias depois), da mais recente para a mais antiga.
@@ -397,12 +397,12 @@ export default function UnifiedTransactions(props: Props) {
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1">
-                          <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-[12px] font-medium text-muted hover:text-ink">Editor completo ›</button>
-                          {row.kind === "conta" && props.onDelete && <button type="button" onClick={() => { setEditing(null); props.onDelete!(row.id as number); }} className="rounded-full px-3 py-1.5 text-[12px] font-medium text-expense hover:bg-expense/10">Excluir</button>}
+                          <button type="button" onClick={() => props.onOpenFull(row.kind, row.id)} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink">Editor completo ›</button>
+                          {row.kind === "conta" && props.onDelete && <button type="button" onClick={() => { setEditing(null); props.onDelete!(row.id as number); }} className="rounded-full px-3 py-1.5 text-xs font-medium text-expense hover:bg-expense/10">Excluir</button>}
                         </div>
                         <div className="flex gap-2">
-                          <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-line bg-white px-4 py-2 text-[13px] font-medium">Cancelar</button>
-                          <button type="button" disabled={!draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{row.kind === "conta" ? "Salvar e conferir" : "Salvar e conferir"}</button>
+                          <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-line bg-white px-4 py-2 text-sm font-medium">Cancelar</button>
+                          <button type="button" disabled={!draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{row.kind === "conta" ? "Salvar e conferir" : "Salvar e conferir"}</button>
                         </div>
                       </div>
                     </div>
