@@ -334,7 +334,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
   }
   if (importOnly) return <div className="space-y-5">      <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Importar fatura de cartão (CSV Nubank)</h3>
-        <p className="mt-2 text-sm text-subtle">Importação manual alternativa: selecione uma fatura CSV do Nubank, revise a prévia e confirme. A leitura de faturas diretamente do Drive será integrada nesta central.</p>
+        <p className="mt-2 text-sm text-subtle">Alternativa com prévia: selecione uma fatura CSV do Nubank, confira as compras e só então confirme.</p>
         <label className="mt-5 inline-flex cursor-pointer rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
           Selecionar CSV
           <input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { void loadFile(event.target.files?.[0]); event.target.value = ""; }} />
@@ -457,7 +457,7 @@ export default function CardsManager({ entries, onChange, onUndoableChange, cate
       {importOnly && <>
       <section className="surface p-6">
         <h3 className="text-lg font-semibold text-ink">Importar fatura de cartão (CSV Nubank)</h3>
-        <p className="mt-2 text-sm text-subtle">Importação manual alternativa: selecione uma fatura CSV do Nubank, revise a prévia e confirme. A leitura de faturas diretamente do Drive será integrada nesta central.</p>
+        <p className="mt-2 text-sm text-subtle">Alternativa com prévia: selecione uma fatura CSV do Nubank, confira as compras e só então confirme.</p>
         <label className="mt-5 inline-flex cursor-pointer rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
           Selecionar CSV
           <input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { void loadFile(event.target.files?.[0]); event.target.value = ""; }} />

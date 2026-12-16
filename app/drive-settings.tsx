@@ -54,6 +54,8 @@ type Summary = {
   cardNew: number;
   cardExisting: number;
   problems: string[];
+  /** Nomes dos arquivos enviados à mão (vazio na varredura do Drive). */
+  sent?: string[];
 };
 
 class DriveAuthError extends Error {}
@@ -95,9 +97,21 @@ async function downloadText(token: string, file: DriveFile): Promise<string> {
   if (!response.ok) throw new Error("falha na leitura (HTTP " + response.status + ")");
   const buffer = await response.arrayBuffer();
   if (buffer.byteLength > MAX_FILE_BYTES) throw new Error("arquivo acima de 5 MB");
+  return decodeText(buffer);
+}
+
+/** Bancos brasileiros gravam OFX e CSV ora em UTF-8, ora em Windows-1252. */
+function decodeText(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   const utf8 = new TextDecoder("utf-8").decode(bytes);
-  return utf8.includes("�") ? new TextDecoder("windows-1252").decode(bytes) : utf8;
+  return utf8.includes("\uFFFD") ? new TextDecoder("windows-1252").decode(bytes) : utf8;
+}
+
+/** Código do banco (BANKID) no OFX para o nome da conta no MONEO. */
+const OFX_BANK_CODES: Record<number, string> = { 104: "CAIXA", 77: "INTER", 260: "NUBANK" };
+function ofxBankName(raw: string) {
+  const code = raw.match(/<BANKID>\s*(\d+)/i)?.[1];
+  return code ? OFX_BANK_CODES[Number(code)] : undefined;
 }
 
 type OfxEntry = { date: string; description: string; amount: number; fitid: string };
@@ -150,6 +164,8 @@ export default function DriveSettings(props: Props) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const token = useRef<{ value: string; expiresAt: number } | null>(null);
   const [connected, setConnected] = useState(false);
+  const [summarySource, setSummarySource] = useState<"drive" | "files">("drive");
+  const [ofxAccountId, setOfxAccountId] = useState<number | "">("");
 
   // A autorização do Google vale cerca de 1 hora. Guardada só nesta aba (sessionStorage), sobrevive a recarregar a página.
   useEffect(() => {
@@ -180,6 +196,7 @@ export default function DriveSettings(props: Props) {
   function start(dryRun: boolean) {
     if (running) return;
     setError("");
+    setSummarySource("drive");
     const current = token.current;
     if (current && current.expiresAt > Date.now() + 60_000) { void run(current.value, dryRun); return; }
     if (!window.google?.accounts.oauth2) { setError("Autenticação Google indisponível. Recarregue a página."); return; }
@@ -321,6 +338,64 @@ export default function DriveSettings(props: Props) {
     }
   }
 
+  /** Lançamentos de um OFX de conta. Lança erro se o arquivo não for OFX ou vier lido pela metade. */
+  function stageOfx(raw: string, accountId: number, isCaixa: boolean, known: ReturnType<typeof buildKnown>, categories: Category[], result: Summary, staged: Transaction[], pending: Transaction[], label: string) {
+    const { dismissed, knownIds, knownDetails, detailKey } = known;
+    const account = { id: accountId };
+    const fallbackCategory = (type: "income" | "expense") => categories.find((item) => item.type === type && item.name === "Outros") || categories.find((item) => item.type === type);
+    if (!/<OFX>/i.test(raw)) throw new Error("não parece ser um OFX válido");
+    const entries = parseOfx(raw);
+    const blockCount = (raw.match(/<STMTTRN\b/gi) || []).length;
+    if (blockCount === 0) { result.emptyFiles.push(label); return; }
+    // Arquivo lido pela metade não entra: melhor nada do que um extrato incompleto.
+    if (entries.length !== blockCount) throw new Error("leitura incompleta (" + entries.length + " de " + blockCount + " movimentações)");
+    const occurrences = new Map<string, number>();
+    const caixaOccurrences = new Map<string, number>();
+    for (const original of entries) {
+      const type = original.amount >= 0 ? "income" : "expense";
+      const amountCents = Math.round(Math.abs(original.amount) * 100);
+      let entry = original;
+      if (isCaixa && original.fitid) {
+        const base = original.date + "|" + original.fitid + "|" + amountCents;
+        const occurrence = (caixaOccurrences.get(base) ?? 0) + 1;
+        caixaOccurrences.set(base, occurrence);
+        entry = { ...original, fitid: caixaImportId(original.date, original.fitid, amountCents, occurrence) };
+      }
+      const details = detailKey(account.id, entry.date, type, amountCents, entry.description);
+      let key: string;
+      if (entry.fitid) key = ofxImportKey(account.id, entry.fitid);
+      else {
+        const occurrence = (occurrences.get(details) ?? 0) + 1;
+        occurrences.set(details, occurrence);
+        key = "ofx-sem-id:" + details + "|" + occurrence;
+      }
+      if (dismissed.has(key)) { result.ofxDismissed++; continue; }
+      if (knownIds.has(key)) { result.ofxExisting++; continue; }
+      const category = fallbackCategory(type);
+      const draft: Transaction = {
+        id: 0, date: entry.date, type, accountId: account.id, amountCents, description: entry.description,
+        group: category?.name || "Outros", subcategory: category?.subcategories[0]?.name || "Outros",
+        categoryId: category?.id, subcategoryId: category?.subcategories[0]?.id,
+        source: "ofx", externalId: entry.fitid || undefined, importHash: key,
+      };
+      // Sem identificador do banco, ou igual a algo já lançado: vai para Pendentes verificação, nunca direto.
+      if (!entry.fitid || knownDetails.has(details)) { pending.push(draft); result.ofxPending++; }
+      else { staged.push(draft); result.ofxNew++; }
+      knownIds.add(key);
+      knownDetails.add(details);
+    }
+  }
+
+  /** Compras de uma fatura CSV do Nubank que ainda não estão no MONEO. */
+  function stageNubankCsv(text: string, knownCards: Set<string>, dismissed: Set<string>, result: Summary, cardAdditions: CardEntry[]) {
+    for (const item of parseNubankCsv(text)) {
+      if (knownCards.has(item.importKey) || dismissed.has(item.importKey)) { result.cardExisting++; continue; }
+      knownCards.add(item.importKey);
+      cardAdditions.push({ ...item, id: crypto.randomUUID() });
+      result.cardNew++;
+    }
+  }
+
   function applyImport(staged: Transaction[], pending: Transaction[], cardAdditions: CardEntry[]) {
     // Tudo é aplicado só no fim, de uma vez: uma falha no meio não deixa importação pela metade.
     const current = latest.current;
@@ -330,23 +405,54 @@ export default function DriveSettings(props: Props) {
     if (cardAdditions.length) current.onCardImport(cardAdditions);
   }
 
-  /** Envio manual do PDF da Caixa (útil quando o extrato foi salvo pelo celular). */
-  async function importCaixaPdfFile(file: File | undefined) {
-    if (!file || running) return;
-    setRunning(true); setSummary(null); setError(""); setProgress("Lendo " + file.name + "…");
+  /**
+   * Envio direto de arquivos do banco, pensado para o celular: OFX de conta, PDF do extrato da Caixa e CSV da fatura Nubank.
+   * Usa as mesmas chaves da varredura do Drive, então reenviar o mesmo período só traz o que for novo.
+   */
+  async function importFiles(list: FileList | null) {
+    const files = Array.from(list ?? []);
+    if (!files.length || running) return;
+    setRunning(true); setSummary(null); setSummarySource("files"); setError("");
     try {
-      if (file.size > MAX_FILE_BYTES) throw new Error("O arquivo excede 5 MB.");
       const data = latest.current;
       const known = buildKnown(data);
-      if (known.caixaAccountId === undefined) throw new Error("Nenhuma conta chamada Caixa no MONEO.");
-      const parsed = parseCaixaAppPdf(await extractPdfItems(await file.arrayBuffer()));
-      const result: Summary = { dryRun: false, years: [], missingFolders: [], files: [], ofxNew: 0, ofxExisting: 0, ofxPending: 0, ofxDismissed: 0, emptyFiles: [], cardNew: 0, cardExisting: 0, problems: [] };
-      const staged: Transaction[] = [], pending: Transaction[] = [];
-      stageCaixaPdf(parsed, known.caixaAccountId, known, data.categories, result, staged, pending);
-      applyImport(staged, pending, []);
+      const knownCards = new Set(data.cardEntries.map((entry) => entry.importKey));
+      const result: Summary = { dryRun: false, years: [], missingFolders: [], files: [], ofxNew: 0, ofxExisting: 0, ofxPending: 0, ofxDismissed: 0, emptyFiles: [], cardNew: 0, cardExisting: 0, problems: [], sent: files.map((file) => file.name) };
+      const staged: Transaction[] = [], pending: Transaction[] = [], cardAdditions: CardEntry[] = [];
+      const findAccount = (bank: string) => data.accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === bank);
+      for (let index = 0; index < files.length; index++) {
+        const file = files[index];
+        setProgress("Lendo " + (index + 1) + " de " + files.length + ": " + file.name);
+        try {
+          if (file.size > MAX_FILE_BYTES) throw new Error("arquivo acima de 5 MB");
+          const extension = file.name.toLowerCase().split(".").pop();
+          const buffer = await file.arrayBuffer();
+          if (extension === "pdf") {
+            const account = findAccount("CAIXA");
+            if (!account) throw new Error("nenhuma conta chamada Caixa no MONEO");
+            stageCaixaPdf(parseCaixaAppPdf(await extractPdfItems(buffer)), account.id, known, data.categories, result, staged, pending);
+            continue;
+          }
+          const text = decodeText(buffer);
+          if (/<OFX>/i.test(text)) {
+            if (/<CCSTMTRS>/i.test(text)) throw new Error("fatura de cartão em OFX ainda não é aceita; envie o CSV da fatura do Nubank");
+            const chosen = ofxAccountId === "" ? undefined : data.accounts.find((item) => item.id === ofxAccountId);
+            const bank = ofxBankName(text);
+            const account = chosen ?? (bank ? findAccount(bank) : undefined);
+            if (!account) throw new Error(bank ? "nenhuma conta chamada " + bank + " no MONEO; escolha a conta no campo ao lado" : "não deu para saber de que banco é; escolha a conta no campo ao lado e envie de novo");
+            stageOfx(text, account.id, account.name.toLocaleUpperCase("pt-BR") === "CAIXA", known, data.categories, result, staged, pending, file.name);
+            continue;
+          }
+          if (extension === "csv") { stageNubankCsv(text, knownCards, known.dismissed, result, cardAdditions); continue; }
+          throw new Error("formato não reconhecido; envie OFX, CSV do Nubank ou PDF da Caixa");
+        } catch (cause) {
+          result.problems.push(file.name + ": " + (cause instanceof Error ? cause.message : "erro de leitura"));
+        }
+      }
+      applyImport(staged, pending, cardAdditions);
       setSummary(result);
     } catch (cause) {
-      setError("Não foi possível importar o PDF: " + (cause instanceof Error ? cause.message : "erro de leitura") + ". Nada foi importado.");
+      setError("Não foi possível importar: " + (cause instanceof Error ? cause.message : "erro de leitura") + ". Nada foi importado.");
     } finally {
       setRunning(false); setProgress("");
     }
@@ -355,6 +461,7 @@ export default function DriveSettings(props: Props) {
   async function run(accessToken: string, dryRun: boolean) {
     setRunning(true);
     setSummary(null);
+    setSummarySource("drive");
     setError("");
     try {
       setProgress("Localizando pastas no Drive…");
@@ -362,9 +469,9 @@ export default function DriveSettings(props: Props) {
       const data = latest.current;
       const result: Summary = { dryRun, years: found.years, missingFolders: found.missing, files: found.files, ofxNew: 0, ofxExisting: 0, ofxPending: 0, ofxDismissed: 0, emptyFiles: [], cardNew: 0, cardExisting: 0, problems: [] };
 
-      const { dismissed, caixaAccountId, knownIds, knownDetails, detailKey } = buildKnown(data);
+      const known = buildKnown(data);
+      const { dismissed, caixaAccountId, knownIds, knownDetails, detailKey } = known;
       const { accounts, categories } = data;
-      const fallbackCategory = (type: "income" | "expense") => categories.find((item) => item.type === type && item.name === "Outros") || categories.find((item) => item.type === type);
       const staged: Transaction[] = [];
       const pending: Transaction[] = [];
 
@@ -375,48 +482,7 @@ export default function DriveSettings(props: Props) {
         const account = accounts.find((item) => item.name.toLocaleUpperCase("pt-BR") === file.bank);
         if (!account) { result.problems.push(file.path + " / " + file.name + ": nenhuma conta chamada " + file.bank + " no MONEO"); continue; }
         try {
-          const raw = await downloadText(accessToken, file);
-          if (!/<OFX>/i.test(raw)) throw new Error("não parece ser um OFX válido");
-          const entries = parseOfx(raw);
-          const blockCount = (raw.match(/<STMTTRN\b/gi) || []).length;
-          if (blockCount === 0) { result.emptyFiles.push(file.path + " / " + file.name); continue; }
-          // Arquivo lido pela metade não entra: melhor nada do que um extrato incompleto.
-          if (entries.length !== blockCount) throw new Error("leitura incompleta (" + entries.length + " de " + blockCount + " movimentações)");
-          const occurrences = new Map<string, number>();
-          const caixaOccurrences = new Map<string, number>();
-          for (const original of entries) {
-            const type = original.amount >= 0 ? "income" : "expense";
-            const amountCents = Math.round(Math.abs(original.amount) * 100);
-            let entry = original;
-            if (file.bank === "CAIXA" && original.fitid) {
-              const base = original.date + "|" + original.fitid + "|" + amountCents;
-              const occurrence = (caixaOccurrences.get(base) ?? 0) + 1;
-              caixaOccurrences.set(base, occurrence);
-              entry = { ...original, fitid: caixaImportId(original.date, original.fitid, amountCents, occurrence) };
-            }
-            const details = detailKey(account.id, entry.date, type, amountCents, entry.description);
-            let key: string;
-            if (entry.fitid) key = ofxImportKey(account.id, entry.fitid);
-            else {
-              const occurrence = (occurrences.get(details) ?? 0) + 1;
-              occurrences.set(details, occurrence);
-              key = "ofx-sem-id:" + details + "|" + occurrence;
-            }
-            if (dismissed.has(key)) { result.ofxDismissed++; continue; }
-            if (knownIds.has(key)) { result.ofxExisting++; continue; }
-            const category = fallbackCategory(type);
-            const draft: Transaction = {
-              id: 0, date: entry.date, type, accountId: account.id, amountCents, description: entry.description,
-              group: category?.name || "Outros", subcategory: category?.subcategories[0]?.name || "Outros",
-              categoryId: category?.id, subcategoryId: category?.subcategories[0]?.id,
-              source: "ofx", externalId: entry.fitid || undefined, importHash: key,
-            };
-            // Sem identificador do banco, ou igual a algo já lançado: vai para Pendentes verificação, nunca direto.
-            if (!entry.fitid || knownDetails.has(details)) { pending.push(draft); result.ofxPending++; }
-            else { staged.push(draft); result.ofxNew++; }
-            knownIds.add(key);
-            knownDetails.add(details);
-          }
+          stageOfx(await downloadText(accessToken, file), account.id, file.bank === "CAIXA", known, categories, result, staged, pending, file.path + " / " + file.name);
         } catch (cause) {
           if (cause instanceof DriveAuthError) throw cause;
           result.problems.push(file.path + " / " + file.name + ": " + (cause instanceof Error ? cause.message : "erro de leitura"));
@@ -446,12 +512,7 @@ export default function DriveSettings(props: Props) {
         setProgress("Lendo fatura " + (index + 1) + " de " + csvFiles.length + ": " + file.name);
         if (!/^nubank[_ -]/i.test(file.name)) { result.problems.push(file.path + " / " + file.name + ": por enquanto só faturas CSV do Nubank são reconhecidas"); continue; }
         try {
-          for (const item of parseNubankCsv(await downloadText(accessToken, file))) {
-            if (knownCards.has(item.importKey) || dismissed.has(item.importKey)) { result.cardExisting++; continue; }
-            knownCards.add(item.importKey);
-            cardAdditions.push({ ...item, id: crypto.randomUUID() });
-            result.cardNew++;
-          }
+          stageNubankCsv(await downloadText(accessToken, file), knownCards, dismissed, result, cardAdditions);
         } catch (cause) {
           if (cause instanceof DriveAuthError) throw cause;
           result.problems.push(file.path + " / " + file.name + ": " + (cause instanceof Error ? cause.message : "erro de leitura"));
@@ -471,7 +532,47 @@ export default function DriveSettings(props: Props) {
 
   const s = summary;
   const nothingNew = s && s.ofxNew + s.ofxPending + s.cardNew === 0;
+  const status = <>
+    {progress && <p role="status" className="mt-3 text-sm text-muted">{progress}</p>}
+    {error && <p role="alert" className="mt-3 text-sm text-rose-600">{error}</p>}
+    {s && <div className="mt-4 rounded-2xl border border-line bg-white/90 p-4 text-sm text-ink">
+      <p className="font-semibold">{s.dryRun ? "Verificação concluída (nada foi importado)" : nothingNew ? "Tudo em dia: nenhuma movimentação nova" : "Importação concluída"}</p>
+      {s.sent ? <p className="mt-1 break-words text-xs text-subtle">{s.sent.length === 1 ? s.sent[0] : s.sent.length + " arquivos enviados"}</p>
+        : <p className="mt-1 text-xs text-subtle">Anos varridos: {s.years.join(", ")} · {s.files.length} arquivos encontrados</p>}
+      <ul className="mt-3 space-y-1">
+        <li>Extratos: <b>{s.ofxNew}</b> {s.dryRun ? "a importar" : "importadas"} · {s.ofxExisting} já estavam no MONEO · <b>{s.ofxPending}</b> {s.dryRun ? "iriam" : "foram"} para Pendentes verificação{s.ofxDismissed ? " · " + s.ofxDismissed + " descartadas por você antes (ignoradas)" : ""}</li>
+        <li>Faturas: <b>{s.cardNew}</b> {s.dryRun ? "a importar" : "importadas"} · {s.cardExisting} já estavam no MONEO</li>
+        {s.emptyFiles.length > 0 && <li className="text-xs text-subtle">{s.emptyFiles.length} extratos sem movimentações</li>}
+      </ul>
+      {!s.dryRun && s.ofxNew + s.cardNew > 0 && <p className="mt-2 text-xs text-muted">As novas movimentações já foram classificadas pelas suas regras quando possível. Revise as demais em Lançamentos.</p>}
+      {s.missingFolders.length > 0 && <div className="mt-3 text-xs text-amber-800"><p className="font-semibold">Pastas não encontradas (ignoradas):</p><ul className="mt-1 list-disc pl-5">{s.missingFolders.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+      {s.problems.length > 0 && <div className="mt-3 text-xs text-amber-800"><p className="font-semibold">Arquivos não processados:</p><ul className="mt-1 list-disc pl-5">{s.problems.map((item, index) => <li key={index} className="break-words">{item}</li>)}</ul></div>}
+      {s.files.length > 0 && <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer font-medium text-muted">Ver arquivos encontrados</summary>
+        <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">{s.files.map((file) => <li key={file.id} className="break-words">{file.path} / <span className="font-medium text-ink">{file.name}</span>{file.modifiedTime ? " · " + new Date(file.modifiedTime).toLocaleDateString("pt-BR") : ""}</li>)}</ul>
+      </details>}
+    </div>}
+  </>;
   return (
+    <>
+    <section className="mt-5 surface p-6">
+      <h2 className="text-xl font-semibold text-ink">Enviar arquivos do banco</h2>
+      <p className="mt-2 max-w-2xl text-sm text-subtle">Funciona pelo celular: baixe o extrato ou a fatura no app do banco e envie aqui, quantas vezes quiser durante o mês. O que já está no MONEO é ignorado, então reenviar o mesmo período só traz o que for novo.</p>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <label className={`rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white ${running ? "pointer-events-none opacity-50" : "cursor-pointer"}`}>
+          {running && summarySource === "files" ? "Importando…" : "Escolher arquivos"}
+          <input type="file" multiple accept=".ofx,.csv,.pdf,application/pdf,text/csv,application/x-ofx,application/vnd.intu.qfx" className="sr-only" disabled={running} onChange={(event) => { const list = event.currentTarget.files; void importFiles(list).finally(() => { event.target.value = ""; }); }} />
+        </label>
+        <label className="flex flex-wrap items-center gap-2 text-sm text-muted">
+          <span className="whitespace-nowrap">Conta do OFX</span>
+          <select value={ofxAccountId} onChange={(event) => setOfxAccountId(event.target.value === "" ? "" : Number(event.target.value))} className="rounded-full border border-line bg-white/80 px-4 py-2.5 text-sm text-ink">
+            <option value="">Reconhecer pelo arquivo</option>
+            {props.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+          </select>
+        </label>
+      </div>
+      <p className="mt-2 text-xs text-subtle">Aceita OFX de conta (Caixa, Inter e Nubank são reconhecidos sozinhos; de outro banco, escolha a conta), PDF do extrato da Caixa (Extrato por Período) e CSV da fatura do Nubank. Movimentações sem identificador do banco ou iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>
+      {summarySource === "files" && status}
+    </section>
     <section className="mt-5 surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -481,31 +582,12 @@ export default function DriveSettings(props: Props) {
         {connected && <button type="button" onClick={disconnect} className="text-xs font-medium text-muted">Desconectar Drive</button>}
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button type="button" disabled={!sdkReady || running} onClick={() => start(false)} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{running ? "Importando…" : "Importar do Drive"}</button>
+        <button type="button" disabled={!sdkReady || running} onClick={() => start(false)} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{running && summarySource === "drive" ? "Importando…" : "Importar do Drive"}</button>
         <button type="button" disabled={!sdkReady || running} onClick={() => start(true)} className="rounded-full border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink disabled:opacity-50">Só verificar, sem importar</button>
-        <label className={`rounded-full border border-line bg-white/80 px-5 py-3 text-sm font-medium text-ink ${running ? "pointer-events-none opacity-50" : "cursor-pointer"}`}>
-          Enviar PDF da Caixa
-          <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={running} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void importCaixaPdfFile(file); }} />
-        </label>
       </div>
-      <p className="mt-2 text-xs text-subtle">Na pasta da Caixa, além do OFX, vale o extrato em PDF do aplicativo (Extrato por Período), que traz o nome das pessoas nos Pix. A permissão do Google é só de leitura. Movimentações sem identificador do banco ou iguais a algo já lançado vão para Pendentes verificação. O que você descartou ou excluiu não volta.</p>
-      {progress && <p role="status" className="mt-3 text-sm text-muted">{progress}</p>}
-      {error && <p role="alert" className="mt-3 text-sm text-rose-600">{error}</p>}
-      {s && <div className="mt-4 rounded-2xl border border-line bg-white/90 p-4 text-sm text-ink">
-        <p className="font-semibold">{s.dryRun ? "Verificação concluída (nada foi importado)" : nothingNew ? "Tudo em dia: nenhuma movimentação nova" : "Importação concluída"}</p>
-        <p className="mt-1 text-xs text-subtle">Anos varridos: {s.years.join(", ")} · {s.files.length} arquivos encontrados</p>
-        <ul className="mt-3 space-y-1">
-          <li>Extratos: <b>{s.ofxNew}</b> {s.dryRun ? "a importar" : "importadas"} · {s.ofxExisting} já estavam no MONEO · <b>{s.ofxPending}</b> {s.dryRun ? "iriam" : "foram"} para Pendentes verificação{s.ofxDismissed ? " · " + s.ofxDismissed + " descartadas por você antes (ignoradas)" : ""}</li>
-          <li>Faturas: <b>{s.cardNew}</b> {s.dryRun ? "a importar" : "importadas"} · {s.cardExisting} já estavam no MONEO</li>
-          {s.emptyFiles.length > 0 && <li className="text-xs text-subtle">{s.emptyFiles.length} extratos sem movimentações</li>}
-        </ul>
-        {!s.dryRun && s.ofxNew + s.cardNew > 0 && <p className="mt-2 text-xs text-muted">As novas movimentações já foram classificadas pelas suas regras quando possível. Revise as demais em Lançamentos.</p>}
-        {s.missingFolders.length > 0 && <div className="mt-3 text-xs text-amber-800"><p className="font-semibold">Pastas não encontradas (ignoradas):</p><ul className="mt-1 list-disc pl-5">{s.missingFolders.map((item) => <li key={item}>{item}</li>)}</ul></div>}
-        {s.problems.length > 0 && <div className="mt-3 text-xs text-amber-800"><p className="font-semibold">Arquivos não processados:</p><ul className="mt-1 list-disc pl-5">{s.problems.map((item, index) => <li key={index} className="break-words">{item}</li>)}</ul></div>}
-        <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer font-medium text-muted">Ver arquivos encontrados</summary>
-          <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">{s.files.map((file) => <li key={file.id} className="break-words">{file.path} / <span className="font-medium text-ink">{file.name}</span>{file.modifiedTime ? " · " + new Date(file.modifiedTime).toLocaleDateString("pt-BR") : ""}</li>)}</ul>
-        </details>
-      </div>}
+      <p className="mt-2 text-xs text-subtle">Na pasta da Caixa, além do OFX, vale o extrato em PDF do aplicativo (Extrato por Período), que traz o nome das pessoas nos Pix. A permissão do Google é só de leitura.</p>
+      {summarySource === "drive" && status}
     </section>
+    </>
   );
 }
