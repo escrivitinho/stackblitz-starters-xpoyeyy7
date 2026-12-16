@@ -21,6 +21,10 @@ export type ReconcileItem = {
   side: string; sideLabel: string;
   /** Bancos para o filtro; a transferência aparece nos dois. */
   banks: string[];
+  /** Seu lançamento marcado como ignorado (não conta nos relatórios, então não pesa no aviso de duplicata). */
+  ignored?: boolean;
+  /** Do banco e já conferido: aparece só porque repete um lançamento seu. */
+  settled?: boolean;
   /** Transferência do banco já em pares (saída numa conta, entrada na outra): ids das duas movimentações. */
   transferIds?: number[];
   categoryId?: string; subcategoryId?: string; paidFor?: string;
@@ -78,8 +82,76 @@ function isCandidate(manual: ReconcileItem, imported: ReconcileItem) {
   return dayDiff(manual.date, imported.date) <= 45 || (manual.purchaseDate !== undefined && dayDiff(manual.purchaseDate, imported.date) <= 5);
 }
 
+/**
+ * Seus lançamentos manuais e os do banco que podem ser o mesmo. Os do banco já conferidos só aparecem
+ * quando repetem um manual, para que conferir antes de conciliar não esconda a duplicata.
+ */
+export function buildReconcileItems(transactions: Transaction[], cardEntries: CardEntry[], accounts: Account[], lockedTransactionIds: number[]) {
+  const manualItems: ReconcileItem[] = [], importedItems: ReconcileItem[] = [], settledItems: ReconcileItem[] = [];
+  const accountName = (id: number) => accounts.find((item) => item.id === id)?.name;
+  const transferItem = (key: string, id: number, date: string, description: string, amountCents: number, from: number, to: number, transferIds?: number[]): ReconcileItem | null => {
+    const fromName = accountName(from), toName = accountName(to);
+    if (!fromName || !toName || from === to) return null; // Só entre as suas contas; dinheiro de terceiros é receita.
+    return { kind: "conta", id, key, date, description, amountCents, type: "transfer", side: "x:" + from + ">" + to, sideLabel: fromName + " → " + toName, banks: [fromName, toName], transferIds };
+  };
+  // Transferências do banco: já registradas como transferência ou em pares (saída numa conta, entrada na outra).
+  const pairGroups = new Map<string, Transaction[]>();
+  for (const t of transactions) {
+    if (t.source === "manual" || !t.internalTransferPairId || t.type === "transfer") continue;
+    pairGroups.set(t.internalTransferPairId, [...(pairGroups.get(t.internalTransferPairId) ?? []), t]);
+  }
+  const importedTransfers: ReconcileItem[] = [];
+  for (const group of Array.from(pairGroups.values())) {
+    const out = group.find((t) => t.type === "expense"), into = group.find((t) => t.type === "income");
+    if (!out || !into || out.type === "transfer" || into.type === "transfer") continue;
+    const item = transferItem("p" + out.id, out.id, out.date, out.displayDescription || out.description, out.amountCents, out.accountId, into.accountId, [out.id, into.id]);
+    if (item) importedTransfers.push(item);
+  }
+  for (const t of transactions) {
+    if (t.type !== "transfer") continue;
+    const item = transferItem("t" + t.id, t.id, t.date, t.displayDescription || t.description, t.amountCents, t.fromAccountId, t.toAccountId, t.source === "manual" ? undefined : [t.id]);
+    if (!item) continue;
+    if (t.source === "manual") manualItems.push({ ...item, ignored: t.ignored });
+    else importedTransfers.push(item);
+  }
+  // Transferências do banco só aparecem quando há uma manual parecida, para não encher a lista com o que já está certo.
+  importedItems.push(...importedTransfers.filter((i) => manualItems.some((m) => m.side === i.side && m.amountCents === i.amountCents && dayDiff(m.date, i.date) <= 31)));
+  for (const t of transactions) {
+    if (t.type === "transfer" || t.internalTransferPairId) continue;
+    const account = accounts.find((item) => item.id === t.accountId)?.name ?? "Conta";
+    const item: ReconcileItem = { kind: "conta", id: t.id, key: "t" + t.id, date: t.date, description: t.displayDescription || t.description, amountCents: t.amountCents, type: t.type,
+      side: "a:" + t.accountId, sideLabel: "Conta " + account, banks: [account], categoryId: t.categoryId, subcategoryId: t.subcategoryId, paidFor: t.paidFor };
+    if (t.source === "manual") manualItems.push({ ...item, ignored: t.ignored });
+    else if (!lockedTransactionIds.includes(t.id)) importedItems.push(item);
+    else settledItems.push({ ...item, settled: true });
+  }
+  for (const e of cardEntries) {
+    const kind = e.kind ?? (e.amountCents < 0 ? "credit" : "purchase");
+    if (kind === "payment") continue;
+    const isManual = e.importKey.startsWith("manual-card:");
+    const item: ReconcileItem = { kind: "cartao", id: e.id, key: "c" + e.id, date: isManual ? manualCardDate(e) : e.date, purchaseDate: isManual ? e.purchaseDate || e.date : undefined, description: e.description,
+      amountCents: Math.abs(e.amountCents), type: e.amountCents < 0 ? "income" : "expense", side: "c:" + e.card, sideLabel: e.card, banks: [bankOfCard(e.card)],
+      categoryId: e.categoryId, subcategoryId: e.subcategoryId, paidFor: e.paidFor };
+    if (isManual) manualItems.push({ ...item, ignored: e.ignored });
+    else if (e.reviewed) settledItems.push({ ...item, settled: true });
+    else importedItems.push(item);
+  }
+  // Já conferidos do banco só entram quando repetem um lançamento seu: conferir antes de conciliar não esconde mais a duplicata.
+  importedItems.push(...settledItems.filter((i) => manualItems.some((m) => isCandidate(m, i))));
+  const byDate = (a: ReconcileItem, b: ReconcileItem) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key);
+  return { manual: manualItems.sort(byDate), imported: importedItems.sort(byDate) };
+}
+
+/** Lançamentos manuais (fora os ignorados) que têm um par provável vindo do banco: contam em dobro até conciliar. */
+export function findLikelyDuplicates(transactions: Transaction[], cardEntries: CardEntry[], accounts: Account[], lockedTransactionIds: number[]) {
+  const { manual, imported } = buildReconcileItems(transactions, cardEntries, accounts, lockedTransactionIds);
+  return manual.filter((m) => !m.ignored && imported.some((i) => isCandidate(m, i)));
+}
+
 export default function Reconcile(props: {
   transactions: Transaction[]; cardEntries: CardEntry[]; accounts: Account[]; categories: Category[]; lockedTransactionIds: number[];
+  /** Mês aberto ao entrar (ex.: vindo do aviso de duplicatas). */
+  initialMonth?: string;
   onReconcile: (results: ReconcileResult[]) => void;
 }) {
   const { transactions, cardEntries, accounts, categories, lockedTransactionIds } = props;
@@ -90,57 +162,7 @@ export default function Reconcile(props: {
     return category && sub ? category.name + " › " + sub.name : "";
   };
 
-  const { manual, imported } = useMemo(() => {
-    const manualItems: ReconcileItem[] = [], importedItems: ReconcileItem[] = [];
-    const accountName = (id: number) => accounts.find((item) => item.id === id)?.name;
-    const transferItem = (key: string, id: number, date: string, description: string, amountCents: number, from: number, to: number, transferIds?: number[]): ReconcileItem | null => {
-      const fromName = accountName(from), toName = accountName(to);
-      if (!fromName || !toName || from === to) return null; // Só entre as suas contas; dinheiro de terceiros é receita.
-      return { kind: "conta", id, key, date, description, amountCents, type: "transfer", side: "x:" + from + ">" + to, sideLabel: fromName + " → " + toName, banks: [fromName, toName], transferIds };
-    };
-    // Transferências do banco: já registradas como transferência ou em pares (saída numa conta, entrada na outra).
-    const pairGroups = new Map<string, Transaction[]>();
-    for (const t of transactions) {
-      if (t.source === "manual" || !t.internalTransferPairId || t.type === "transfer") continue;
-      pairGroups.set(t.internalTransferPairId, [...(pairGroups.get(t.internalTransferPairId) ?? []), t]);
-    }
-    const importedTransfers: ReconcileItem[] = [];
-    for (const group of Array.from(pairGroups.values())) {
-      const out = group.find((t) => t.type === "expense"), into = group.find((t) => t.type === "income");
-      if (!out || !into || out.type === "transfer" || into.type === "transfer") continue;
-      const item = transferItem("p" + out.id, out.id, out.date, out.displayDescription || out.description, out.amountCents, out.accountId, into.accountId, [out.id, into.id]);
-      if (item) importedTransfers.push(item);
-    }
-    for (const t of transactions) {
-      if (t.type !== "transfer") continue;
-      const item = transferItem("t" + t.id, t.id, t.date, t.displayDescription || t.description, t.amountCents, t.fromAccountId, t.toAccountId, t.source === "manual" ? undefined : [t.id]);
-      if (!item) continue;
-      if (t.source === "manual") manualItems.push(item);
-      else importedTransfers.push(item);
-    }
-    // Transferências do banco só aparecem quando há uma manual parecida, para não encher a lista com o que já está certo.
-    importedItems.push(...importedTransfers.filter((i) => manualItems.some((m) => m.side === i.side && m.amountCents === i.amountCents && dayDiff(m.date, i.date) <= 31)));
-    for (const t of transactions) {
-      if (t.type === "transfer" || t.internalTransferPairId) continue;
-      const account = accounts.find((item) => item.id === t.accountId)?.name ?? "Conta";
-      const item: ReconcileItem = { kind: "conta", id: t.id, key: "t" + t.id, date: t.date, description: t.displayDescription || t.description, amountCents: t.amountCents, type: t.type,
-        side: "a:" + t.accountId, sideLabel: "Conta " + account, banks: [account], categoryId: t.categoryId, subcategoryId: t.subcategoryId, paidFor: t.paidFor };
-      if (t.source === "manual") manualItems.push(item);
-      else if (!lockedTransactionIds.includes(t.id)) importedItems.push(item);
-    }
-    for (const e of cardEntries) {
-      const kind = e.kind ?? (e.amountCents < 0 ? "credit" : "purchase");
-      if (kind === "payment") continue;
-      const isManual = e.importKey.startsWith("manual-card:");
-      if (!isManual && e.reviewed) continue;
-      const item: ReconcileItem = { kind: "cartao", id: e.id, key: "c" + e.id, date: isManual ? manualCardDate(e) : e.date, purchaseDate: isManual ? e.purchaseDate || e.date : undefined, description: e.description,
-        amountCents: Math.abs(e.amountCents), type: e.amountCents < 0 ? "income" : "expense", side: "c:" + e.card, sideLabel: e.card, banks: [bankOfCard(e.card)],
-        categoryId: e.categoryId, subcategoryId: e.subcategoryId, paidFor: e.paidFor };
-      (isManual ? manualItems : importedItems).push(item);
-    }
-    const byDate = (a: ReconcileItem, b: ReconcileItem) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key);
-    return { manual: manualItems.sort(byDate), imported: importedItems.sort(byDate) };
-  }, [transactions, cardEntries, accounts, lockedTransactionIds]);
+  const { manual, imported } = useMemo(() => buildReconcileItems(transactions, cardEntries, accounts, lockedTransactionIds), [transactions, cardEntries, accounts, lockedTransactionIds]);
 
   // Pares automáticos: só quando há um único candidato de cada lado, para não juntar compras iguais por engano.
   const pairs = useMemo(() => {
@@ -156,7 +178,7 @@ export default function Reconcile(props: {
   const paired = new Set(pairs.flatMap((pair) => [pair.manual.key, pair.imported.key]));
 
   const latest = [...manual, ...imported].map((item) => item.date.slice(0, 7)).filter((month) => month <= new Date().toISOString().slice(0, 7)).sort().pop() ?? new Date().toISOString().slice(0, 7);
-  const [month, setMonth] = useState<string | null>(null);
+  const [month, setMonth] = useState<string | null>(props.initialMonth ?? null);
   const currentMonth = month ?? latest;
   const [bank, setBank] = useState("Todos");
   const banks = Array.from(new Set([...manual, ...imported].flatMap((item) => item.banks))).sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -210,7 +232,7 @@ export default function Reconcile(props: {
     <div className="flex min-w-0 items-start justify-between gap-3">
       <div className="min-w-0">
         <p className={`truncate text-ink ${compact ? "text-sm" : "text-sm"}`}>{item.description}</p>
-        <p className="mt-0.5 text-xs text-muted md:truncate">{shortDate(item.date)} · {item.sideLabel}{catName(item.categoryId, item.subcategoryId) ? " · " + catName(item.categoryId, item.subcategoryId) : ""}{item.paidFor ? " · pago para " + item.paidFor : ""}</p>
+        <p className="mt-0.5 text-xs text-muted md:truncate">{shortDate(item.date)} · {item.sideLabel}{catName(item.categoryId, item.subcategoryId) ? " · " + catName(item.categoryId, item.subcategoryId) : ""}{item.paidFor ? " · pago para " + item.paidFor : ""}{item.settled ? " · já conferido" : ""}</p>
       </div>
       <span className="shrink-0 text-sm">{money(item)}</span>
     </div>

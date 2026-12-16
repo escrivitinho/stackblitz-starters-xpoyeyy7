@@ -19,6 +19,7 @@ import DriveSettings from "./drive-settings";
 import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
 import { readLegacyMemory, sanitizeDestinationMemory, type DestinationMemory } from "./lib/file-analysis";
 import MonthInput from "./lib/month-input";
+import DuplicateNotice from "./duplicate-notice";
 import Reconcile, { type ReconcileResult } from "./reconcile";
 import { useCloudState, type StoredState } from "./lib/use-cloud-state";
 import UnifiedTransactions from "./unified-transactions";
@@ -208,6 +209,9 @@ function Home() {
   const signOut = useMoneoSignOut();
   const { theme, toggle: toggleTheme } = useTheme();
   const [active, setActive] = useState("Visão geral");
+  /** Mês aberto na Conciliação quando se chega pelo aviso de duplicatas; volta ao automático ao sair da tela. */
+  const [reconcileMonth, setReconcileMonth] = useState<string | null>(null);
+  useEffect(() => { if (active !== "Lançamentos · Conciliação") setReconcileMonth(null); }, [active]);
   // A tela atual fica no endereço (ex.: #extratos): F5, favoritos e o botão voltar do navegador mantêm a tela.
   useEffect(() => {
     const fromHash = () => {
@@ -1760,6 +1764,7 @@ if (amountCents <= 0) {
         {/* VISÃO GERAL */}
         {/* ================================== */}
 
+        {active === "Visão geral" && <div className="mb-5 empty:hidden"><DuplicateNotice transactions={transactions} cardEntries={cardEntries} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onOpen={(month) => { setReconcileMonth(month); setActive("Lançamentos · Conciliação"); }} /></div>}
         {active === "Visão geral" && (
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
             <div className="min-w-0 space-y-5">
@@ -2481,6 +2486,7 @@ if (amountCents <= 0) {
         {active === "Lançamentos" && (
           <div className="space-y-4">
           {showTransactionForm && transactionFormBlock}
+          {!reportFocus && <DuplicateNotice transactions={transactions} cardEntries={cardEntries} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onOpen={(month) => { setReconcileMonth(month); setActive("Lançamentos · Conciliação"); }} />}
           {!reportFocus && <ReimbursementReview transactions={transactions} cardEntries={cardEntries} categories={categories} accounts={accounts} lockedTransactionIds={lockedTransactionIds}
             onApply={(next, locked, message) => commitWithUndo(message, { transactions: next, locked })}
             onOpen={(id) => openFromReport("transactions", "entrada em Reembolso", [id], [])} />}
@@ -2525,7 +2531,7 @@ if (amountCents <= 0) {
         )}
 
         {active === "Lançamentos · Conciliação" && (
-          <Reconcile transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} onReconcile={reconcile} />
+          <Reconcile key={reconcileMonth ?? "auto"} initialMonth={reconcileMonth ?? undefined} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} onReconcile={reconcile} />
         )}
 
         {active === "Lançamentos · Cartões" && (
@@ -2548,6 +2554,7 @@ if (amountCents <= 0) {
 
         {active === "Orçamento" && <BudgetScreen transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} budget={budget} onBudgetChange={setBudget} onOpenItems={(label, transactionIds, cardIds) => openFromReport("all", label, transactionIds, cardIds, "Orçamento")} />}
 
+        {active === "Relatórios" && <div className="mb-5 empty:hidden"><DuplicateNotice transactions={transactions} cardEntries={cardEntries} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onOpen={(month) => { setReconcileMonth(month); setActive("Lançamentos · Conciliação"); }} /></div>}
         {active === "Relatórios" && <MonthlyReport transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} onFamilyAssumptionsChange={setFamilyAssumptions} onOpenItems={openFromReport} onEditItem={editFromReport} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} />}
 
         {active === "Configurações" && (
