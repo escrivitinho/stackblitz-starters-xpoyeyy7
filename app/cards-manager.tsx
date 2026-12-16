@@ -135,7 +135,7 @@ export function parseNubankCsv(text: string): Draft[] {
 }
 
 /** Antecipação de parcelas de uma compra parcelada lançada à mão: move as últimas para a fatura escolhida. */
-function AnticipatePanel({ entry, entries, onChange }: { entry: CardEntry; entries: CardEntry[]; onChange: (entries: CardEntry[]) => void }) {
+export function AnticipatePanel({ entry, entries, onChange }: { entry: CardEntry; entries: CardEntry[]; onChange: (entries: CardEntry[]) => void }) {
   const list = manualInstallments(entries, entry);
   const invoices = Array.from(new Set(list.map((item) => item.entry.date))).sort();
   const today = new Date().toISOString().slice(0, 10);

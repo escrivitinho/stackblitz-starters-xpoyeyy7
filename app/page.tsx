@@ -3,7 +3,7 @@
 
 import MoneoAuthGate, { useMoneoToken, useMoneoSignOut } from "./moneo-auth-gate";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import CategoriesManager, { type Category } from "./categories-manager";
 import { useTheme } from "./lib/theme";
 import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
@@ -12,13 +12,12 @@ import { mergeExcelCategories, classifyExcelTransaction, normalizeCategories, mi
 import { normalizeKey, normalizeLoose } from "./lib/text";
 import { todayISO, displayDate } from "./lib/dates";
 
-import CardsManager, { GlassSelect, type CardEntry } from "./cards-manager";
+import { AnticipatePanel, GlassSelect, type CardEntry } from "./cards-manager";
 import CardInvoiceHistory from "./card-invoice-history";
 import { sanitizeCards, invoiceDate, firstInvoiceMonth, cardColor, type CreditCard } from "./lib/cards";
 import DriveSettings from "./drive-settings";
 import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
 import { readLegacyMemory, sanitizeDestinationMemory, type DestinationMemory } from "./lib/file-analysis";
-import MonthInput from "./lib/month-input";
 import DuplicateNotice from "./duplicate-notice";
 import Receivables from "./receivables";
 import Reconcile, { type ReconcileResult } from "./reconcile";
@@ -42,7 +41,6 @@ import { emptySubscriptions, sanitizeSubscriptions, subscriptionFor, applyToChar
 import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
 import {
   calculateTransactionTotals,
-  classificationOk,
   type Transaction,
   type TransactionType,
   THIRD_PARTY_ACCOUNT_ID,
@@ -134,8 +132,6 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "Visão geral": "Seu dinheiro hoje, em um só lugar.",
   "Relatórios": "Receitas e despesas mês a mês, por categoria.",
   "Lançamentos": "Contas e cartões juntos, mês a mês.",
-  "Lançamentos · Extratos": "Editor completo das contas: conferência e transferências.",
-  "Lançamentos · Cartões": "Editor completo do cartão: estornos, parcelas e classificação em lote.",
   "Lançamentos · Conciliação": "O que você lançou de um lado, o que veio do banco do outro.",
   "Categorias": "Categorias, subcategorias e regras de classificação automática.",
   "Contas": "Suas contas e o dinheiro disponível em cada uma.",
@@ -151,8 +147,6 @@ const PAGE_SLUGS: Record<string, string> = {
   "Visão geral": "inicio",
   "Contas": "contas",
   "Lançamentos": "lancamentos",
-  "Lançamentos · Extratos": "extratos",
-  "Lançamentos · Cartões": "lancamentos-cartoes",
   "Lançamentos · Conciliação": "conciliacao",
   "Cartões": "cartoes",
   "Assinaturas": "assinaturas",
@@ -226,7 +220,8 @@ function Home() {
   useEffect(() => {
     const fromHash = () => {
       const slug = decodeURIComponent(window.location.hash.slice(1));
-      const page = Object.keys(PAGE_SLUGS).find((name) => PAGE_SLUGS[name] === slug);
+      // Os antigos editores de Extratos e Cartões viraram parte de Lançamentos: endereços salvos continuam abrindo.
+      const page = slug === "extratos" || slug === "lancamentos-cartoes" ? "Lançamentos" : Object.keys(PAGE_SLUGS).find((name) => PAGE_SLUGS[name] === slug);
       setActive(page ?? "Visão geral");
     };
     fromHash();
@@ -247,18 +242,13 @@ function Home() {
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   useEffect(() => { setPreviewMode(isMobilePreview()); }, []);
-  const [showColumnFilters, setShowColumnFilters] = useState(false);
 
   const [accounts, setAccounts] = useState<Account[]>(initialAccounts);
   const [transactions, setTransactions] =
     useState<Transaction[]>(initialTransactions);
   const [lockedTransactionIds, setLockedTransactionIds] = useState<number[]>([]);
   const [selectedTransactionIds, setSelectedTransactionIds] = useState<number[]>([]);
-  const [bulkCategoryOpen, setBulkCategoryOpen] = useState(false);
-  const [bulkCategoryId, setBulkCategoryId] = useState("");
-  const [bulkSubcategoryId, setBulkSubcategoryId] = useState("");
 
-  const [reconciliationFilter, setReconciliationFilter] = useState<"all" | "open" | "locked">("all");
   // Conjunto para consultas rápidas: com milhares de lançamentos, procurar na lista a cada linha travava o app.
   const lockedSet = useMemo(() => new Set(lockedTransactionIds), [lockedTransactionIds]);
   const isTransactionLocked = (id: number) => lockedSet.has(id);
@@ -297,6 +287,58 @@ function Home() {
     setSelectedTransactionIds([]);
     setEditId(null);
   }
+  /**
+   * Transforma uma entrada ou saída de conta em transferência: para outra conta sua (vinculando à outra ponta,
+   * quando ela existe, para não contar duas vezes) ou com terceiros. Devolve o erro, se houver. Com Desfazer.
+   */
+  function convertToTransfer(id: number, destination: string, counterpartId: string): string | null {
+    const item = transactions.find((t) => t.id === id);
+    if (!item || item.type === "transfer") return "Lançamento não encontrado.";
+    if (item.internalTransferPairId) return "Este lançamento já está vinculado a outro como transferência.";
+    const external = destination === "terceiros";
+    const other = external ? THIRD_PARTY_ACCOUNT_ID : Number(destination);
+    if (!external && (!accounts.some((a) => a.id === other) || other === item.accountId)) return "Escolha uma conta diferente da deste lançamento.";
+    const matches = external ? [] : transactions.filter((t) => t.type !== "transfer" && t.type === (item.type === "income" ? "expense" : "income") && t.accountId === other && t.amountCents === item.amountCents && !t.internalTransferPairId && Math.abs(Date.parse(t.date + "T12:00:00Z") - Date.parse(item.date + "T12:00:00Z")) <= 3 * 86400000);
+    if (matches.length && !counterpartId) return "Existe um lançamento correspondente na outra conta. Escolha-o para não contar o valor duas vezes.";
+    const match = matches.find((t) => String(t.id) === counterpartId);
+    if (counterpartId && !match) return "O lançamento correspondente não está mais disponível.";
+    if (match && isTransactionLocked(match.id)) return "O lançamento correspondente já foi conferido. Reabra-o antes.";
+    const name = (accountId: number) => accounts.find((a) => a.id === accountId)?.name ?? "conta";
+    const locked = Array.from(new Set([...lockedTransactionIds, id, ...(match ? [match.id] : [])]));
+    if (match) {
+      const [outgoing, incoming] = item.type === "expense" ? [item, match] : [match, item];
+      commitWithUndo(`Transferência de ${formatBalance(item.amountCents)} de ${name(item.type === "expense" ? item.accountId : other)} para ${name(item.type === "expense" ? other : item.accountId)} vinculada e conferida.`, { transactions: transactionsWithTransferPair(outgoing.id, incoming.id), locked });
+      return null;
+    }
+    const [from, to] = item.type === "expense" ? [item.accountId, other] : [other, item.accountId];
+    commitWithUndo(external ? (item.type === "expense" ? "Marcado como dinheiro que foi para terceiros: fica fora dos relatórios." : "Marcado como dinheiro de terceiros: fica fora dos relatórios.") : `Transferência de ${formatBalance(item.amountCents)} de ${name(from)} para ${name(to)} registrada e conferida.`, {
+      transactions: transactions.map((t) => t.id === id ? { ...item, type: "transfer" as const, fromAccountId: from, toAccountId: to, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, isReimbursement: false } as Transaction : t),
+      locked,
+    });
+    return null;
+  }
+  /** Transferência com terceiros que não era: volta a ser despesa (saiu da sua conta) ou receita (entrou), a conferir. */
+  function revertThirdParty(id: number) {
+    const item = transactions.find((t) => t.id === id);
+    if (!item || item.type !== "transfer" || (item.toAccountId !== THIRD_PARTY_ACCOUNT_ID && item.fromAccountId !== THIRD_PARTY_ACCOUNT_ID)) return;
+    const outgoing = item.toAccountId === THIRD_PARTY_ACCOUNT_ID;
+    const { fromAccountId, toAccountId, ...rest } = item;
+    const back = { ...rest, type: outgoing ? "expense" : "income", accountId: outgoing ? fromAccountId : toAccountId, group: "", subcategory: "", categoryId: undefined, subcategoryId: undefined } as Transaction;
+    commitWithUndo(outgoing ? "Voltou a ser despesa: escolha a categoria." : "Voltou a ser receita: escolha a categoria.", {
+      transactions: transactions.map((t) => t.id === id ? back : t),
+      locked: lockedTransactionIds.filter((lockedId) => lockedId !== id),
+    });
+  }
+  /** Desfaz o vínculo de transferência entre duas contas: os dois voltam a ser entrada e saída a conferir. */
+  function unpairTransfer(id: number) {
+    const pairId = transactions.find((t) => t.id === id)?.internalTransferPairId;
+    if (!pairId) return;
+    const members = new Set(transactions.filter((t) => t.internalTransferPairId === pairId).map((t) => t.id));
+    commitWithUndo("Transferência desfeita: os dois lançamentos voltaram para a lista a conferir.", {
+      transactions: transactions.map((t) => members.has(t.id) ? { ...t, internalTransferPairId: undefined, ...(t.categoryId ? {} : { group: "", subcategory: "" }) } : t),
+      locked: lockedTransactionIds.filter((lockedId) => !members.has(lockedId)),
+    });
+  }
   /** Conferir ou reabrir contas e cartões juntos (tela Lançamentos), com Desfazer. */
   function bulkReview(transactionIds: number[], cardIds: string[], reviewed: boolean) {
     const ids = new Set(cardIds);
@@ -322,20 +364,6 @@ function Home() {
       } : {}),
       ...(cardIds.length ? { cards: cardEntries.map(entry => ids.has(entry.id) ? { ...entry, categoryId, subcategoryId, refundedPurchaseId: undefined, reviewed: true } : entry) } : {}),
     });
-  }
-  function applyBulkCategory() {
-    const category = categories.find(item => item.id === bulkCategoryId);
-    const subcategory = category?.subcategories.find(item => item.id === bulkSubcategoryId);
-    if (!category || !subcategory) { notify("Escolha uma categoria e uma subcategoria."); return; }
-    const eligible = transactions.filter(item => selectedTransactionIds.includes(item.id) && !lockedTransactionIds.includes(item.id) && !item.internalTransferPairId && item.type === category.type && item.type !== "transfer");
-    if (!eligible.length) { notify("Nenhum lançamento selecionado pode receber esta classificação. Confira o tipo e se já foram conferidos."); return; }
-    const excluded = selectedTransactionIds.length - eligible.length;
-    const ids = new Set(eligible.map(item => item.id));
-    commitWithUndo(`${eligible.length} lançamento(s) em ${category.name} → ${subcategory.name}.${excluded ? ` ${excluded} ficaram de fora (conferidos, vinculados ou de outro tipo).` : ""}`, { transactions: transactions.map(item => ids.has(item.id) ? { ...item, categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name } : item) });
-    setSelectedTransactionIds([]);
-    setBulkCategoryOpen(false);
-    setBulkCategoryId("");
-    setBulkSubcategoryId("");
   }
   /**
    * Junta cada lançamento feito à mão com o do arquivo do banco: o do banco fica (com data e valor dele,
@@ -459,9 +487,8 @@ function Home() {
     if (nextEntries) setCardEntries(nextEntries);
   }
   const [pendingTransactions, setPendingTransactions] = useState<Transaction[]>([]);
-  const [transactionTab, setTransactionTab] = useState<"all" | "pending" | "transfers">("all");
-  const [transactionTypeFilter, setTransactionTypeFilter] = useState<"all" | "income" | "expense" | "transfer" | "uncategorized">("all");
-  const [transactionMonthFilter, setTransactionMonthFilter] = useState("");
+  /** Importações que parecem repetidas, abertas para revisão dentro de Lançamentos. */
+  const [showPendingReview, setShowPendingReview] = useState(false);
   const [rejectedTransferPairs, setRejectedTransferPairs] = useState<string[]>([]);
   const [investments, setInvestments] = useState<Investment[]>([]);
   const legacyInvestmentsPending = useRef(false);
@@ -530,10 +557,8 @@ function Home() {
     return out.sort((a, b) => order.get(a.outgoing.id)! - order.get(b.outgoing.id)!);
   }, [transactions, rejectedTransferPairs]);
 
-  const [transactionColumnFilters, setTransactionColumnFilters] = useState({ date: "", description: "", category: "", amount: "" });
-  const [transactionSearch, setTransactionSearch] = useState("");
   // Vindo do relatório: mostra exatamente os lançamentos que compõem um valor.
-  const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[]; from?: "Relatórios" | "Orçamento" } | null>(null);
+  const [reportFocus, setReportFocus] = useState<{ label: string; transactionIds: number[]; cardIds: string[]; from?: "Relatórios" | "Orçamento" | "Cartões" } | null>(null);
   /** Edição feita direto na janela de lançamentos do relatório: classifica e marca como conferido. */
   function editFromReport(target: ReportEditTarget, changes: { categoryId: string; subcategoryId: string; displayDescription?: string }) {
     const category = categories.find((item) => item.id === changes.categoryId);
@@ -550,58 +575,12 @@ function Home() {
     } : item));
     setLockedTransactionIds((current) => Array.from(new Set([...current, target.id])));
   }
-  function openFromReport(target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[], from: "Relatórios" | "Orçamento" = "Relatórios") {
+  function openFromReport(_target: "all" | "transactions" | "cards", label: string, transactionIds: number[], cardIds: string[], from: "Relatórios" | "Orçamento" | "Cartões" = "Relatórios") {
     setReportFocus({ label, transactionIds, cardIds, from });
-    setReconciliationFilter("all"); setTransactionTypeFilter("all"); setTransactionMonthFilter("");
-    setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" });
-    setTransactionTab("all"); setSelectedTransactionIds([]); setSelectedAccountId(null);
-    setActive(target === "all" ? "Lançamentos" : target === "transactions" ? "Lançamentos · Extratos" : "Lançamentos · Cartões");
+    setSelectedTransactionIds([]); setSelectedAccountId(null);
+    setActive("Lançamentos");
     window.scrollTo({ top: 0 });
   }
-  const [transactionSort, setTransactionSort] = useState<"date" | "description" | "category" | "amount">("date");
-  const [transactionSortDirection, setTransactionSortDirection] = useState<"asc" | "desc">("desc");
-  function changeTransactionSort(column: "date" | "description" | "category" | "amount") {
-    if (transactionSort === column) setTransactionSortDirection(current => current === "asc" ? "desc" : "asc");
-    else { setTransactionSort(column); setTransactionSortDirection(column === "date" ? "desc" : "asc"); }
-  }
-  // A busca filtra numa prioridade mais baixa: digitar não espera a lista inteira se refazer.
-  const deferredTransactionSearch = useDeferredValue(transactionSearch);
-  // Lista mais leve: 100 por vez; qualquer mudança de filtro, busca ou ordem volta para os primeiros 100.
-  const [extratosLimit, setExtratosLimit] = useState({ key: "", count: 100 });
-  // Texto de busca de cada lançamento, montado uma vez quando os lançamentos ou as categorias mudam (não a cada letra).
-  const transactionSearchText = useMemo(() => {
-    const byId = new Map(categories.map((c) => [c.id, c]));
-    return new Map(transactions.map((item) => {
-      const category = item.categoryId ? byId.get(item.categoryId) : undefined;
-      return [item.id, normalizeKey([item.displayDescription || item.description, item.description, category?.name || item.group, category?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory, item.paidFor, displayDate(item.date), formatCents(Math.abs(item.amountCents))].filter(Boolean).join(" "))];
-    }));
-  }, [transactions, categories]);
-  const filteredTransactions = useMemo(() => {
-  const focusIds = reportFocus ? new Set(reportFocus.transactionIds) : null;
-  const searchText = transactionSearchText;
-  const searchWords = deferredTransactionSearch.trim() ? normalizeKey(deferredTransactionSearch.trim()).split(/\s+/) : [];
-  return transactions.filter((item) =>
-    (!focusIds || focusIds.has(item.id)) &&
-    (reconciliationFilter === "all" || (reconciliationFilter === "locked" ? lockedSet.has(item.id) : !lockedSet.has(item.id))) &&
-    (transactionTypeFilter === "all" || (transactionTypeFilter === "uncategorized" ? (!classificationOk(item, categories) || normalizeKey(item.group) === "outros" || normalizeKey(item.subcategory) === "outros") : transactionTypeFilter === "transfer" ? (item.type === "transfer" || Boolean(item.internalTransferPairId)) : item.type === transactionTypeFilter)) &&
-    (!transactionMonthFilter || item.date.startsWith(transactionMonthFilter)) &&
-    // Pesquisa única, igual à dos cartões: descrição, categoria, subcategoria, data (DD/MM) e valor, todas as palavras.
-    (!searchWords.length || searchWords.every(word => (searchText.get(item.id) ?? "").includes(word))) &&
-    (!transactionColumnFilters.date || displayDate(item.date).toLocaleLowerCase("pt-BR").includes(transactionColumnFilters.date.toLocaleLowerCase("pt-BR")) || item.date.includes(transactionColumnFilters.date)) &&
-    (!transactionColumnFilters.description || normalizeKey(item.displayDescription || item.description).includes(normalizeKey(transactionColumnFilters.description))) &&
-    (!transactionColumnFilters.category || normalizeKey([categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ")).includes(normalizeKey(transactionColumnFilters.category))) &&
-    (!transactionColumnFilters.amount.trim() || (() => { const raw = transactionColumnFilters.amount.trim().replace(/\s|R\$/gi, ""); const normalized = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw; if (!/^\d+(?:\.\d{0,2})?$/.test(normalized)) return false; const cents = Math.abs(item.amountCents); const formatted = (cents / 100).toFixed(2).replace(".", ","); const input = raw.replace(/\./g, ""); return formatted.startsWith(input) || (input.includes(",") && cents === Math.round(Number(normalized) * 100)); })())
-  ).sort((a, b) => {
-    const direction = transactionSortDirection === "asc" ? 1 : -1;
-    if (transactionSort === "amount") return (a.amountCents - b.amountCents || a.id - b.id) * direction;
-    // Data AAAA-MM-DD compara direto como texto, bem mais rápido que a comparação por idioma.
-    if (transactionSort === "date") return (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id) * direction;
-    const value = (item: Transaction) => transactionSort === "description" ? (item.displayDescription || item.description) : [categories.find(c => c.id === item.categoryId)?.name || item.group, categories.find(c => c.id === item.categoryId)?.subcategories.find(sub => sub.id === item.subcategoryId)?.name || item.subcategory].join(" ");
-    return (value(a).localeCompare(value(b), "pt-BR", { sensitivity: "base" }) || a.id - b.id) * direction;
-  });
-  }, [transactions, transactionSearchText, reportFocus, reconciliationFilter, lockedSet, transactionTypeFilter, transactionMonthFilter, deferredTransactionSearch, categories, transactionColumnFilters, transactionSort, transactionSortDirection]);
-  const extratosKey = [reportFocus?.label, reconciliationFilter, transactionTypeFilter, transactionMonthFilter, deferredTransactionSearch, JSON.stringify(transactionColumnFilters), transactionSort, transactionSortDirection].join("|");
-  const extratosShown = extratosLimit.key === extratosKey ? extratosLimit.count : 100;
 
   const [editId, setEditId] = useState<number | null>(null);
   const [editCategoryId, setEditCategoryId] = useState("");
@@ -820,7 +799,6 @@ const accountsWithBalance = accounts.filter(
 
 
   // Resumo de Extratos: só o que está na lista (filtros, mês e busca valem também para os totais).
-  const totals = useMemo(() => calculateTransactionTotals(filteredTransactions), [filteredTransactions]);
   // Investimentos com valor atual informado (os que aguardam movimentações ainda não têm saldo).
   const investedCents = investments.reduce((sum, item) => sum + (item.awaitingMovements ? 0 : item.currentCents), 0);
   // Relatórios: extratos + compras do cartão (o pagamento da fatura continua como transferência, sem contar duas vezes).
@@ -1742,7 +1720,7 @@ if (amountCents <= 0) {
               </button>
               {item.name === "Lançamentos" && launchMenuOpen && (
                 <div className="ml-[22px] mt-0.5 flex flex-col gap-0.5 border-l border-line/80 pl-2">
-                  {[{ name: "Todos", page: "Lançamentos" }, { name: "Conciliação", page: "Lançamentos · Conciliação" }, { name: "Extratos (editor)", page: "Lançamentos · Extratos" }, { name: "Cartões (editor)", page: "Lançamentos · Cartões" }].map((subitem) => (
+                  {[{ name: "Todos", page: "Lançamentos" }, { name: "Conciliação", page: "Lançamentos · Conciliação" }].map((subitem) => (
                     <button key={subitem.page} type="button" onClick={() => goToPage(subitem.page)} aria-current={active === subitem.page ? "page" : undefined}
                       className={`w-full rounded-[10px] px-3 py-2 text-left text-sm ${active === subitem.page ? "nav-item-active font-semibold text-ink" : "text-muted hover:bg-white/50 hover:text-ink"}`}>
                       {subitem.name}
@@ -1792,10 +1770,10 @@ if (amountCents <= 0) {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
           <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
-            {["Cartões","Assinaturas","Lançamentos · Extratos","Lançamentos · Cartões","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
+            {["Cartões","Assinaturas","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
                 className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
-                <NavIcon name={page === "Lançamentos · Extratos" || page === "Lançamentos · Conciliação" ? "Lançamentos" : page === "Lançamentos · Cartões" ? "Cartões" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page === "Lançamentos · Extratos" ? "Extratos (editor)" : page === "Lançamentos · Cartões" ? "Cartões (editor)" : page}
+                <NavIcon name={page === "Lançamentos · Conciliação" ? "Lançamentos" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page}
               </button>
             ))}
             <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base text-ink"><NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}</button>
@@ -1894,275 +1872,6 @@ if (amountCents <= 0) {
         {/* ================================== */}
         {/* LANÇAMENTOS */}
         {/* ================================== */}
-
-        {active === "Lançamentos · Extratos" && (
-          <div className="space-y-6">
-
-            {/* RESUMO */}
-            <div className="grid grid-cols-3 gap-2.5 md:gap-4">
-              <div className="surface p-3.5 md:p-5">
-                <p className="text-xs text-muted md:text-sm">Receitas</p>
-                <h3 className="mt-1.5 text-base font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-income">
-                  {formatBalance(totals.incomeCents)}
-                </h3>
-              </div>
-              <div className="surface p-3.5 md:p-5">
-                <p className="text-xs text-muted md:text-sm">Despesas</p>
-                <h3 className="mt-1.5 text-base font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-expense">
-                  {formatBalance(totals.expenseCents)}
-                </h3>
-              </div>
-              <div className="surface p-3.5 md:p-5">
-                <p className="text-xs text-muted md:text-sm">Resultado</p>
-                <h3 className="mt-1.5 text-base font-semibold tracking-tight tabular-nums md:mt-3 md:text-2xl text-ink">
-                  {formatBalance(totals.incomeCents - totals.expenseCents)}
-                </h3>
-              </div>
-            </div>
-            <p className="-mt-3 text-xs text-subtle">{filteredTransactions.length === transactions.length ? "Totais de todos os lançamentos. Escolha um mês ou filtro abaixo para ver só uma parte." : "Totais só da lista abaixo: " + filteredTransactions.length + " de " + transactions.length + " lançamentos."} Transferências entre suas contas não entram.</p>
-
-            {/* TÍTULO E BOTÃO */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-semibold text-ink">Movimentações</h3>
-                <p className="mt-1 text-sm text-subtle">
-                  Consulte, registre e organize suas movimentações.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  resetTransactionForm();
-                  setShowTransactionForm(true);
-                }}
-                className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white transition"
-              >
-                + Novo lançamento
-              </button>
-            </div>
-
-            {/* FORMULÁRIO */}
-            {showTransactionForm && transactionFormBlock}
-
-            <div className="glass flex w-full gap-0.5 rounded-full p-1 sm:w-fit sm:flex-wrap sm:gap-1" role="tablist" aria-label="Visualização dos lançamentos">
-              {([
-                ["all", "Todos os lançamentos", "Todos", transactions.length],
-                ["pending", "Pendentes verificação", "Pendentes", pendingTransactions.length],
-                ["transfers", "Possíveis transferências", "Transferências", transferSuggestions.length],
-              ] as const).map(([tab, label, shortLabel, count]) => (
-                <button key={tab} type="button" onClick={() => setTransactionTab(tab)}
-                  role="tab" aria-selected={transactionTab === tab} aria-label={label + " (" + count + ")"}
-                  className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2 text-xs font-semibold sm:flex-none sm:gap-1.5 sm:px-4 sm:text-sm ${transactionTab === tab ? "nav-item-active text-ink" : "text-muted hover:text-ink"}`}>
-                  {/* No celular, rótulo curto; o número vira um selo. */}
-                  <span className="min-w-0 truncate sm:hidden">{shortLabel}</span><span className="hidden sm:inline">{label}</span>
-                  <span className={`shrink-0 rounded-full px-1.5 text-[11px] tabular-nums ${transactionTab === tab ? "bg-primary/10 text-ink" : "bg-[rgba(28,42,66,0.06)] text-muted"}`}>{count}</span>
-                </button>
-              ))}
-            </div>
-            {transactionTab === "pending" && <div className="surface p-5 md:p-6">
-              <h3 className="font-semibold text-ink">Pendentes verificação</h3>
-              <p className="mt-1 text-xs text-muted">Compare o lançamento recebido com os registros semelhantes. Nenhuma pendência altera saldos ou relatórios antes da aprovação.</p>
-              {pendingTransactions.length === 0 ? <p className="mt-5 text-sm text-muted">Nenhuma movimentação aguardando verificação.</p> :
-                <div className="mt-4 space-y-5">{pendingTransactions.map((item) => {
-                  const matches = possibleMatches(item);
-                  const accountName = item.type === "transfer" ? "Transferência" : accounts.find((a) => a.id === item.accountId)?.name || "Conta não encontrada";
-                  return <div key={item.id} className="rounded-2xl border border-line bg-white/75 p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-ink">Conferência de movimentação</p>
-                      <span className="text-xs text-muted">{matches.length} registro(s) semelhante(s)</span>
-                    </div>
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
-                        <p className="mb-2 text-xs font-semibold text-amber-900">Pendente — recebido do extrato</p>
-                        <p className="break-words text-sm font-medium text-ink">{item.description}</p>
-                        <p className="mt-2 text-xs text-muted">Data: {displayDate(item.date)}</p>
-                        <p className="text-xs text-muted">Banco: {accountName}</p>
-                        <p className="text-xs text-muted">Tipo: {item.type === "income" ? "Receita" : item.type === "expense" ? "Despesa" : "Transferência"}</p>
-                        <p className="mt-2 text-sm font-semibold">{item.type === "expense" ? "−" : "+"}{formatBalance(item.amountCents)}</p>
-                      </div>
-                      <div className="rounded-xl border border-line bg-[#F7F9FC] p-3">
-                        <p className="mb-2 text-xs font-semibold text-muted">Possível duplicidade — comparação</p>
-                        {matches.length ? <div className="space-y-3">{matches.map(({ transaction: candidate, location }) => <div key={location + candidate.id} className="border-b border-line pb-3 last:border-0 last:pb-0">
-                          <p className="text-[11px] font-semibold text-muted">{location}</p>
-                          <p className="mt-1 break-words text-sm font-medium text-ink">{candidate.description}</p>
-                          <p className="mt-2 text-xs text-muted">Data: {displayDate(candidate.date)}</p>
-                          <p className="text-xs text-muted">Banco: {accounts.find((a) => a.id === (candidate.type === "transfer" ? candidate.fromAccountId : candidate.accountId))?.name || "Conta não encontrada"}</p>
-                          <p className="text-xs text-muted">Tipo: {candidate.type === "income" ? "Receita" : candidate.type === "expense" ? "Despesa" : "Transferência"}</p>
-                          <p className="mt-2 text-sm font-semibold">{candidate.type === "expense" ? "−" : "+"}{formatBalance(candidate.amountCents)}</p>
-                        </div>)}</div> : <p className="text-xs leading-5 text-muted">Nenhum registro correspondente foi encontrado entre os lançamentos atuais ou outras pendências. A suspeita pode ter sido identificada durante a leitura dos extratos, ou o registro original pode ter sido alterado.</p>}
-                      </div>
-                    </div>
-                    <div className="mt-3 flex flex-wrap justify-end gap-2">
-                      <button type="button" className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white" onClick={() => {
-                        if (!window.confirm("Você verificou os registros semelhantes e confirma que esta movimentação é nova? Aprovar adicionará um lançamento e afetará seus saldos.")) return;
-                        setTransactions((current) => [...current, { ...item, id: Math.max(Date.now(), ...current.map((t) => t.id + 1)) }]);
-                        setPendingTransactions((current) => current.filter((t) => t.id !== item.id));
-                      }}>Aprovar lançamento</button>
-                      <button type="button" className="rounded-full border border-line px-4 py-2 text-xs font-semibold" onClick={() => {
-                        if (window.confirm("Descartar somente esta pendência? Nenhum lançamento confirmado será excluído. Ela não voltará nas próximas importações do Drive.")) { dismissImported(item); setPendingTransactions((current) => current.filter((t) => t.id !== item.id)); }
-                      }}>Descartar pendência</button>
-                    </div>
-                  </div>;
-                })}</div>}
-            </div>}
-            {transactionTab === "transfers" && <div className="surface p-4 md:p-5">
-              <h3 className="text-sm font-semibold text-ink">Possíveis transferências entre contas</h3>
-              <p className="mt-1 text-xs text-muted">{transferSuggestions.length} par(es) aguardando sua decisão. Confirme apenas movimentações entre suas próprias contas.</p>
-              <div className="mt-4 space-y-3">
-                {transferSuggestions.length === 0 ? <p className="text-sm text-muted">Nenhuma sugestão pendente de análise.</p> :
-                  transferSuggestions.map(renderTransferSuggestion)}
-              </div>
-            </div>}
-                        {transactionTab === "all" && <>
-            {/* LISTA */}
-            <div className="surface p-5 md:p-6">
-              <div className="mb-5">
-                <h3 className="font-semibold text-ink">Todos os lançamentos</h3>
-                <p className="mt-1 text-xs text-subtle">
-                  Exibindo {filteredTransactions.length} de {transactions.length} movimentação(ões)
-                </p>
-                {reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">{(["all", "open", "locked"] as const).map(status => <button key={status} type="button" onClick={() => { setReconciliationFilter(status); setSelectedTransactionIds([]); }} aria-pressed={reconciliationFilter === status} className={`rounded-full border px-3 py-2 text-xs font-semibold ${reconciliationFilter === status ? "border-[#B9CBE1] bg-white text-ink" : "border-white/80 bg-white/40 text-subtle"}`}>{status === "all" ? "Todos" : status === "open" ? "A conferir" : "Conferidos"}</button>)}</div>
-                  <input type="search" aria-label="Pesquisar lançamentos" value={transactionSearch} onChange={event => { setTransactionSearch(event.target.value); setSelectedTransactionIds([]); }} placeholder="Descrição, categoria, data ou valor"
-                    className="w-full rounded-full border border-line bg-white px-4 py-2 text-sm outline-none sm:w-80" />
-                </div>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap gap-2">
-                    {([
-                      ["all", "Todos"],
-                      ["income", "Receitas"],
-                      ["expense", "Despesas"],
-                      ["transfer", "Transferências"],
-                      ["uncategorized", "Sem categoria"],
-                    ] as const).map(([filter, label]) => (
-                      <button key={filter} type="button" onClick={() => setTransactionTypeFilter(filter)}
-                        aria-pressed={transactionTypeFilter === filter}
-                        className={`rounded-full border px-4 py-2.5 text-sm font-semibold backdrop-blur-xl transition-all ${transactionTypeFilter === filter
-                          ? filter === "income" ? "border-emerald-300/80 bg-emerald-300/45 text-emerald-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]" : filter === "expense" ? "border-rose-300/80 bg-rose-300/45 text-rose-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]" : "border-slate-300 bg-white/90 text-ink shadow-sm"
-                          : "border-white/90 bg-white/55 text-muted hover:bg-white/85"}`}>{label}</button>
-                    ))}
-                  </div>
-                  <label className="flex items-center gap-2 rounded-2xl border border-white/90 bg-white/65 px-3 py-2 backdrop-blur-xl">
-                    <span className="text-xs font-medium text-muted">Mês</span>
-                    <MonthInput value={transactionMonthFilter} onChange={setTransactionMonthFilter}
-                      aria-label="Filtrar lançamentos por mês (MM/AAAA)" className="w-[76px] min-w-0 bg-transparent text-sm text-ink outline-none" />
-                    {transactionMonthFilter && <button type="button" onClick={() => setTransactionMonthFilter("")} className="text-xs font-medium text-subtle hover:text-ink">Limpar</button>}
-                  </label>
-                </div>
-              </div>
-
-              {filteredTransactions.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[#D5DFEA] bg-white/40 px-5 py-12 text-center">
-                  <div className="text-3xl text-[#91A9C8]">⇄</div>
-                  <h4 className="mt-3 font-medium text-[#43536A]">
-                    Nenhum lançamento corresponde aos filtros
-                  </h4>
-                  <p className="mx-auto mt-2 max-w-sm text-xs leading-5 text-subtle">
-                    Seus lançamentos continuam cadastrados. Ajuste a pesquisa abaixo ou limpe os filtros para vê-los novamente.
-                  </p>
-                  <label className="mx-auto mt-5 flex max-w-md flex-col gap-2 text-left text-xs font-semibold text-muted">
-                    Pesquisar
-                    <input type="search" value={transactionSearch}
-                      onChange={event => setTransactionSearch(event.target.value)}
-                      placeholder="Digite ou apague a descrição pesquisada"
-                      className="w-full rounded-xl border border-white/90 bg-white/80 px-4 py-3 text-sm font-normal text-ink outline-none focus:border-[#A7BBD6]" />
-                  </label>
-                  <button type="button"
-                    onClick={() => { setTransactionColumnFilters({ date: "", description: "", category: "", amount: "" }); setTransactionSearch(""); setTransactionTypeFilter("all"); setReconciliationFilter("all"); setTransactionMonthFilter(""); }}
-                    className="mt-4 rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-5 py-3 text-sm font-semibold text-white">
-                    Limpar todos os filtros
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  <div className="sticky top-0 z-40 mb-3 flex min-h-12 flex-wrap items-center gap-2 rounded-xl border border-white/85 bg-[#F1F3F8]/95 px-3 py-2 text-xs text-muted shadow-[0_6px_20px_rgba(65,85,115,0.10)] backdrop-blur-2xl">
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={filteredTransactions.length > 0 && filteredTransactions.every(t => selectedTransactionIds.includes(t.id))} onChange={event => setSelectedTransactionIds(event.target.checked ? filteredTransactions.map(t => t.id) : [])} /> Selecionar visíveis</label>
-                    {selectedTransactionIds.length > 0 && <span>{selectedTransactionIds.length} selecionado(s)</span>}
-                    {selectedTransactionIds.length > 1 && <>
-                    <button type="button" disabled={!selectedTransactionIds.some(id => !lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => !lockedTransactionIds.includes(id)), true)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Conferir selecionados</button>
-                    <button type="button" disabled={!selectedTransactionIds.some(id => lockedTransactionIds.includes(id))} onClick={() => setTransactionLock(selectedTransactionIds.filter(id => lockedTransactionIds.includes(id)), false)} className="rounded-full bg-white/90 px-3 py-1.5 font-semibold disabled:opacity-40">Reabrir selecionados</button>
-                <button type="button" disabled={!selectedTransactionIds.length} onClick={() => setBulkCategoryOpen(open => !open)} className="rounded-full border border-indigo-200 bg-indigo-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Editar categoria em lote</button>
-                <button type="button" disabled={selectedTransactionIds.length !== 2} onClick={pairSelectedAsTransfer} className="rounded-full border border-sky-200 bg-sky-50/85 px-3 py-2 font-semibold text-ink disabled:opacity-40">Vincular como transferência</button>
-                    </>}
-                  </div>
-                  {bulkCategoryOpen && selectedTransactionIds.length > 1 && (
-                    <div className="relative z-40 mb-3 flex flex-wrap items-end gap-3 rounded-2xl border border-white/90 bg-white/85 p-4 shadow-lg backdrop-blur-2xl">
-                      <div className="relative z-50 min-w-[240px] flex-[2]">
-                        <GlassSubcategoryPicker categories={categories.filter(category => category.type === "income" || category.type === "expense")} categoryId={bulkCategoryId} subcategoryId={bulkSubcategoryId} onPick={(categoryId, subcategoryId) => { setBulkCategoryId(categoryId); setBulkSubcategoryId(subcategoryId); }} />
-                        <p className="mt-1 text-xs text-subtle">Digite a subcategoria; a categoria será identificada automaticamente.</p>
-                      </div>
-                      {bulkCategoryId && <div className="min-w-[160px] rounded-xl border border-line bg-white/65 px-3 py-2 text-sm text-ink"><span className="block text-xs text-subtle">Categoria identificada</span><strong>{categories.find(category => category.id === bulkCategoryId)?.name}</strong></div>}
-                      <button type="button" onClick={applyBulkCategory} disabled={!bulkCategoryId || !bulkSubcategoryId} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">Aplicar aos selecionados</button>
-                      <button type="button" onClick={() => setBulkCategoryOpen(false)} className="rounded-full border border-line bg-white px-4 py-2.5 text-sm">Cancelar</button>
-                      <p className="w-full text-xs text-subtle">Lançamentos conferidos, transferências vinculadas e tipos incompatíveis não serão alterados.</p>
-                    </div>
-                  )}
-                  <div className="sticky top-12 z-30 mb-2 hidden grid-cols-[32px_120px_88px_minmax(170px,2fr)_minmax(130px,1.2fr)_minmax(100px,1fr)_120px] items-start gap-3 rounded-xl border border-white/75 bg-[#F1F3F8]/95 px-4 py-3 shadow-[0_6px_20px_rgba(65,85,115,0.10)] backdrop-blur-2xl xl:grid">
-                    <span aria-label="Seleção" />
-                    <span className="text-xs font-semibold uppercase tracking-wide text-subtle">Situação</span>
-                    {(["date", "description", "category"] as const).map(column => (
-                      <div key={column} className="min-w-0 space-y-2">
-                        <button type="button" onClick={() => changeTransactionSort(column)} className="flex items-center gap-1 text-left text-xs font-semibold uppercase tracking-wide text-subtle">{({date:"Data",description:"Descrição",category:"Categoria"} as const)[column]} {transactionSort === column ? (transactionSortDirection === "asc" ? "↑" : "↓") : "↕"}</button>
-                        {showColumnFilters && <input value={transactionColumnFilters[column]} onChange={event => setTransactionColumnFilters(current => ({...current,[column]:event.target.value}))} placeholder="Filtrar..." aria-label={`Filtrar ${column}`} className="w-full min-w-0 rounded-lg border border-line bg-white/80 px-2 py-2 text-xs outline-none" />}
-                      </div>
-                    ))}
-                    <span className="text-xs font-semibold uppercase tracking-wide text-subtle">Conta</span>
-                    <div className="min-w-0 space-y-2 text-right">
-                      <button type="button" onClick={() => changeTransactionSort("amount")} className="ml-auto flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-subtle">Valor {transactionSort === "amount" ? (transactionSortDirection === "asc" ? "↑" : "↓") : "↕"}</button>
-                      {showColumnFilters && <input value={transactionColumnFilters.amount} onChange={event => setTransactionColumnFilters(current => ({...current,amount:event.target.value}))} placeholder="Ex.: 25,90" aria-label="Filtrar amount" className="w-full min-w-0 rounded-lg border border-line bg-white/80 px-2 py-2 text-xs outline-none" />}
-                    </div>
-                  </div>
-                  {showColumnFilters && <div className="mb-3 grid grid-cols-2 gap-2 xl:hidden">{(["date","description","category","amount"] as const).map(column => <label key={column} className="space-y-1 text-xs text-muted">{({date:"Data",description:"Descrição",category:"Categoria",amount:"Valor"} as const)[column]}<input value={transactionColumnFilters[column]} onChange={event => setTransactionColumnFilters(current => ({...current,[column]:event.target.value}))} placeholder="Filtrar..." className="w-full rounded-lg border border-line bg-white/80 px-2 py-2" /></label>)}</div>}
-                  {filteredTransactions.slice(0, extratosShown).map((transaction) => (
-                    <div key={transaction.id} style={transactionRowStyle(transaction.type, isTransactionLocked(transaction.id))} onClick={(event) => { if ((event.target as HTMLElement).closest("button, input, select, textarea, a, label, [role='combobox'], [role='listbox']")) return; if (isTransactionLocked(transaction.id)) return; editId === transaction.id ? setEditId(null) : startEdit(transaction); }} className={`relative my-1.5 rounded-[16px] border py-3 pl-5 pr-4 transition-shadow hover:shadow-[0_6px_20px_rgba(28,42,66,0.08)] ${isTransactionLocked(transaction.id) ? "cursor-default" : "cursor-pointer"} ${editId === transaction.id ? "z-30 overflow-visible ring-1 ring-[#A7BBD6] shadow-md" : "z-0 overflow-hidden"}`}>
-                      <div className="grid grid-cols-[28px_minmax(0,1fr)] gap-3 xl:grid-cols-[32px_120px_88px_minmax(170px,2fr)_minmax(130px,1.2fr)_minmax(100px,1fr)_120px] xl:items-start">
-                        <input type="checkbox" aria-label={`Selecionar lançamento ${transaction.id}`} checked={selectedTransactionIds.includes(transaction.id)} onChange={event => setSelectedTransactionIds(current => event.target.checked ? [...current,transaction.id] : current.filter(id => id !== transaction.id))} className="mt-1" />
-                        <div className="col-start-2 flex flex-wrap items-center gap-2 xl:col-start-2">
-                          {isTransactionLocked(transaction.id) ? <button type="button" title="Clique para reabrir este lançamento" onClick={() => setTransactionLock([transaction.id], false)} className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-[rgba(28,42,66,0.06)] px-2.5 text-xs font-medium text-muted hover:bg-[rgba(28,42,66,0.1)]"><svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3"><path d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>Conferido</button> : transaction.categoryId && transaction.subcategoryId ? <button type="button" title="Clique para marcar como conferido" onClick={() => setTransactionLock([transaction.id], true)} className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-amber-100/80 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-200/80"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />Conferir</button> : <span className="relative after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full md:h-7 bg-amber-100/80 px-2.5 text-xs font-semibold text-amber-800"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />Sem categoria</span>}
-                          {!isTransactionLocked(transaction.id) && <button type="button" onClick={() => deleteTransaction(transaction.id)} className="text-xs font-medium text-muted transition-colors hover:text-rose-700" title="Excluir lançamento">Excluir</button>}
-                          {transaction.ignored && <span title="Fora dos relatórios e totais; continua no saldo" className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[rgba(28,42,66,0.06)] px-2.5 text-[11px] font-medium text-muted">Ignorada</span>}
-                        </div>
-                        <span className="col-start-2 text-xs text-muted xl:col-start-3 xl:pt-1">{displayDate(transaction.date)}</span>
-                        <button type="button" disabled={isTransactionLocked(transaction.id)} aria-expanded={editId === transaction.id} onClick={() => editId === transaction.id ? setEditId(null) : startEdit(transaction)} className="col-start-2 min-w-0 whitespace-normal break-words text-left text-sm font-medium leading-relaxed text-ink disabled:cursor-default xl:col-start-4">{transaction.displayDescription || transaction.description}</button>
-                        <span className="col-start-2 min-w-0 whitespace-normal break-words text-xs leading-relaxed text-muted xl:col-start-5 xl:pt-1">{getCategoryNames(transaction).group}{getCategoryNames(transaction).subcategory ? " → " + getCategoryNames(transaction).subcategory : ""}</span>
-                        <span className="col-start-2 min-w-0 whitespace-normal break-words text-xs text-muted xl:col-start-6 xl:pt-1">{getTransactionAccountName(transaction)}</span>
-                        <button type="button" disabled={isTransactionLocked(transaction.id)} aria-expanded={editId === transaction.id} onClick={() => editId === transaction.id ? setEditId(null) : startEdit(transaction)} className={`col-start-2 whitespace-nowrap text-left text-sm font-semibold disabled:cursor-default xl:col-start-7 xl:text-right ${transaction.type === "income" ? "text-emerald-700" : transaction.type === "expense" ? "text-expense" : "text-muted"}`}>{transaction.type === "income" ? "+" : transaction.type === "expense" ? "−" : ""}{formatBalance(transaction.amountCents)} {!isTransactionLocked(transaction.id) && <span className="text-[#7A8BA4]">{editId === transaction.id ? "⌃" : "⌄"}</span>}</button>
-                      </div>
-                      {editId === transaction.id && editItem && !isTransactionLocked(transaction.id) && <div className="mt-4 space-y-3 border-t border-line pt-4">
-                        <label className="block space-y-1"><span className="text-xs text-muted">Descrição exibida</span><input value={editDescription} onChange={(event) => setEditDescription(event.target.value)} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm" /></label>
-                        {(editItem.type === "income" || editItem.type === "expense") && <div className="flex flex-wrap gap-2" role="group" aria-label="Natureza da movimentação">
-                          {(editItem.type === "income" ? [{value:"income",label:"Receita"},{value:"reimbursement",label:"Reembolso"},{value:"transfer",label:"Transferência"}] : [{value:"expense",label:"Despesa"},{value:"passthrough",label:"Repasse"},{value:"transfer",label:"Transferência"}]).map(option => {
-                            const selected = editAsTransfer ? option.value === "transfer" : editItem.type === "income" ? (editIsReimbursement ? option.value === "reimbursement" : option.value === "income") : (editIsPassThrough ? option.value === "passthrough" : option.value === "expense");
-                            return <button key={option.value} type="button" aria-pressed={selected} onClick={() => { const transfer = option.value === "transfer"; setEditAsTransfer(transfer); setEditIsReimbursement(option.value === "reimbursement"); setEditIsPassThrough(option.value === "passthrough"); setEditTransferError(""); setEditTransferDestination(""); setEditTransferMatchingIncome(""); if (!selected) {setEditCategoryId("");setEditSubcategoryId("");} }} className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${selected ? "border-[#9DB4D2] bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white" : "border-white/80 bg-white/60 text-muted"}`}>{option.label}</button>;
-                          })}
-                        </div>}
-                        {editItem.type === "expense" && editIsPassThrough && !editAsTransfer && <p className="text-xs text-muted">Repasse é a parte de uma receita que vai para outra pessoa: escolha a categoria da receita, que fica com o valor líquido.</p>}
-                        {editItem.type === "income" && editIsReimbursement && !editAsTransfer && <p className="text-xs text-muted">Reembolso reduz as despesas da categoria escolhida sem alterar o saldo bancário.</p>}
-                        {(editItem.type === "income" || editItem.type === "expense") && editAsTransfer && <div className="space-y-3 rounded-xl border border-line bg-white/65 p-3">
-                          <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Conta de origem" : "Conta de destino"}</span><select value={editTransferDestination} onChange={event => {setEditTransferDestination(event.target.value);setEditTransferMatchingIncome("");setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a conta</option>{accounts.filter(account => account.id !== editItem.accountId).map(account => <option key={account.id} value={account.id}>{account.name}</option>)}<option value="terceiros">{THIRD_PARTY_LABEL} (fora das minhas contas)</option></select></label>
-                          {editTransferDestination === "terceiros" && <p className="text-xs text-muted">{editItem.type === "income" ? "Dinheiro de outras pessoas que entrou na sua conta" : "Dinheiro que saiu da sua conta para outras pessoas"}: muda o saldo da conta, mas fica fora das suas receitas e despesas.</p>}
-                          {editTransferDestination !== "terceiros" && (() => { const matches = transactions.filter(item => item.type === (editItem.type === "income" ? "expense" : "income") && item.accountId === Number(editTransferDestination) && item.amountCents === editItem.amountCents && !item.internalTransferPairId && Math.abs(Date.parse(item.date + "T12:00:00Z") - Date.parse(editItem.date + "T12:00:00Z")) <= 3 * 86400000); return matches.length > 0 ? <label className="block space-y-1"><span className="text-xs text-muted">{editItem.type === "income" ? "Saída correspondente" : "Entrada correspondente"} (obrigatória quando encontrada)</span><select value={editTransferMatchingIncome} onChange={event => {setEditTransferMatchingIncome(event.target.value);setEditTransferError("");}} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm"><option value="">Selecione a movimentação</option>{matches.map(item => <option key={item.id} value={item.id}>{displayDate(item.date)} · {item.description} · {formatBalance(item.amountCents)}{isTransactionLocked(item.id) ? " (reabra antes)" : ""}</option>)}</select></label> : <p className="text-xs text-amber-800">Nenhuma movimentação correspondente encontrada (mesmo valor, até 3 dias). A transferência movimentará os saldos das duas contas. Confira se a outra movimentação já foi importada.</p>; })()}
-                          {editTransferError && <p role="alert" className="text-xs font-semibold text-rose-700">{editTransferError}</p>}
-                        </div>}
-                        {editItem.type !== "transfer" && !editAsTransfer && <div className="grid gap-3 sm:grid-cols-2">
-                          <GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={(categoryId) => {setEditCategoryId(categoryId);setEditSubcategoryId("");}} onCreate={(name) => {setEditCategoryId(createCategory(name, editCategoryType));setEditSubcategoryId("");}} />
-                          <GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(categoryId, subcategoryId) => {setEditCategoryId(categoryId);setEditSubcategoryId(subcategoryId);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }} />
-                        </div>}
-                        <label className="block space-y-1"><span className="text-xs text-muted">Por conta de quem? (opcional)</span><input value={editPaidFor} onChange={(event) => setEditPaidFor(event.target.value)} className="w-full rounded-xl border border-line bg-white p-2.5 text-sm" /></label>
-                        <p className="text-xs text-subtle">A edição não altera valor, data, conta nem o texto original do extrato.</p>
-                        <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditId(null)} className="rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-muted">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">{editAsTransfer ? "Confirmar transferência" : "Salvar e conferir"}</button></div>
-                      </div>}
-                    </div>
-                  ))}
-                  {filteredTransactions.length > extratosShown && <div className="flex flex-col items-center gap-1 py-4"><button type="button" onClick={() => setExtratosLimit({ key: extratosKey, count: extratosShown + 100 })} className="rounded-full border border-line bg-white/80 px-5 py-2.5 text-sm font-semibold text-ink">Mostrar mais 100</button><span className="text-xs text-subtle">Mostrando {extratosShown} de {filteredTransactions.length}</span></div>}
-                  </div>
-              )}
-            </div>
-
-            </>}
-
-          </div>
-        )}
 
         {/* ================================== */}
         {/* CONTAS */}
@@ -2547,6 +2256,52 @@ if (amountCents <= 0) {
         {active === "Lançamentos" && (
           <div className="space-y-4">
           {showTransactionForm && transactionFormBlock}
+          {showPendingReview && pendingTransactions.length > 0 && <div className="surface p-5 md:p-6">
+              <div className="flex items-start justify-between gap-3"><h3 className="font-semibold text-ink">Importações que parecem repetidas</h3><button type="button" onClick={() => setShowPendingReview(false)} className="rounded-full border border-line bg-white px-3 py-1 text-xs font-medium text-muted">Fechar</button></div>
+              <p className="mt-1 text-xs text-muted">Compare o lançamento recebido com os registros semelhantes. Nenhuma pendência altera saldos ou relatórios antes da aprovação.</p>
+              {pendingTransactions.length === 0 ? <p className="mt-5 text-sm text-muted">Nenhuma movimentação aguardando verificação.</p> :
+                <div className="mt-4 space-y-5">{pendingTransactions.map((item) => {
+                  const matches = possibleMatches(item);
+                  const accountName = item.type === "transfer" ? "Transferência" : accounts.find((a) => a.id === item.accountId)?.name || "Conta não encontrada";
+                  return <div key={item.id} className="rounded-2xl border border-line bg-white/75 p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-ink">Conferência de movimentação</p>
+                      <span className="text-xs text-muted">{matches.length} registro(s) semelhante(s)</span>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                        <p className="mb-2 text-xs font-semibold text-amber-900">Pendente — recebido do extrato</p>
+                        <p className="break-words text-sm font-medium text-ink">{item.description}</p>
+                        <p className="mt-2 text-xs text-muted">Data: {displayDate(item.date)}</p>
+                        <p className="text-xs text-muted">Banco: {accountName}</p>
+                        <p className="text-xs text-muted">Tipo: {item.type === "income" ? "Receita" : item.type === "expense" ? "Despesa" : "Transferência"}</p>
+                        <p className="mt-2 text-sm font-semibold">{item.type === "expense" ? "−" : "+"}{formatBalance(item.amountCents)}</p>
+                      </div>
+                      <div className="rounded-xl border border-line bg-[#F7F9FC] p-3">
+                        <p className="mb-2 text-xs font-semibold text-muted">Possível duplicidade — comparação</p>
+                        {matches.length ? <div className="space-y-3">{matches.map(({ transaction: candidate, location }) => <div key={location + candidate.id} className="border-b border-line pb-3 last:border-0 last:pb-0">
+                          <p className="text-[11px] font-semibold text-muted">{location}</p>
+                          <p className="mt-1 break-words text-sm font-medium text-ink">{candidate.description}</p>
+                          <p className="mt-2 text-xs text-muted">Data: {displayDate(candidate.date)}</p>
+                          <p className="text-xs text-muted">Banco: {accounts.find((a) => a.id === (candidate.type === "transfer" ? candidate.fromAccountId : candidate.accountId))?.name || "Conta não encontrada"}</p>
+                          <p className="text-xs text-muted">Tipo: {candidate.type === "income" ? "Receita" : candidate.type === "expense" ? "Despesa" : "Transferência"}</p>
+                          <p className="mt-2 text-sm font-semibold">{candidate.type === "expense" ? "−" : "+"}{formatBalance(candidate.amountCents)}</p>
+                        </div>)}</div> : <p className="text-xs leading-5 text-muted">Nenhum registro correspondente foi encontrado entre os lançamentos atuais ou outras pendências. A suspeita pode ter sido identificada durante a leitura dos extratos, ou o registro original pode ter sido alterado.</p>}
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap justify-end gap-2">
+                      <button type="button" className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white" onClick={() => {
+                        if (!window.confirm("Você verificou os registros semelhantes e confirma que esta movimentação é nova? Aprovar adicionará um lançamento e afetará seus saldos.")) return;
+                        setTransactions((current) => [...current, { ...item, id: Math.max(Date.now(), ...current.map((t) => t.id + 1)) }]);
+                        setPendingTransactions((current) => current.filter((t) => t.id !== item.id));
+                      }}>Aprovar lançamento</button>
+                      <button type="button" className="rounded-full border border-line px-4 py-2 text-xs font-semibold" onClick={() => {
+                        if (window.confirm("Descartar somente esta pendência? Nenhum lançamento confirmado será excluído. Ela não voltará nas próximas importações do Drive.")) { dismissImported(item); setPendingTransactions((current) => current.filter((t) => t.id !== item.id)); }
+                      }}>Descartar pendência</button>
+                    </div>
+                  </div>;
+                })}</div>}
+            </div>}
           {!reportFocus && <DuplicateNotice transactions={transactions} cardEntries={cardEntries} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onOpen={(month) => { setReconcileMonth(month); setActive("Lançamentos · Conciliação"); }} />}
           {!reportFocus && <ReimbursementReview transactions={transactions} cardEntries={cardEntries} categories={categories} accounts={accounts} lockedTransactionIds={lockedTransactionIds}
             onApply={(next, locked, message) => commitWithUndo(message, { transactions: next, locked })}
@@ -2561,7 +2316,7 @@ if (amountCents <= 0) {
                 ...(cardIds.length ? { cards: cardEntries.map((entry) => cIds.has(entry.id) ? { ...entry, ignored: ignored || undefined } : entry) } : {}),
               });
             }}
-            importPending={{ count: pendingTransactions.length, onReview: () => { setActive("Lançamentos · Extratos"); setTransactionTab("pending"); } }}
+            importPending={{ count: pendingTransactions.length, onReview: () => { setShowPendingReview(true); window.scrollTo({ top: 0, behavior: "smooth" }); } }}
             transferSuggestions={{ count: transferSuggestions.length, list: transferSuggestions.map(renderTransferSuggestion) }} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
             focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { const back = reportFocus?.from ?? "Relatórios"; setReportFocus(null); setActive(back); }}
             onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement, reimbursesId) => {
@@ -2583,8 +2338,10 @@ if (amountCents <= 0) {
                 return current.map((entry) => plan.has(entry.id) ? { ...entry, ...plan.get(entry.id) } : entry);
               });
             }}
-            onSetCardCredit={(id, nature) => commitWithUndo(nature === "payment" ? "Marcado como pagamento da fatura." : nature === "cashback" ? "Marcado como cashback e conferido." : "Marcado como ajuste de fatura e conferido.", {
-              cards: cardEntries.map((entry) => entry.id !== id ? entry : nature === "payment"
+            onSetCardCredit={(id, nature, purchaseId) => commitWithUndo(nature === "payment" ? "Marcado como pagamento da fatura." : nature === "cashback" ? "Marcado como cashback e conferido." : nature === "refund" ? "Estorno ligado à compra e conferido." : "Marcado como ajuste de fatura e conferido.", {
+              cards: cardEntries.map((entry) => entry.id !== id ? entry : nature === "refund"
+                ? (() => { const purchase = cardEntries.find((item) => item.id === purchaseId); return { ...entry, kind: "credit" as const, creditNature: "refund" as const, refundedPurchaseId: purchaseId, categoryId: purchase?.categoryId, subcategoryId: purchase?.subcategoryId, reviewed: true }; })()
+                : nature === "payment"
                 ? { ...entry, kind: "payment" as const, creditNature: undefined, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined }
                 : { ...entry, kind: "credit" as const, creditNature: nature, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined, reviewed: true }),
             })}
@@ -2595,7 +2352,13 @@ if (amountCents <= 0) {
                 ...(cardIds.length ? { cards: cardEntries.map((entry) => ids.has(entry.id) ? { ...entry, reviewed: true } : entry) } : {}),
               });
             }}
-            onOpenFull={(kind, id) => openFromReport(kind === "conta" ? "transactions" : "cards", "lançamento selecionado", kind === "conta" ? [id as number] : [], kind === "cartao" ? [id as string] : [])}
+            onRename={(id, text) => setTransactions((current) => current.map((item) => item.id === id ? { ...item, displayDescription: text && text !== item.description ? text : undefined } : item))}
+            onConvertToTransfer={convertToTransfer}
+            onUnpairTransfer={(id) => transactions.find((t) => t.id === id)?.type === "transfer" ? revertThirdParty(id) : unpairTransfer(id)}
+            onSetCardKind={(id, kind) => commitWithUndo(kind === "purchase" ? "Agora é uma compra: escolha a categoria." : kind === "payment" ? "Marcado como pagamento da fatura." : "Agora é um crédito: diga o que ele é.", {
+              cards: cardEntries.map((entry) => entry.id === id ? { ...entry, kind, creditNature: undefined, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined, reviewed: kind === "payment" ? entry.reviewed : false } : entry),
+            })}
+            renderAnticipate={(id) => { const entry = cardEntries.find((item) => item.id === id); return entry ? <AnticipatePanel key={id} entry={entry} entries={cardEntries} onChange={(next) => commitWithUndo("Parcelas movidas de fatura.", { cards: next })} /> : null; }}
           />
           </div>
         )}
@@ -2604,12 +2367,8 @@ if (amountCents <= 0) {
           <Reconcile key={reconcileMonth ?? "auto"} initialMonth={reconcileMonth ?? undefined} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} onReconcile={reconcile} />
         )}
 
-        {active === "Lançamentos · Cartões" && (
-          <CardsManager entries={cardEntries} onChange={setCardEntries} onUndoableChange={(next, message) => commitWithUndo(message, { cards: next })} categories={categories} onCategoriesChange={setCategories} cards={cards} onCardsChange={changeCards}
-            focusIds={reportFocus?.cardIds} focusNotice={reportFocus && <ReportFocusChip label={reportFocus.label} origin={reportFocus.from} onBack={() => { const back = reportFocus.from ?? "Relatórios"; setReportFocus(null); setActive(back); }} onClear={() => setReportFocus(null)} />} />
-        )}
         {active === "Assinaturas" && <Subscriptions transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} state={subscriptions} onStateChange={setSubscriptions} onApply={commitWithUndo} />}
-        {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} cards={cards} onCardsChange={changeCards} categories={categories} transactions={transactions} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onApply={commitWithUndo} />}
+        {active === "Cartões" && <CardInvoiceHistory entries={cardEntries} cards={cards} onCardsChange={changeCards} categories={categories} transactions={transactions} accounts={accounts} lockedTransactionIds={lockedTransactionIds} onApply={commitWithUndo} onOpenInvoice={(label, ids) => openFromReport("cards", label, [], ids, "Cartões")} />}
 
         {active === "Central de Importações" && <DriveSettings transactions={transactions} pendingTransactions={pendingTransactions} dismissedImportKeys={dismissedImportKeys} accounts={accounts} categories={categories} cardEntries={cardEntries} cards={cards} importDestinations={importDestinations} onImportDestinations={setImportDestinations}
           onImport={addImportedTransactions} onCardImport={addImportedCards} onPending={addPendingTransactions} />}
@@ -2654,7 +2413,7 @@ if (amountCents <= 0) {
         )}
 
 
-        {!["Visão geral", "Contas", "Lançamentos", "Lançamentos · Extratos", "Lançamentos · Cartões", "Lançamentos · Conciliação", "Cartões", "Assinaturas", "Categorias", "Configurações", "Central de Importações", "Investimentos", "Relatórios", "Orçamento"].includes(active) && (
+        {!["Visão geral", "Contas", "Lançamentos", "Lançamentos · Conciliação", "Cartões", "Assinaturas", "Categorias", "Configurações", "Central de Importações", "Investimentos", "Relatórios", "Orçamento"].includes(active) && (
           <div className="flex min-h-[420px] flex-col items-center justify-center surface p-8 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E7EEF7] text-3xl text-muted">✧</div>
             <h3 className="mt-5 text-xl font-semibold text-ink">{active}</h3>
