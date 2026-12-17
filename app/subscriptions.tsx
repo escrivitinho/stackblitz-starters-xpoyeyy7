@@ -190,8 +190,13 @@ export default function Subscriptions({ transactions, cardEntries, accounts, cat
                       </div>
                       <div className="shrink-0 text-right"><p className="text-sm font-semibold tabular-nums text-ink">{formatCents(sub.amountCents)}</p><p className="text-[11px] text-subtle">por mês</p></div>
                     </div>
-                    {alerts.map((a) => <p key={a} className="mt-1 text-xs text-amber-700">{a}</p>)}
                   </button>
+                  {alerts.map((a) => (
+                    <div key={a.text} className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
+                      <p className="text-xs text-amber-700">{a.text}</p>
+                      {a.seenKey && <button type="button" aria-label={"Marcar como ciente o aviso de preço de " + sub.name} onClick={() => onStateChange({ ...state, items: state.items.map((s) => (s.id === sub.id ? { ...s, priceAlertSeen: a.seenKey } : s)) })} className="rounded-full border border-line bg-white px-2.5 py-0.5 text-[11px] font-semibold text-muted hover:text-ink">Ciente</button>}
+                    </div>
+                  ))}
                   {isOpen && draft && (
                     <div className="mt-2 space-y-3 rounded-[14px] border border-line/70 bg-white/70 p-3">
                       <div role="group" aria-label={"Meses de " + sub.name}>

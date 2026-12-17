@@ -24,6 +24,8 @@ export type Subscription = {
   peopleSince?: string;
   /** Mês (AAAA-MM) em que você cancelou. */
   cancelledFrom?: string;
+  /** Aviso de mudança de preço que você marcou como ciente ("AAAA-MM:centavos" da cobrança nova). */
+  priceAlertSeen?: string;
 };
 export type SubscriptionState = { items: Subscription[]; dismissed: string[] };
 export const emptySubscriptions: SubscriptionState = { items: [], dismissed: [] };
@@ -112,23 +114,26 @@ export function timeline(sub: Subscription, charges: Charge[], currentMonth: str
   return rows.reverse();
 }
 
-/** Avisos: mudou de preço, parou de ser cobrada, ou cobrada depois de cancelada. */
-export function alertsOf(sub: Subscription, charges: Charge[], currentMonth: string): string[] {
+export type SubscriptionAlert = { text: string; /** Só no aviso de preço: chave para marcar como ciente. */ seenKey?: string };
+
+/** Avisos: mudou de preço (só nas ativas, até você marcar ciente), parou de ser cobrada, ou cobrada depois de cancelada. */
+export function alertsOf(sub: Subscription, charges: Charge[], currentMonth: string): SubscriptionAlert[] {
   const own = chargesOf(sub, charges);
-  const out: string[] = [];
+  const out: SubscriptionAlert[] = [];
   const now = monthNumber(currentMonth);
-  // Última mudança de preço, se foi nos últimos 3 meses.
-  for (let i = own.length - 1; i > 0; i--) {
+  // Última mudança de preço, se foi nos últimos 3 meses. Em cancelada não interessa mais.
+  if (!sub.cancelledFrom) for (let i = own.length - 1; i > 0; i--) {
     const [prev, cur] = [own[i - 1], own[i]];
     if (Math.abs(cur.amountCents - prev.amountCents) <= 1) continue;
-    if (now - monthNumber(cur.month) <= 2) out.push((cur.amountCents > prev.amountCents ? "Subiu" : "Baixou") + " de " + brl(prev.amountCents) + " para " + brl(cur.amountCents) + " em " + show(cur.month) + ".");
+    const seenKey = cur.month + ":" + cur.amountCents;
+    if (now - monthNumber(cur.month) <= 2 && sub.priceAlertSeen !== seenKey) out.push({ text: (cur.amountCents > prev.amountCents ? "Subiu" : "Baixou") + " de " + brl(prev.amountCents) + " para " + brl(cur.amountCents) + " em " + show(cur.month) + ".", seenKey });
     break;
   }
   const lastMonth = own.length ? own[own.length - 1].month : null;
-  if (!sub.cancelledFrom && lastMonth && now - monthNumber(lastMonth) >= 2) out.push("Sem cobrança desde " + show(lastMonth) + ". Cancelou? Marque como cancelada.");
+  if (!sub.cancelledFrom && lastMonth && now - monthNumber(lastMonth) >= 2) out.push({ text: "Sem cobrança desde " + show(lastMonth) + ". Cancelou? Marque como cancelada." });
   if (sub.cancelledFrom) {
     const after = own.filter((c) => c.month >= sub.cancelledFrom!);
-    if (after.length) out.push("Cancelada em " + show(sub.cancelledFrom) + ", mas ainda cobrada em " + after.map((c) => show(c.month)).join(", ") + ".");
+    if (after.length) out.push({ text: "Cancelada em " + show(sub.cancelledFrom) + ", mas ainda cobrada em " + after.map((c) => show(c.month)).join(", ") + "." });
   }
   return out;
 }

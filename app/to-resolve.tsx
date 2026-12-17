@@ -66,7 +66,7 @@ export default function ToResolve(props: {
   const subscriptionAlerts = useMemo(() => {
     if (!subscriptions.items.length) return [];
     const charges = allCharges(transactions, cardEntries, accounts);
-    return subscriptions.items.flatMap((sub) => alertsOf(sub, charges, today.slice(0, 7)).map((text) => ({ name: sub.name, text })));
+    return subscriptions.items.flatMap((sub) => alertsOf(sub, charges, today.slice(0, 7)).map((alert) => ({ name: sub.name, text: alert.text })));
   }, [subscriptions, transactions, cardEntries, accounts, today]);
 
   const items: { key: string; tone: "urgent" | "normal"; title: ReactNode; detail?: ReactNode; action: string; onClick: () => void }[] = [];
