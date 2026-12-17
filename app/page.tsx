@@ -10,6 +10,7 @@ import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/catego
 import AccountLogo from "./components/account-logo";
 import { mergeExcelCategories, classifyExcelTransaction, normalizeCategories, migrateTransactions } from "./lib/category-migration";
 import { normalizeKey, normalizeLoose } from "./lib/text";
+import { findPendingMatches } from "./lib/pending-match";
 import { todayISO, displayDate } from "./lib/dates";
 
 import { AnticipatePanel, GlassSelect, type CardEntry } from "./cards-manager";
@@ -1021,19 +1022,8 @@ const accountsWithBalance = accounts.filter(
     }
   }
 
-  function possibleMatches(item: Transaction): Array<{ transaction: Transaction; location: string }> {
-    if (item.type === "transfer") return [];
-    const matches = (candidate: Transaction) =>
-      candidate.type !== "transfer" &&
-      candidate.accountId === item.accountId &&
-      candidate.date === item.date &&
-      candidate.type === item.type &&
-      candidate.amountCents === item.amountCents &&
-      normalizeLoose(candidate.description) === normalizeLoose(item.description);
-    const confirmed = transactions.filter(matches).map((transaction) => ({ transaction, location: "Já registrado em Lançamentos" }));
-    const otherPending = pendingTransactions.filter((candidate) => candidate.id !== item.id && matches(candidate))
-      .map((transaction) => ({ transaction, location: "Outra pendência" }));
-    return [...confirmed, ...otherPending];
+  function possibleMatches(item: Transaction) {
+    return findPendingMatches(item, transactions, pendingTransactions);
   }
 
   function goToPage(page: string) {
@@ -2312,7 +2302,7 @@ if (amountCents <= 0) {
                   return <div key={item.id} className="rounded-2xl border border-line bg-white/75 p-4">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-ink">Conferência de movimentação</p>
-                      <span className="text-xs text-muted">{matches.length} registro(s) semelhante(s)</span>
+                      <span className="text-xs text-muted">{matches.length === 0 ? "Original não encontrado" : matches.length === 1 ? "1 possível original" : matches.length + " possíveis originais"}</span>
                     </div>
                     <div className="grid gap-3 md:grid-cols-2">
                       <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
@@ -2325,14 +2315,16 @@ if (amountCents <= 0) {
                       </div>
                       <div className="rounded-xl border border-line bg-[#F7F9FC] p-3">
                         <p className="mb-2 text-xs font-semibold text-muted">Possível duplicidade — comparação</p>
-                        {matches.length ? <div className="space-y-3">{matches.map(({ transaction: candidate, location }) => <div key={location + candidate.id} className="border-b border-line pb-3 last:border-0 last:pb-0">
-                          <p className="text-[11px] font-semibold text-muted">{location}</p>
+                        {matches.length ? <div className="space-y-3">{matches.map(({ transaction: candidate, location, label }) => <div key={location + candidate.id} className="border-b border-line pb-3 last:border-0 last:pb-0">
+                          <p className="text-[11px] font-semibold text-muted">{location} · {label}</p>
                           <p className="mt-1 break-words text-sm font-medium text-ink">{candidate.description}</p>
                           <p className="mt-2 text-xs text-muted">Data: {displayDate(candidate.date)}</p>
-                          <p className="text-xs text-muted">Banco: {accounts.find((a) => a.id === (candidate.type === "transfer" ? candidate.fromAccountId : candidate.accountId))?.name || "Conta não encontrada"}</p>
-                          <p className="text-xs text-muted">Tipo: {candidate.type === "income" ? "Receita" : candidate.type === "expense" ? "Despesa" : "Transferência"}</p>
-                          <p className="mt-2 text-sm font-semibold">{candidate.type === "expense" ? "−" : "+"}{formatBalance(candidate.amountCents)}</p>
-                        </div>)}</div> : <p className="text-xs leading-5 text-muted">Nenhum registro correspondente foi encontrado entre os lançamentos atuais ou outras pendências. A suspeita pode ter sido identificada durante a leitura dos extratos, ou o registro original pode ter sido alterado.</p>}
+                          {candidate.type === "transfer"
+                            ? <p className="text-xs text-muted">De {candidate.fromAccountId === THIRD_PARTY_ACCOUNT_ID ? THIRD_PARTY_LABEL : accounts.find((a) => a.id === candidate.fromAccountId)?.name || "Conta não encontrada"} para {candidate.toAccountId === THIRD_PARTY_ACCOUNT_ID ? THIRD_PARTY_LABEL : accounts.find((a) => a.id === candidate.toAccountId)?.name || "Conta não encontrada"}</p>
+                            : <p className="text-xs text-muted">Banco: {accounts.find((a) => a.id === candidate.accountId)?.name || "Conta não encontrada"}</p>}
+                          <p className="text-xs text-muted">Tipo: {candidate.type === "income" ? "Receita" : candidate.type === "expense" ? "Despesa" : "Transferência"}{candidate.type !== "transfer" && candidate.group ? " · " + candidate.group + (candidate.subcategory ? " › " + candidate.subcategory : "") : ""}</p>
+                          <p className="mt-2 text-sm font-semibold">{candidate.type === "expense" || (candidate.type === "transfer" && item.type === "expense") ? "−" : "+"}{formatBalance(candidate.amountCents)}</p>
+                        </div>)}</div> : <p className="text-xs leading-5 text-muted">Nenhum lançamento desta conta com o mesmo valor até 3 dias antes ou depois. O original pode ter sido excluído ou ter o valor alterado; se não reconhecer um igual em Lançamentos, aprove.</p>}
                       </div>
                     </div>
                     <div className="mt-3 flex flex-wrap justify-end gap-2">
