@@ -7,16 +7,6 @@ import { sharesOf } from "./receivables";
 import { invoiceTotal } from "../card-invoice-history";
 import { normalizeKey } from "./text";
 
-/** Despesas que entram na projeção do mês: "Categoria › Subcategoria". null = sugestão automática. */
-export type ProjectionSettings = { fixed: string[] };
-
-export function sanitizeProjection(value: unknown): ProjectionSettings | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const fixed = (value as Record<string, unknown>).fixed;
-  if (!Array.isArray(fixed)) return null;
-  return { fixed: fixed.filter((s): s is string => typeof s === "string" && s.length > 0) };
-}
-
 const fixedKey = (label: string) => normalizeKey(label);
 
 /** Os 3 meses completos antes do mês informado (AAAA-MM). */
@@ -31,7 +21,7 @@ export type Projection = {
   month: string;
   months: string[];
   income: { averageCents: number; byMonth: number[] };
-  fixed: { averageCents: number; items: FixedCandidate[]; candidates: FixedCandidate[]; automatic: boolean };
+  fixed: { averageCents: number; items: FixedCandidate[] };
   card: { invoiceCents: number; othersCents: number; netCents: number; cards: Array<{ card: string; invoiceCents: number; othersCents: number }> };
   balanceCents: number;
 };
@@ -39,14 +29,14 @@ export type Projection = {
 /**
  * Projeção do mês:
  * renda = média das receitas dos 3 meses completos anteriores (regra do Relatório);
- * despesas fixas = média, nos mesmos 3 meses, das subcategorias marcadas como fixas, só o que saiu das contas
+ * despesas fixas = média, nos mesmos 3 meses, das subcategorias marcadas "Fixa" em Categorias, só o que saiu das contas
  * (o que é do cartão já está na fatura); cartão = faturas que vencem no mês menos o que é de outras pessoas.
  */
 export function buildProjection(args: {
   month: string; transactions: Transaction[]; cardEntries: CardEntry[]; categories: Category[];
-  reportClassified: ReturnType<typeof classifyForReport>; familyAssumptions: FamilyAssumptions; settings: ProjectionSettings | null;
+  reportClassified: ReturnType<typeof classifyForReport>; familyAssumptions: FamilyAssumptions;
 }): Projection {
-  const { month, transactions, cardEntries, categories, reportClassified, familyAssumptions, settings } = args;
+  const { month, transactions, cardEntries, categories, reportClassified, familyAssumptions } = args;
   const months = previousThree(month);
 
   const incomeByMonth = months.map((m) => monthReportTotals(reportClassified, m, familyAssumptions).income);
@@ -69,8 +59,7 @@ export function buildProjection(args: {
     .map((e) => ({ label: e.label, byMonth: e.byMonth, averageCents: Math.round(e.byMonth.reduce((n, c) => n + c, 0) / months.length), everyMonth: e.byMonth.every((c) => c > 0) }))
     .filter((c) => c.averageCents > 0)
     .sort((a, b) => b.averageCents - a.averageCents);
-  const automatic = settings === null;
-  const chosen = automatic ? new Set(candidates.filter((c) => c.everyMonth).map((c) => fixedKey(c.label))) : new Set(settings.fixed.map(fixedKey));
+  const chosen = new Set(categories.filter((c) => c.type === "expense").flatMap((c) => c.subcategories.filter((sub) => sub.fixed).map((sub) => fixedKey(c.name + " › " + sub.name))));
   const items = candidates.filter((c) => chosen.has(fixedKey(c.label)));
   const fixedAverage = items.reduce((n, c) => n + c.averageCents, 0);
 
@@ -98,7 +87,7 @@ export function buildProjection(args: {
   return {
     month, months,
     income: { averageCents: incomeAverage, byMonth: incomeByMonth },
-    fixed: { averageCents: fixedAverage, items, candidates, automatic },
+    fixed: { averageCents: fixedAverage, items },
     card: { invoiceCents, othersCents, netCents, cards },
     balanceCents: incomeAverage - fixedAverage - netCents,
   };

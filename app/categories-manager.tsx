@@ -11,7 +11,8 @@ export type Category = {
   id: string;
   name: string;
   type: CategoryType;
-  subcategories: { id: string; name: string }[];
+  /** fixed: despesa fixa, entra na Projeção do mês da Visão geral (só em categorias de despesa). */
+  subcategories: { id: string; name: string; fixed?: boolean }[];
 };
 
 type Props = {
@@ -337,6 +338,11 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
                           ) : (
                             <>
                               <span className="min-w-0 flex-1 text-sm text-muted">{item.name}</span>
+                              {category.type === "expense" && (
+                                <button type="button" aria-pressed={item.fixed === true} title="Despesa fixa: entra na Projeção do mês da Visão geral"
+                                  onClick={() => onChange(categories.map((c) => c.id === category.id ? { ...c, subcategories: c.subcategories.map((sub) => sub.id === item.id ? (item.fixed ? { id: sub.id, name: sub.name } : { ...sub, fixed: true }) : sub) } : c))}
+                                  className={`rounded-full px-3 py-1.5 text-xs font-medium ${item.fixed ? "bg-primary text-white" : "border border-line bg-white/80 text-muted hover:bg-white"}`}>{item.fixed ? "✓ Fixa" : "Fixa"}</button>
+                              )}
                               <button onClick={() => startEditingSubcategory(category.id, item.id, item.name)} className="rounded-full border border-line bg-white/80 px-3 py-1.5 text-xs font-medium text-muted hover:bg-white">✎ Editar</button>
                               <button onClick={() => removeSubcategory(category.id, item.id)} className="rounded-full px-2 py-1.5 text-xs text-rose-500 hover:bg-rose-50">Excluir</button>
                             </>

@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { formatCents } from "./lib/money";
-import { normalizeKey } from "./lib/text";
-import type { Projection, ProjectionSettings } from "./lib/projection";
+import type { Projection } from "./lib/projection";
 
 const monthName = (month: string, style: "long" | "short" = "long") => new Date(month + "-01T12:00:00Z").toLocaleDateString("pt-BR", { month: style, timeZone: "UTC" }).replace(".", "");
 
@@ -11,18 +10,12 @@ const monthName = (month: string, style: "long" | "short" = "long") => new Date(
  * Projeção do mês, na Visão geral: renda esperada (média de 3 meses), despesas fixas esperadas (média de 3 meses das
  * subcategorias marcadas), cartão (faturas que vencem no mês menos o que é de outras pessoas) e o saldo esperado.
  */
-export default function MonthProjection({ projection, onChange, onOpenCards }: {
-  projection: Projection; onChange: (next: ProjectionSettings | null) => void; onOpenCards: () => void;
+export default function MonthProjection({ projection, onOpenCards, onOpenCategories }: {
+  projection: Projection; onOpenCards: () => void; onOpenCategories: () => void;
 }) {
   const [open, setOpen] = useState<"" | "renda" | "fixas" | "cartao">("");
   const { income, fixed, card, balanceCents, months } = projection;
   const period = monthName(months[0], "short") + " a " + monthName(months[2], "short");
-  const chosen = new Set(fixed.items.map((i) => normalizeKey(i.label)));
-  const toggle = (label: string) => {
-    const next = new Set(fixed.items.map((i) => i.label));
-    if (chosen.has(normalizeKey(label))) next.delete(label); else next.add(label);
-    onChange({ fixed: Array.from(next) });
-  };
   const row = (key: "renda" | "fixas" | "cartao", label: string, detail: string, cents: number, sign: "+" | "−") => (
     <button type="button" aria-expanded={open === key} onClick={() => setOpen(open === key ? "" : key)} className="flex w-full items-center justify-between gap-3 rounded-[12px] px-1 py-2 text-left hover:bg-white/60">
       <span className="min-w-0"><span className="block text-sm font-medium text-ink">{label}</span><span className="block text-xs text-subtle">{detail}</span></span>
@@ -45,23 +38,20 @@ export default function MonthProjection({ projection, onChange, onOpenCards }: {
           )}
         </div>
         <div>
-          {row("fixas", "Despesas fixas esperadas", (fixed.items.length === 1 ? "1 despesa" : fixed.items.length + " despesas") + ", média de " + period + (fixed.automatic ? " · sugestão automática" : ""), fixed.averageCents, "−")}
+          {row("fixas", "Despesas fixas esperadas", fixed.items.length ? (fixed.items.length === 1 ? "1 despesa" : fixed.items.length + " despesas") + ", média de " + period : "Nenhuma marcada como fixa", fixed.averageCents, "−")}
           {open === "fixas" && (
             <div className={box}>
-              <p className="text-muted">Marque o que é fixo. Entram só as despesas pagas pelas contas; o que é do cartão já está na fatura.{fixed.automatic ? " Por enquanto, estão marcadas as que apareceram nos 3 meses." : ""}</p>
-              {fixed.candidates.length === 0 && <p className="mt-2 text-subtle">Nenhuma despesa nas contas de {period}.</p>}
-              <ul className="mt-2 max-h-72 space-y-0.5 overflow-y-auto">
-                {fixed.candidates.map((c) => (
-                  <li key={c.label}>
-                    <label className="flex cursor-pointer items-center gap-2 rounded-[10px] px-1 py-1 hover:bg-white">
-                      <input type="checkbox" checked={chosen.has(normalizeKey(c.label))} onChange={() => toggle(c.label)} className="h-4 w-4 shrink-0 accent-[var(--color-ink,#111)]" />
-                      <span className="min-w-0 flex-1"><span className="block truncate text-ink">{c.label}</span><span className="block text-subtle tabular-nums">{c.byMonth.map((v) => formatCents(v)).join(" · ")}</span></span>
-                      <span className="shrink-0 font-semibold tabular-nums text-ink">{formatCents(c.averageCents)}</span>
-                    </label>
+              <p className="text-muted">Subcategorias marcadas como “Fixa” em Categorias. Entram só as despesas pagas pelas contas; o que é do cartão já está na fatura.</p>
+              {fixed.items.length === 0 && <p className="mt-2 text-subtle">Nenhuma subcategoria fixa com gasto nas contas de {period}.</p>}
+              <ul className="mt-2 space-y-1">
+                {fixed.items.map((c) => (
+                  <li key={c.label} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1"><span className="block truncate text-ink">{c.label}</span><span className="block text-subtle tabular-nums">{c.byMonth.map((v) => formatCents(v)).join(" · ")}</span></span>
+                    <span className="shrink-0 font-semibold tabular-nums text-ink">{formatCents(c.averageCents)}</span>
                   </li>
                 ))}
               </ul>
-              {!fixed.automatic && <button type="button" onClick={() => onChange(null)} className="mt-2 text-subtle hover:text-ink">Voltar para a sugestão automática</button>}
+              <button type="button" onClick={onOpenCategories} className="mt-2 text-subtle hover:text-ink">Marcar ou desmarcar em Categorias ›</button>
             </div>
           )}
         </div>
