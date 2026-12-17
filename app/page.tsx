@@ -13,7 +13,7 @@ import { normalizeKey, normalizeLoose } from "./lib/text";
 import { todayISO, displayDate } from "./lib/dates";
 
 import { AnticipatePanel, GlassSelect, type CardEntry } from "./cards-manager";
-import CardInvoiceHistory from "./card-invoice-history";
+import CardInvoiceHistory, { currentInvoicesTotal } from "./card-invoice-history";
 import { sanitizeCards, invoiceDate, firstInvoiceMonth, cardColor, type CreditCard } from "./lib/cards";
 import DriveSettings from "./drive-settings";
 import { ofxImportKey, caixaImportId, isLegacyCaixaId } from "./lib/bank-import";
@@ -790,6 +790,8 @@ const totalBalanceCents = calculateTotalBalance(
   accounts.filter((account) => !account.excludeFromTotal),
   transactions
 );
+// Faturas atuais dos cartões: o "Livre depois das faturas" da Visão geral desconta do disponível.
+const openInvoices = useMemo(() => currentInvoicesTotal(cardEntries, cards, new Date().toISOString().slice(0, 10)), [cardEntries, cards]);
 const excludedAccountNames = accounts.filter((account) => account.excludeFromTotal).map((account) => account.name);
 
 const accountsWithBalance = accounts.filter(
@@ -1755,15 +1757,15 @@ if (amountCents <= 0) {
 
       {/* BARRA DE ABAS (celular): vidro flutuante na base da tela */}
       <nav aria-label="Menu principal" className="glass-strong fixed inset-x-3 bottom-3 z-[55] flex items-stretch justify-around rounded-[24px] px-1.5 py-1.5 md:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
-        {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Lançamentos · Conciliação","Conciliar"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
+        {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Cartões","Cartões"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
           <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
             className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[11px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
-            <NavIcon name={page === "Lançamentos · Conciliação" ? "Conciliação" : page} />
+            <NavIcon name={page} />
             <span className="truncate">{label}</span>
           </button>
         ))}
         <button type="button" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen((open) => !open)}
-          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[11px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Lançamentos · Conciliação","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
+          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[11px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Cartões","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
           <NavIcon name="Mais" />
           <span>Mais</span>
         </button>
@@ -1771,10 +1773,10 @@ if (amountCents <= 0) {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
           <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
-            {["Cartões","Assinaturas","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
+            {["Lançamentos · Conciliação","Assinaturas","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
                 className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
-                <NavIcon name={page === "Lançamentos · Conciliação" ? "Lançamentos" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page}
+                <NavIcon name={page === "Lançamentos · Conciliação" ? "Conciliação" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page}
               </button>
             ))}
             <button type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} className="flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base text-ink"><NavIcon name={theme === "dark" ? "Sol" : "Lua"} /> {theme === "dark" ? "Modo claro" : "Modo noturno"}</button>
@@ -1837,6 +1839,15 @@ if (amountCents <= 0) {
                   <p className="mt-0.5 text-xl font-semibold tracking-tight text-ink tabular-nums">{formatBalance(investedCents)}</p>
                 </button>
               </div>
+              {openInvoices.total > 0 && (
+                <button type="button" onClick={() => goToPage("Cartões")} className="group mt-4 w-full border-t border-line/70 pt-4 text-left">
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="text-sm text-muted">Livre depois das faturas</span>
+                    <span className={`text-xl font-semibold tracking-tight tabular-nums ${totalBalanceCents - openInvoices.total < 0 ? "text-expense" : "text-ink"}`}>{formatBalance(totalBalanceCents - openInvoices.total)}</span>
+                  </span>
+                  <span className="mt-0.5 block text-xs text-subtle">Disponível nas contas menos {openInvoices.count === 1 ? "a fatura atual" : "as " + openInvoices.count + " faturas atuais"} dos cartões ({formatBalance(openInvoices.total)}) ›</span>
+                </button>
+              )}
             </div>
             <div className="surface p-5">
               <div className="flex items-center justify-between gap-3">

@@ -21,6 +21,8 @@ type Row = {
   kind: "conta" | "cartao";
   id: number | string;
   date: string;
+  /** Data da compra no cartão, quando difere da data da fatura (`date`): é a que aparece na linha. */
+  purchaseDate?: string;
   description: string;
   bank: string;
   origin: string;
@@ -156,7 +158,7 @@ export default function UnifiedTransactions(props: Props) {
       const complete = kind === "credit" ? entry.creditNature === "cashback" || entry.creditNature === "adjustment" || (entry.creditNature === "refund" && classified) : classified;
       const done = entry.reviewed === true && complete;
       const ignored = kind !== "payment" && entry.ignored === true;
-      out.push({ ignored, key: "c" + entry.id, kind: "cartao", id: entry.id, date: entry.date, description: entry.description, bank: bankOfCard(entry.card), origin: entry.card,
+      out.push({ ignored, key: "c" + entry.id, kind: "cartao", id: entry.id, date: entry.date, purchaseDate: entry.purchaseDate && entry.purchaseDate !== entry.date ? entry.purchaseDate : undefined, description: entry.description, bank: bankOfCard(entry.card), origin: entry.card,
         signedCents: -entry.amountCents, categoryId: entry.categoryId, subcategoryId: entry.subcategoryId, group: category?.name ?? "", subcategory: sub?.name ?? "",
         status: kind === "payment" || ignored ? "neutro" : done ? "concluido" : "a-tratar", complete,
         statusLabel: kind === "payment" ? "Pagamento" : ignored ? "Ignorada" : done ? "Conferido" : complete ? "Conferir" : "Sem categoria",
@@ -436,11 +438,11 @@ export default function UnifiedTransactions(props: Props) {
                   <div className="min-w-0 flex-1">
                   <div role={row.editable || row.pairedTransfer ? "button" : undefined} tabIndex={row.editable || row.pairedTransfer ? 0 : undefined} onClick={() => startEdit(row)} onKeyDown={(event) => { if (event.key === "Enter") startEdit(row); }}
                     className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3 md:grid-cols-[52px_minmax(0,1fr)_minmax(0,200px)_auto] md:items-center ${row.editable || row.pairedTransfer ? "cursor-pointer hover:bg-white/60" : ""} ${row.internal ? "opacity-70" : ""} ${row.ignored ? "opacity-60" : ""} rounded-[14px]`}>
-                    <span className="hidden text-xs tabular-nums text-muted md:block">{rowDate(row.date)}</span>
+                    <span className="hidden text-xs tabular-nums text-muted md:block" title={row.purchaseDate ? "Compra em " + rowDate(row.purchaseDate) + ", fatura de " + rowDate(row.date) : undefined}>{rowDate(row.purchaseDate ?? row.date)}</span>
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium leading-snug text-ink">{row.description}</p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-                        <span className="md:hidden">{rowDate(row.date)} ·</span>
+                        <span className="md:hidden">{rowDate(row.purchaseDate ?? row.date)} ·</span>
                         <span className={`inline-flex items-center gap-1 ${row.kind === "cartao" ? "text-[#6b4fa3]" : ""}`}>{row.kind === "cartao" ? "▭" : "◦"} {row.origin}</span>
                         {row.group && <span className="basis-full md:hidden">{row.group + (row.subcategory ? " › " + row.subcategory : "")}</span>}
                       </p>

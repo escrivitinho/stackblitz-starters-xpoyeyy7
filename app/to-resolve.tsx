@@ -46,14 +46,15 @@ export default function ToResolve(props: {
 
   const duplicates = useMemo(() => findLikelyDuplicates(transactions, cardEntries, accounts, lockedTransactionIds), [transactions, cardEntries, accounts, lockedTransactionIds]);
 
-  // A conferir até hoje (parcelas futuras lançadas à mão ficam para quando chegarem): a mesma regra de Lançamentos.
+  // A conferir até hoje. No cartão vale a fatura: entra tudo até a fatura deste mês (a data do lançamento é a do
+  // vencimento, que pode ser depois de hoje); parcelas de faturas futuras ficam para quando chegarem.
   const review = useMemo(() => {
     const locked = new Set(lockedTransactionIds);
     const subOk = (categoryId?: string, subcategoryId?: string) => Boolean(categoryId && subcategoryId && categories.some((c) => c.id === categoryId && c.subcategories.some((s) => s.id === subcategoryId)));
     const tIds = transactions.filter((t) => t.date <= today && t.type !== "transfer" && !t.internalTransferPairId && !t.ignored && (!locked.has(t.id) || !classificationOk(t, categories))).map((t) => t.id);
     const cIds = cardEntries.filter((entry) => {
       const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
-      if (entry.date > today || kind === "payment" || entry.ignored) return false;
+      if (entry.date.slice(0, 7) > today.slice(0, 7) || kind === "payment" || entry.ignored) return false;
       const complete = kind === "credit" ? entry.creditNature === "cashback" || entry.creditNature === "adjustment" || (entry.creditNature === "refund" && subOk(entry.categoryId, entry.subcategoryId)) : subOk(entry.categoryId, entry.subcategoryId);
       return !(entry.reviewed === true && complete);
     }).map((entry) => entry.id);

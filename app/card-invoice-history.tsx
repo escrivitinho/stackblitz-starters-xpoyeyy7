@@ -65,6 +65,11 @@ const addMonths = (month: string, n: number) => { const [y, m] = month.split("-"
 const dueDate = (month: string, dueDay: number) => { const [y, m] = month.split("-").map(Number); const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return `${month}-${String(Math.min(dueDay, last)).padStart(2, "0")}`; };
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 86400000);
 
+/** Soma das faturas atuais (a primeira que ainda não venceu, de cada cartão), a mesma conta do topo da tela Cartões. */
+export function currentInvoicesTotal(entries: CardEntry[], cards: CreditCard[], today: string): { total: number; count: number } {
+  return buildSummaries(entries, cards, [], today).reduce((acc, s) => s.current && s.current.total > 0 ? { total: acc.total + s.current.total, count: acc.count + 1 } : acc, { total: 0, count: 0 });
+}
+
 function buildSummaries(entries: CardEntry[], cards: CreditCard[], categories: Category[], today: string): CardSummary[] {
   const subOk = (categoryId?: string, subcategoryId?: string) => Boolean(categoryId && subcategoryId && categories.find((c) => c.id === categoryId)?.subcategories.some((s) => s.id === subcategoryId));
   return cards.map((card) => {
