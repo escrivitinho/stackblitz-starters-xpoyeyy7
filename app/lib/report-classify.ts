@@ -18,9 +18,6 @@ export function classifyForReport(transactions: Transaction[], categories: Categ
   // A planilha é a fonte da natureza das categorias: algumas entradas OFX
   // foram importadas como "income" apesar de serem estornos de despesas.
   const expenseNames=new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalizeKey(rule[1])));
-<<<<<<< HEAD
-  return transactions.map(t=>{
-=======
   // Devolução que cobre vários gastos: cada parte abate a categoria do gasto dela; parte "f:<Pessoa>" volta para a aba Família; a sobra fica na classificação da própria entrada.
   const split=(t:Transaction):Transaction[]=>{
    if(t.type!=="income"||!t.reimbursesParts?.length)return [t];
@@ -30,8 +27,7 @@ export function classifyForReport(transactions: Transaction[], categories: Categ
    return left>0?[...parts,{...t,amountCents:left}]:parts;
   };
   return transactions.flatMap(split).map(t=>{
-   const byId=categories.find(c=>c.id===t.categoryId);
->>>>>>> 8083b5b (Falta receber: devolução repartida entre vários gastos, extrato por pessoa com saldo antigo da família e 'não vou cobrar' registrado)
+
    const groupName=normalizeKey(t.group||"");
    // Categoria pelo id/subcategoria; o nome só no lado certo (há "Outros" de receita e de despesa).
    // Sem id (lançamento antigo), receita com nome de despesa da planilha é estorno: vai para a despesa.
