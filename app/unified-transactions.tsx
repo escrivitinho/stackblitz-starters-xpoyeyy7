@@ -348,13 +348,18 @@ export default function UnifiedTransactions(props: Props) {
             <div className="glass flex max-w-full gap-0.5 overflow-x-auto rounded-full p-1" role="group" aria-label="Filtrar por banco">
               {["Todos", ...banks].map((name) => <button key={name} type="button" aria-pressed={bank === name} onClick={() => setBank(name)} className={chip(bank === name)}>{name}</button>)}
             </div>
-            <div className="glass hidden gap-0.5 rounded-full p-1 md:flex" role="group" aria-label="Filtrar por origem">
+            {/* Computador: origem e situação num vidro só, separados por um traço */}
+            <div className="glass hidden items-center gap-0.5 rounded-full p-1 md:flex">
+              <div className="flex gap-0.5" role="group" aria-label="Filtrar por origem">
               {([["todos", "Conta e cartão"], ["conta", "Conta"], ["cartao", "Cartão"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={origin === value} onClick={() => setOrigin(value)} className={chip(origin === value)}>{label}</button>)}
             </div>
-            <div className="glass hidden gap-0.5 rounded-full p-1 md:flex" role="group" aria-label="Filtrar por situação">
+              <span aria-hidden="true" className="mx-1 h-5 w-px bg-[rgb(var(--line))]" />
+              <div className="flex gap-0.5" role="group" aria-label="Filtrar por situação">
               {([["todos", "Todos"], ["a-tratar", "A conferir"], ["concluido", "Conferidos"], ["ignorados", "Ignorados"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className={chip(status === value)}>{label}</button>)}
             </div>
-            {/* Celular: origem e status recolhidos em dois botões */}
+            </div>
+            {/* Celular: origem e status recolhidos em dois botões, dentro de um vidro só */}
+            <div className={`glass flex items-center rounded-full p-1 md:hidden ${menu === "origem" || menu === "status" ? "z-50" : ""}`}>
             {([
               ["origem", "Origem", origin, [["todos", "Todos"], ["conta", "Conta"], ["cartao", "Cartão"]], (value: string) => setOrigin(value as typeof origin)],
               ["status", "Status", status, [["todos", "Todos"], ["a-tratar", "A conferir"], ["concluido", "Conferidos"], ["ignorados", "Ignorados"]], (value: string) => setStatus(value as typeof status)],
@@ -362,15 +367,16 @@ export default function UnifiedTransactions(props: Props) {
               const active = current !== "todos";
               const label = options.find(([value]) => value === current)?.[1];
               return (
-                <div key={key} className="relative md:hidden">
+                <div key={key} className="relative flex items-center">
+                  {key === "status" && <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-[rgb(var(--line))]" />}
                   <button type="button" aria-haspopup="menu" aria-expanded={menu === key} onClick={() => setMenu(menu === key ? null : key)}
-                    className={`glass flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium ${active ? "text-ink" : "text-muted"}`}>
+                    className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium ${active ? "text-ink" : "text-muted"}`}>
                     {title}{active && <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] text-white">{label}</span>}<span aria-hidden className="text-[11px]">▾</span>
                   </button>
                   {menu === key && (
                     <>
                       <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
-                      <div role="menu" aria-label={title} className="glass-strong absolute left-0 top-full z-50 mt-2 min-w-[160px] rounded-[18px] p-1.5">
+                      <div role="menu" aria-label={title} className="glass-strong glass-pop glass-pop-down absolute left-0 top-full z-50 mt-2.5 min-w-[160px] rounded-[18px] !bg-[rgba(250,251,253,0.9)] p-1.5">
                         {options.map(([value, text]) => (
                           <button key={value} type="button" role="menuitemradio" aria-checked={current === value} onClick={() => { pick(value); setMenu(null); }}
                             className={`flex w-full items-center justify-between rounded-full px-3.5 py-2 text-left text-sm ${current === value ? "nav-item-active font-semibold text-ink" : "text-muted"}`}>
@@ -383,6 +389,7 @@ export default function UnifiedTransactions(props: Props) {
                 </div>
               );
             })}
+            </div>
           </div>
         </>
       )}

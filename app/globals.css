@@ -55,23 +55,40 @@ body {
     background: rgba(255, 255, 255, .52);
     -webkit-backdrop-filter: blur(28px) saturate(180%);
     backdrop-filter: blur(28px) saturate(180%);
-    border: 1px solid rgba(255, 255, 255, .72);
+    border: 1px solid rgba(255, 255, 255, .5);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, .95),
-      inset 0 -1px 0 rgba(255, 255, 255, .25),
-      0 0 0 .5px rgba(28, 42, 66, .05),
+      inset 0 -8px 16px -12px rgba(28, 42, 66, .10),
+      0 0 0 .5px rgba(28, 42, 66, .11),
       0 10px 34px rgba(28, 42, 66, .08);
   }
   .glass-strong {
     background: rgba(250, 251, 253, .74);
     -webkit-backdrop-filter: blur(32px) saturate(190%);
     backdrop-filter: blur(32px) saturate(190%);
-    border: 1px solid rgba(255, 255, 255, .8);
+    border: 1px solid rgba(255, 255, 255, .55);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 1),
-      0 0 0 .5px rgba(28, 42, 66, .06),
+      inset 0 -8px 16px -12px rgba(28, 42, 66, .10),
+      0 0 0 .5px rgba(28, 42, 66, .12),
       0 16px 44px rgba(28, 42, 66, .12);
   }
+  /* Aresta especular: luz forte no canto de cima à esquerda e reflexo no de baixo à direita,
+     desenhada numa borda de 1px com máscara (não pesa: é estática e não usa desfoque). */
+  .glass::before,
+  .glass-strong::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1.25px;
+    pointer-events: none;
+    background: linear-gradient(140deg, rgba(255, 255, 255, 1), rgba(255, 255, 255, .2) 30%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, .7));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  /* A aresta precisa de um elemento posicionado; fixos, grudados e absolutos já são. Rolagem lateral fica sem, para a aresta não rolar junto. */
+  :where(.glass, .glass-strong):not(.fixed, .sticky, .absolute) { position: relative; }
+  :where(.glass, .glass-strong).overflow-x-auto::before { content: none; }
   /* Barra de abas e botão "+" do celular: mais transparente que o glass-strong,
      porque o efeito de borda de rolagem (.scroll-edge) já apaga o conteúdo atrás. */
   .glass-bar {
@@ -144,6 +161,23 @@ body {
 }
 .glass-pop { transform-origin: bottom right; animation: glass-pop .22s cubic-bezier(.2, .9, .3, 1.15); }
 .glass-pop-left { transform-origin: bottom center; }
+@keyframes glass-pop-down {
+  from { opacity: 0; transform: scale(.9) translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+.glass-pop-down { transform-origin: top left; animation-name: glass-pop-down; }
+
+/* No vidro, o toque "incha" o controle em vez de afundar. */
+.moneo-app button.glass:active:not(:disabled),
+.moneo-app button.glass-strong:active:not(:disabled),
+.moneo-app .glass-bar button:active:not(:disabled) {
+  transform: scale(1.05);
+}
+
+/* Indicador da aba ativa: uma lente só, que desliza entre os itens. */
+.tab-lens {
+  transition: transform .42s cubic-bezier(.3, 1.3, .5, 1), opacity .2s ease;
+}
 
 .moneo-categories [role="tablist"] {
   -webkit-backdrop-filter: blur(20px) saturate(160%);
@@ -166,6 +200,10 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .glass-pop { animation: none; }
+  .tab-lens { transition: none; }
+  .moneo-app button.glass:active:not(:disabled),
+  .moneo-app button.glass-strong:active:not(:disabled),
+  .moneo-app .glass-bar button:active:not(:disabled) { transform: none; }
   .moneo-app button,
   .moneo-app input,
   .moneo-app select {
@@ -208,13 +246,17 @@ body {
 }
 :root[data-theme="dark"] .glass {
   background: rgba(28, 36, 50, .55);
-  border-color: rgba(255, 255, 255, .09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 0 0 .5px rgba(0, 0, 0, .3), 0 10px 34px rgba(0, 0, 0, .35);
+  border-color: rgba(255, 255, 255, .05);
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .55), 0 10px 34px rgba(0, 0, 0, .35);
 }
 :root[data-theme="dark"] .glass-strong {
   background: rgba(26, 33, 46, .82);
-  border-color: rgba(255, 255, 255, .1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 .5px rgba(0, 0, 0, .35), 0 16px 44px rgba(0, 0, 0, .45);
+  border-color: rgba(255, 255, 255, .05);
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .6), 0 16px 44px rgba(0, 0, 0, .45);
+}
+:root[data-theme="dark"] .glass::before,
+:root[data-theme="dark"] .glass-strong::before {
+  background: linear-gradient(140deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, .06) 30%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, .22));
 }
 :root[data-theme="dark"] .glass-bar { background: rgba(26, 33, 46, .66); }
 :root[data-theme="dark"] .moneo-app { --edge-rgb: 14 19 27; }
