@@ -88,7 +88,16 @@ body {
   }
   /* A aresta precisa de um elemento posicionado; fixos, grudados e absolutos já são. Rolagem lateral fica sem, para a aresta não rolar junto. */
   :where(.glass, .glass-strong):not(.fixed, .sticky, .absolute) { position: relative; }
-  :where(.glass, .glass-strong).overflow-x-auto::before { content: none; }
+  /* Em vidro com rolagem (barra lateral, filtros de banco), a aresta ficaria dentro da área rolável e criaria barras de rolagem:
+     ali ela vira um brilho fixo na borda de cima, desenhado na sombra. */
+  :where(.glass, .glass-strong):is(.overflow-x-auto, .overflow-y-auto, .overflow-auto)::before { content: none; }
+  :where(.glass, .glass-strong):is(.overflow-x-auto, .overflow-y-auto, .overflow-auto) {
+    border-color: rgba(255, 255, 255, .7);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .95),
+      0 0 0 .5px rgba(28, 42, 66, .11),
+      0 10px 34px rgba(28, 42, 66, .08);
+  }
   /* Barra de abas e botão "+" do celular: mais transparente que o glass-strong,
      porque o efeito de borda de rolagem (.scroll-edge) já apaga o conteúdo atrás. */
   .glass-bar {
@@ -257,6 +266,10 @@ body {
 :root[data-theme="dark"] .glass::before,
 :root[data-theme="dark"] .glass-strong::before {
   background: linear-gradient(140deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, .06) 30%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, .22));
+}
+:root[data-theme="dark"] :where(.glass, .glass-strong):is(.overflow-x-auto, .overflow-y-auto, .overflow-auto) {
+  border-color: rgba(255, 255, 255, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 0 0 .5px rgba(0, 0, 0, .55), 0 10px 34px rgba(0, 0, 0, .35);
 }
 :root[data-theme="dark"] .glass-bar { background: rgba(26, 33, 46, .66); }
 :root[data-theme="dark"] .moneo-app { --edge-rgb: 14 19 27; }
