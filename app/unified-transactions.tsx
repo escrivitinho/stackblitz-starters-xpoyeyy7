@@ -6,6 +6,7 @@ import { GlassSelect, type CardEntry } from "./cards-manager";
 import { formatCents } from "./lib/money";
 import { sortCategories } from "./lib/sort-categories";
 import { foldText } from "./lib/text";
+import { matchDescriptionRule, normalizeRuleText, type DescriptionRule } from "./description-rules";
 import { installmentGroups } from "./lib/installments";
 import PeopleEditor, { amountText, peopleError, peopleKey, peopleToShares, type PersonDraft } from "./people-editor";
 import { findReceivables, personKey, splitPeople, type Receivable } from "./lib/receivables";
@@ -24,6 +25,8 @@ type Row = {
   /** Data da compra no cartão, quando difere da data da fatura (`date`): é a que aparece na linha. */
   purchaseDate?: string;
   description: string;
+  /** Texto original do banco (as regras por descrição comparam com ele). */
+  rawDescription: string;
   bank: string;
   origin: string;
   /** Positivo entra, negativo sai. */
@@ -70,6 +73,10 @@ const monthLabel = (month: string) => month.slice(5) + "/" + month.slice(0, 4);
 /** Gasto que pode ficar a receber: despesa de conta (não repasse) ou compra no cartão. */
 const receivableField = (row: Row) => !row.isIncome && !row.internal && !row.cardCredit && !(row.kind === "conta" && row.isPassThrough);
 const dateLabel = (date: string) => date.slice(8, 10) + "/" + date.slice(5, 7);
+/** Descrição sem números e pontuação: "UBER *TRIP 1234" e "UBER *TRIP 5678" contam como a mesma. */
+const sameDescriptionKey = (text: string) => foldText(text).replace(/[^a-z]+/g, " ").trim();
+/** Termo proposto para a regra: o texto do banco até o primeiro número (ids e parcelas mudam a cada vez). */
+const suggestedTerm = (text: string) => { const head = text.split(/\d/)[0].replace(/[\s*\-./#:]+$/, "").trim(); return head.length >= 3 ? head : text.trim(); };
 
 type Props = {
   transactions: Transaction[];
@@ -86,6 +93,10 @@ type Props = {
   /** Cria uma categoria ou subcategoria digitada no editor (Enter num nome que não existe) e devolve o id. */
   onCreateCategory?: (name: string, type: "income" | "expense") => string;
   onCreateSubcategory?: (name: string, categoryId: string) => string;
+  /** Regras por descrição: sugerem a categoria no editor. */
+  descriptionRules?: DescriptionRule[];
+  /** "Classificar sempre assim": cria (ou troca) a regra do termo e classifica os outros sem categoria que batem com ela. */
+  onCreateRule?: (term: string, categoryId: string, subcategoryId: string, except: string) => void;
   onToggleCardReview: (id: string, reviewed: boolean) => void;
   /** Define o que é um crédito no cartão: pagamento da fatura, cashback ou ajuste. */
   onSetCardCredit?: (id: string, nature: "payment" | "cashback" | "adjustment" | "refund", purchaseId?: string) => void;
@@ -132,7 +143,7 @@ export default function UnifiedTransactions(props: Props) {
         const to = sideName(t.toAccountId);
         // O lado de terceiros não é uma conta sua: só a linha da sua conta aparece.
         for (const [bank, sign] of ([[from, -1, t.fromAccountId], [to, 1, t.toAccountId]] as const).filter(([, , id]) => id !== THIRD_PARTY_ACCOUNT_ID)) {
-          out.push({ key: "t" + t.id + bank, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank, signedCents: sign * t.amountCents,
+          out.push({ key: "t" + t.id + bank, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, rawDescription: t.description, bank, origin: "Conta " + bank, signedCents: sign * t.amountCents,
             group: "Transferência", subcategory: from + " → " + to, status: "neutro", statusLabel: "Transferência", editable: false, internal: true, isIncome: sign > 0, isReimbursement: false,
             // Com terceiros dá para voltar atrás (vira despesa ou receita de novo).
             pairedTransfer: t.fromAccountId === THIRD_PARTY_ACCOUNT_ID || t.toAccountId === THIRD_PARTY_ACCOUNT_ID, thirdParty: t.fromAccountId === THIRD_PARTY_ACCOUNT_ID || t.toAccountId === THIRD_PARTY_ACCOUNT_ID });
@@ -144,7 +155,7 @@ export default function UnifiedTransactions(props: Props) {
       const ignored = !paired && t.ignored === true;
       // Classificação que não fecha (subcategoria de outra categoria, ou categoria do tipo errado) volta a "Sem categoria", mesmo conferida.
       const broken = !paired && !classificationOk(t, categories);
-      out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, bank, origin: "Conta " + bank,
+      out.push({ key: "t" + t.id, kind: "conta", id: t.id, date: t.date, description: t.displayDescription || t.description, rawDescription: t.description, bank, origin: "Conta " + bank,
         signedCents: t.type === "income" ? t.amountCents : -t.amountCents, categoryId: t.categoryId, subcategoryId: t.subcategoryId, group: t.group, subcategory: t.subcategory,
         status: paired || ignored ? "neutro" : locked && !broken ? "concluido" : "a-tratar", statusLabel: paired ? "Transferência" : ignored ? "Ignorada" : broken ? "Sem categoria" : locked ? "Conferido" : "Conferir",
         ignored, editable: !paired && (!locked || ignored || broken), internal: paired, pairedTransfer: paired, isIncome: t.type === "income", isReimbursement: t.type === "income" && t.isReimbursement === true, isPassThrough: t.type === "expense" && t.isPassThrough === true, reimbursesId: t.type === "income" && t.isReimbursement ? t.reimbursesId : undefined, reimbursesPerson: t.type === "income" && t.isReimbursement ? t.reimbursesPerson : undefined,
@@ -158,7 +169,7 @@ export default function UnifiedTransactions(props: Props) {
       const complete = kind === "credit" ? entry.creditNature === "cashback" || entry.creditNature === "adjustment" || (entry.creditNature === "refund" && classified) : classified;
       const done = entry.reviewed === true && complete;
       const ignored = kind !== "payment" && entry.ignored === true;
-      out.push({ ignored, key: "c" + entry.id, kind: "cartao", id: entry.id, date: entry.date, purchaseDate: entry.purchaseDate && entry.purchaseDate !== entry.date ? entry.purchaseDate : undefined, description: entry.description, bank: bankOfCard(entry.card), origin: entry.card,
+      out.push({ ignored, key: "c" + entry.id, kind: "cartao", id: entry.id, date: entry.date, purchaseDate: entry.purchaseDate && entry.purchaseDate !== entry.date ? entry.purchaseDate : undefined, description: entry.description, rawDescription: entry.description, bank: bankOfCard(entry.card), origin: entry.card,
         signedCents: -entry.amountCents, categoryId: entry.categoryId, subcategoryId: entry.subcategoryId, group: category?.name ?? "", subcategory: sub?.name ?? "",
         status: kind === "payment" || ignored ? "neutro" : done ? "concluido" : "a-tratar", complete,
         statusLabel: kind === "payment" ? "Pagamento" : ignored ? "Ignorada" : done ? "Conferido" : complete ? "Conferir" : "Sem categoria",
@@ -182,7 +193,9 @@ export default function UnifiedTransactions(props: Props) {
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState<"origem" | "status" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ categoryId: string; subcategoryId: string; reimbursement: boolean; reimbursesId: string; people: PersonDraft[]; asTransfer: boolean; destination: string; counterpart: string; description: string; refund: boolean; refundOf: string }>({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "", people: [], asTransfer: false, destination: "", counterpart: "", description: "", refund: false, refundOf: "" });
+  const [draft, setDraft] = useState<{ categoryId: string; subcategoryId: string; reimbursement: boolean; reimbursesId: string; people: PersonDraft[]; asTransfer: boolean; destination: string; counterpart: string; description: string; refund: boolean; refundOf: string; always: boolean; ruleTerm: string }>({ categoryId: "", subcategoryId: "", reimbursement: false, reimbursesId: "", people: [], asTransfer: false, destination: "", counterpart: "", description: "", refund: false, refundOf: "", always: false, ruleTerm: "" });
+  /** Categoria sugerida ao abrir um lançamento sem categoria, e de onde ela veio. */
+  const [suggestion, setSuggestion] = useState<{ categoryId: string; subcategoryId: string; source: string } | null>(null);
   const [editError, setEditError] = useState("");
   /** Busca em todos os meses (só enquanto há texto na busca). */
   const [allMonths, setAllMonths] = useState(false);
@@ -255,13 +268,30 @@ export default function UnifiedTransactions(props: Props) {
   const toggleRow = (row: Row, on: boolean) => setSelected((current) => on ? [...current.filter((key) => key !== row.key), row.key] : current.filter((key) => key !== row.key));
   const allVisibleSelected = selectableVisible.length > 0 && selectableVisible.every((row) => selected.includes(row.key));
 
+  /** Sem categoria: sugere pela regra que bate com o texto do banco ou, sem regra, pela última vez que a mesma descrição foi classificada. */
+  function suggestFor(row: Row): { categoryId: string; subcategoryId: string; source: string } | null {
+    if (row.cardCredit || row.internal || row.isReimbursement || row.isPassThrough) return null;
+    const type = row.isIncome ? "income" : "expense";
+    const fits = (categoryId?: string, subcategoryId?: string) => subOk(categoryId, subcategoryId) && categories.some((c) => c.id === categoryId && c.type === type);
+    const rule = props.descriptionRules?.length ? matchDescriptionRule(row.rawDescription, props.descriptionRules, categories, row.date) : undefined;
+    if (rule && fits(rule.categoryId, rule.subcategoryId)) return { categoryId: rule.categoryId, subcategoryId: rule.subcategoryId, source: "pela regra “" + rule.term + "”" };
+    const key = sameDescriptionKey(row.rawDescription);
+    if (!key) return null;
+    const last = rows.filter((other) => other.key !== row.key && other.isIncome === row.isIncome && !other.internal && !other.cardCredit && !other.isReimbursement && !other.isPassThrough
+      && fits(other.categoryId, other.subcategoryId) && sameDescriptionKey(other.rawDescription) === key)
+      .sort((a, b) => (b.purchaseDate ?? b.date).localeCompare(a.purchaseDate ?? a.date))[0];
+    return last ? { categoryId: last.categoryId!, subcategoryId: last.subcategoryId!, source: "igual à última vez (" + dateLabel(last.purchaseDate ?? last.date) + ")" } : null;
+  }
   function startEdit(row: Row) {
     if (!row.editable && !row.pairedTransfer) return;
     if (editing === row.key) { setEditing(null); return; }
     setEditing(row.key);
     setEditError("");
-    setDraft({ categoryId: subOk(row.categoryId, row.subcategoryId) ? row.categoryId! : "", subcategoryId: subOk(row.categoryId, row.subcategoryId) ? row.subcategoryId! : "", reimbursement: row.isReimbursement || row.isPassThrough === true, reimbursesId: row.reimbursesId ?? "",
-      people: [], asTransfer: false, destination: "", counterpart: "", description: row.description, refund: false, refundOf: "" });
+    const classified = subOk(row.categoryId, row.subcategoryId);
+    const suggested = classified ? null : suggestFor(row);
+    setSuggestion(suggested);
+    setDraft({ categoryId: classified ? row.categoryId! : suggested?.categoryId ?? "", subcategoryId: classified ? row.subcategoryId! : suggested?.subcategoryId ?? "", reimbursement: row.isReimbursement || row.isPassThrough === true, reimbursesId: row.reimbursesId ?? "",
+      people: [], asTransfer: false, destination: "", counterpart: "", description: row.description, refund: false, refundOf: "", always: false, ruleTerm: suggestedTerm(row.rawDescription) });
     const items = receivableByKey.get(targetKey(row));
     const custom = receivableBase(row).custom;
     const people = items?.length ? items.map((i) => ({ name: i.person, amount: custom ? amountText(i.owedCents) : "" })) : splitPeople(row.paidFor).map((name) => ({ name, amount: "" }));
@@ -281,6 +311,7 @@ export default function UnifiedTransactions(props: Props) {
     if (receivableField(row) && peopleError(draft.people, receivableBase(row).total)) return;
     if (row.kind === "conta") props.onClassifyTransaction(row.id as number, draft.categoryId, draft.subcategoryId, row.isIncome && draft.reimbursement, row.isIncome && draft.reimbursement ? draft.reimbursesId || undefined : undefined);
     else props.onClassifyCard(row.id as string, draft.categoryId, draft.subcategoryId);
+    if (draft.always && !draft.reimbursement && draft.ruleTerm.trim() && props.onCreateRule) props.onCreateRule(draft.ruleTerm.trim(), draft.categoryId, draft.subcategoryId, targetKey(row));
     if (receivableField(row) && props.onSetReceivable) {
       if (peopleKey(draft.people) !== initialPeople)
         props.onSetReceivable(row.kind, row.id, peopleToShares(draft.people));
@@ -560,6 +591,26 @@ export default function UnifiedTransactions(props: Props) {
                           onCreate={props.onCreateSubcategory ? (name) => { if (!draft.categoryId) { window.alert("Escolha a categoria antes de criar a subcategoria \"" + name + "\"."); return; } const id = props.onCreateSubcategory!(name, draft.categoryId); setDraft((current) => ({ ...current, subcategoryId: id })); } : undefined}
                           onChange={(value) => { const [categoryId, subcategoryId] = value ? value.split("::") : [draft.categoryId, ""]; setDraft((current) => ({ ...current, categoryId, subcategoryId })); }} />
                       </div>}
+                      {!row.cardCredit && !draft.asTransfer && suggestion && draft.categoryId === suggestion.categoryId && draft.subcategoryId === suggestion.subcategoryId && (
+                        <p className="-mt-1 text-xs text-muted">Sugerida {suggestion.source}. Confira antes de salvar.</p>
+                      )}
+                      {!row.cardCredit && !draft.asTransfer && !draft.reimbursement && props.onCreateRule && (() => {
+                        const term = draft.ruleTerm.trim();
+                        const others = term && draft.always ? rows.filter((other) => other.key !== row.key && other.status === "a-tratar" && !other.complete && !subOk(other.categoryId, other.subcategoryId) && !other.internal && !other.cardCredit && other.isIncome === row.isIncome && normalizeRuleText(other.rawDescription).includes(normalizeRuleText(term))).length : 0;
+                        const termOk = !term || normalizeRuleText(row.rawDescription).includes(normalizeRuleText(term));
+                        return <div className="space-y-2">
+                          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+                            <input type="checkbox" checked={draft.always} onChange={(event) => setDraft((current) => ({ ...current, always: event.target.checked }))} className="h-4 w-4 accent-primary" />
+                            Classificar sempre assim
+                          </label>
+                          {draft.always && <div className="space-y-1 rounded-xl border border-line bg-white/65 p-3">
+                            <label className="block text-xs text-muted">Quando a descrição tiver
+                              <input value={draft.ruleTerm} onChange={(event) => setDraft((current) => ({ ...current, ruleTerm: event.target.value }))} className="mt-1 block w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-ink outline-none" />
+                            </label>
+                            <p className={`text-xs ${termOk ? "text-subtle" : "font-semibold text-expense"}`}>{!termOk ? "Esse trecho não aparece na descrição deste lançamento." : "Vale para as próximas importações" + (others ? " e já classifica " + others + (others === 1 ? " outro sem categoria (fica" : " outros sem categoria (ficam") + " para você conferir)" : "") + ". Para mudar depois: Categorias › Classificação por descrição."}</p>
+                          </div>}
+                        </div>;
+                      })()}
                       {receivableField(row) && !draft.asTransfer && <PeopleEditor people={draft.people} onChange={(people) => setDraft((current) => ({ ...current, people }))} totalCents={receivableBase(row).total} installments={receivableBase(row).count} />}
                       {row.kind === "cartao" && props.renderAnticipate && !row.cardCredit && props.renderAnticipate(row.id as string)}
                       {row.kind === "cartao" && props.onSetCardKind && (
@@ -574,7 +625,7 @@ export default function UnifiedTransactions(props: Props) {
                         </div>
                         <div className="flex gap-2">
                           <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-line bg-white px-4 py-2 text-sm font-medium">Cancelar</button>
-                          {!row.cardCredit && <button type="button" disabled={draft.asTransfer ? !draft.destination : !draft.categoryId || !draft.subcategoryId} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{draft.asTransfer ? "Salvar transferência" : "Salvar e conferir"}</button>}
+                          {!row.cardCredit && <button type="button" disabled={draft.asTransfer ? !draft.destination : !draft.categoryId || !draft.subcategoryId || (draft.always && !draft.reimbursement && (!draft.ruleTerm.trim() || !normalizeRuleText(row.rawDescription).includes(normalizeRuleText(draft.ruleTerm.trim()))))} onClick={() => save(row)} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_14px_rgba(36,56,87,0.22)] disabled:opacity-40">{draft.asTransfer ? "Salvar transferência" : "Salvar e conferir"}</button>}
                         </div>
                       </div>
                     </div>
