@@ -397,7 +397,8 @@ function Home() {
       return { receivableCents: source?.receivableCents, receivableShares: source?.receivableShares };
     };
     const nextTransactions = transactions.filter((item) => !removeTx.has(item.id)).map((original) => {
-      const item = original.type !== "transfer" && original.reimbursesId && relink.has(original.reimbursesId) ? { ...original, reimbursesId: relink.get(original.reimbursesId) } : original;
+      const relinked = original.type !== "transfer" && original.reimbursesId && relink.has(original.reimbursesId) ? { ...original, reimbursesId: relink.get(original.reimbursesId) } : original;
+      const item = relinked.type === "income" && relinked.reimbursesParts?.some((p) => relink.has(p.key)) ? { ...relinked, reimbursesParts: relinked.reimbursesParts.map((p) => relink.has(p.key) ? { ...p, key: relink.get(p.key)! } : p) } : relinked;
       const transferName = transferNames.get(item.id);
       if (transferName !== undefined) return { ...item, displayDescription: transferName !== item.description ? transferName : undefined };
       const r = txUpdates.get(item.id);
@@ -2358,7 +2359,7 @@ if (amountCents <= 0) {
               const category = categories.find((item) => item.id === categoryId);
               const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
               if (!category || !subcategory) return;
-              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false, reimbursesId: item.type === "income" && isReimbursement ? reimbursesId : undefined, isPassThrough: item.type === "expense" && category.type === "income" ? true : undefined } : item));
+              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false, reimbursesId: item.type === "income" && isReimbursement ? reimbursesId : undefined, reimbursesParts: item.type === "income" && isReimbursement && reimbursesId === item.reimbursesId ? item.reimbursesParts : undefined, isPassThrough: item.type === "expense" && category.type === "income" ? true : undefined } : item));
               setLockedTransactionIds((current) => Array.from(new Set([...current, id])));
             }}
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
