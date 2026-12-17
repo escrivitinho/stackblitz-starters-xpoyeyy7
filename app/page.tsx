@@ -240,6 +240,7 @@ function Home() {
   }, [active]);
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileAddOpen, setMobileAddOpen] = useState(false);
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   useEffect(() => { setPreviewMode(isMobilePreview()); }, []);
@@ -1199,6 +1200,13 @@ const newAccount: Account = {
     setTransactionError("");
   }
 
+  function startNewTransaction(type: TransactionType) {
+    resetTransactionForm();
+    changeTransactionType(type);
+    setShowTransactionForm(true);
+    setActive("Lançamentos");
+  }
+
   function changeTransactionType(type: TransactionType) {
     setTransactionType(type);
     setTransactionError("");
@@ -1755,25 +1763,46 @@ if (amountCents <= 0) {
       {mobilePreviewOpen && <MobilePreview onClose={() => setMobilePreviewOpen(false)} />}
       {previewMode && <div role="status" className="glass-strong pointer-events-none fixed left-1/2 top-2 z-[70] -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold text-muted">Pré-visualização · nada é salvo</div>}
 
-      {/* BARRA DE ABAS (celular): vidro flutuante na base da tela */}
-      <nav aria-label="Menu principal" className="glass-strong fixed inset-x-3 bottom-3 z-[55] flex items-stretch justify-around rounded-[24px] px-1.5 py-1.5 md:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
-        {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Cartões","Cartões"],["Relatórios","Relatórios"]] as const).map(([page,label]) => (
-          <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
-            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[11px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
-            <NavIcon name={page} />
-            <span className="truncate">{label}</span>
+      {/* Efeito de borda de rolagem (celular): o conteúdo esmaece e desfoca ao passar sob o topo da tela e sob a barra. */}
+      <div aria-hidden="true" className="scroll-edge scroll-edge-top md:hidden" />
+      <div aria-hidden="true" className="scroll-edge scroll-edge-bottom md:hidden" />
+      {/* BARRA DE ABAS (celular): cápsula de vidro flutuante e, ao lado, o botão "+" para lançar. Relatórios fica em "Mais". */}
+      <div className="fixed inset-x-3 z-[55] flex items-stretch gap-2.5 md:hidden" style={{ bottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+        <nav aria-label="Menu principal" className="glass-strong glass-bar flex min-w-0 flex-1 items-stretch justify-around rounded-full p-1.5">
+          {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Cartões","Cartões"]] as const).map(([page,label]) => (
+            <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); setMobileAddOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
+              className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
+              <NavIcon name={page} />
+              <span className="truncate">{label}</span>
+            </button>
+          ))}
+          <button type="button" aria-expanded={mobileMenuOpen} onClick={() => { setMobileAddOpen(false); setMobileMenuOpen((open) => !open); }}
+            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Cartões"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
+            <NavIcon name="Mais" />
+            <span>Mais</span>
           </button>
-        ))}
-        <button type="button" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen((open) => !open)}
-          className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[18px] px-1 py-1.5 text-[11px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Cartões","Relatórios"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
-          <NavIcon name="Mais" />
-          <span>Mais</span>
+        </nav>
+        <button type="button" aria-label="Novo lançamento" aria-expanded={mobileAddOpen} onClick={() => { setMobileMenuOpen(false); setMobileAddOpen((open) => !open); }}
+          className="glass-strong glass-bar flex w-[58px] shrink-0 items-center justify-center rounded-full text-ink">
+          <svg aria-hidden="true" viewBox="0 0 24 24" className={`h-6 w-6 transition-transform duration-200 ${mobileAddOpen ? "rotate-45" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
         </button>
-      </nav>
+      </div>
+      {mobileAddOpen && (
+        <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileAddOpen(false)}>
+          <div role="menu" aria-label="Novo lançamento" className="glass-strong glass-pop absolute bottom-[88px] right-3 w-56 rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
+            {([["income", "Nova receita"], ["expense", "Nova despesa"], ["transfer", "Nova transferência"]] as [TransactionType, string][]).map(([type, label]) => (
+              <button key={type} type="button" role="menuitem" onClick={() => { setMobileAddOpen(false); startNewTransaction(type); }}
+                className="flex w-full items-center gap-3 rounded-[16px] px-3 py-3 text-left text-base text-ink">
+                <span aria-hidden="true" className={`flex h-6 w-6 items-center justify-center rounded-full text-sm font-bold text-white ${type === "income" ? "bg-income" : type === "expense" ? "bg-expense" : "bg-primary"}`}>{type === "transfer" ? "⇄" : "+"}</span>{label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[54] bg-[rgba(20,30,48,0.18)] backdrop-blur-[3px] md:hidden" onClick={() => setMobileMenuOpen(false)}>
-          <div className="glass-strong absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
-            {["Lançamentos · Conciliação","Assinaturas","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
+          <div className="glass-strong glass-pop glass-pop-left absolute inset-x-3 bottom-[88px] rounded-[24px] !bg-[rgba(250,251,253,0.9)] p-2" onClick={(event) => event.stopPropagation()}>
+            {["Relatórios","Lançamentos · Conciliação","Assinaturas","Categorias","Contas","Central de Importações","Investimentos","Orçamento","Configurações"].map((page) => (
               <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
                 className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-left text-base ${active === page ? "nav-item-active font-semibold text-ink" : "text-ink"}`}>
                 <NavIcon name={page === "Lançamentos · Conciliação" ? "Conciliação" : page} /> {page === "Lançamentos · Conciliação" ? "Conciliação" : page}
@@ -1809,12 +1838,7 @@ if (amountCents <= 0) {
             <div className="min-w-0 space-y-5">
             <div className="flex flex-wrap gap-2.5">
               {([["income", "Nova receita"], ["expense", "Nova despesa"], ["transfer", "Nova transferência"]] as [TransactionType, string][]).map(([type, label]) => (
-                <button key={type} type="button" onClick={() => {
-                  resetTransactionForm();
-                  changeTransactionType(type);
-                  setShowTransactionForm(true);
-                  setActive("Lançamentos");
-                }} className="glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-ink hover:bg-white/70">
+                <button key={type} type="button" onClick={() => startNewTransaction(type)} className="glass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-ink hover:bg-white/70">
                   <span aria-hidden="true" className={`flex h-5 w-5 items-center justify-center rounded-full text-sm font-bold text-white ${type === "income" ? "bg-income" : type === "expense" ? "bg-expense" : "bg-primary"}`}>{type === "transfer" ? "⇄" : "+"}</span>{label}
                 </button>
               ))}

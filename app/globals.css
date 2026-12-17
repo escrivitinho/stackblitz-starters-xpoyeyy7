@@ -72,6 +72,13 @@ body {
       0 0 0 .5px rgba(28, 42, 66, .06),
       0 16px 44px rgba(28, 42, 66, .12);
   }
+  /* Barra de abas e botão "+" do celular: mais transparente que o glass-strong,
+     porque o efeito de borda de rolagem (.scroll-edge) já apaga o conteúdo atrás. */
+  .glass-bar {
+    background: rgba(250, 251, 253, .62);
+    -webkit-backdrop-filter: blur(20px) saturate(190%);
+    backdrop-filter: blur(20px) saturate(190%);
+  }
   /* Superfície de conteúdo: quase opaca, sombra curta. */
   .surface {
     background: rgba(255, 255, 255, .82);
@@ -102,6 +109,42 @@ body {
   outline-offset: 2px;
 }
 
+/* Efeito de borda de rolagem: faixa fixa que esmaece e desfoca o conteúdo
+   sob o topo da tela e sob a barra de abas. Fica abaixo das barras fixas (z 40+). */
+.moneo-app { --edge-rgb: 238 241 246; }
+.scroll-edge {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.scroll-edge-top {
+  top: 0;
+  height: calc(env(safe-area-inset-top) + 28px);
+  background: linear-gradient(rgb(var(--edge-rgb) / .9), rgb(var(--edge-rgb) / 0));
+  -webkit-mask-image: linear-gradient(#000 35%, transparent);
+  mask-image: linear-gradient(#000 35%, transparent);
+}
+.scroll-edge-bottom {
+  bottom: 0;
+  height: calc(env(safe-area-inset-bottom) + 110px);
+  z-index: 50;
+  background: linear-gradient(rgb(var(--edge-rgb) / 0), rgb(var(--edge-rgb) / .75));
+  -webkit-mask-image: linear-gradient(transparent, #000 55%);
+  mask-image: linear-gradient(transparent, #000 55%);
+}
+
+/* Menus que nascem do botão que os abriu. */
+@keyframes glass-pop {
+  from { opacity: 0; transform: scale(.9) translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.glass-pop { transform-origin: bottom right; animation: glass-pop .22s cubic-bezier(.2, .9, .3, 1.15); }
+.glass-pop-left { transform-origin: bottom center; }
+
 .moneo-categories [role="tablist"] {
   -webkit-backdrop-filter: blur(20px) saturate(160%);
   backdrop-filter: blur(20px) saturate(160%);
@@ -117,7 +160,12 @@ body {
   .glass, .glass-strong { background: rgba(250, 251, 253, .97); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .scroll-edge { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .glass-pop { animation: none; }
   .moneo-app button,
   .moneo-app input,
   .moneo-app select {
@@ -168,6 +216,8 @@ body {
   border-color: rgba(255, 255, 255, .1);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 .5px rgba(0, 0, 0, .35), 0 16px 44px rgba(0, 0, 0, .45);
 }
+:root[data-theme="dark"] .glass-bar { background: rgba(26, 33, 46, .66); }
+:root[data-theme="dark"] .moneo-app { --edge-rgb: 14 19 27; }
 :root[data-theme="dark"] .surface {
   background: rgba(22, 28, 39, .86);
   border-color: rgba(255, 255, 255, .06);
