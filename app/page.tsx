@@ -31,7 +31,7 @@ import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumption
 import { classifyForReport, monthReportTotals } from "./lib/report-classify";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport, { type ReportEditTarget } from "./monthly-report";
-import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, type DescriptionRule} from "./description-rules";
+import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, normalizeRuleText, type DescriptionRule} from "./description-rules";
 import TopExpenses from "./top-expenses";
 import BudgetScreen from "./budget-screen";
 import { sanitizeBudget, type Budget } from "./lib/budget";
@@ -42,6 +42,7 @@ import { emptySubscriptions, sanitizeSubscriptions, subscriptionFor, applyToChar
 import { formatBalance, formatCents, parseMoneyToCents } from "./lib/money";
 import {
   calculateTransactionTotals,
+  classificationOk,
   type Transaction,
   type TransactionType,
   THIRD_PARTY_ACCOUNT_ID,
@@ -2370,6 +2371,28 @@ if (amountCents <= 0) {
             }}
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
             onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, reviewed: true } : entry))}
+            descriptionRules={descriptionRules}
+            onCreateRule={(term, categoryId, subcategoryId, except) => {
+              const category = categories.find((item) => item.id === categoryId);
+              const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
+              if (!category || !subcategory) return;
+              // Mesmo termo (sem intervalo de dias) troca a regra; senão, cria uma nova.
+              const rule: DescriptionRule = { id: "rule-" + Date.now(), term, categoryId, subcategoryId };
+              const sameTerm = (r: DescriptionRule) => normalizeRuleText(r.term) === normalizeRuleText(term) && r.minDay === undefined && r.maxDay === undefined;
+              setDescriptionRules((current) => [...current.filter((r) => !sameTerm(r)), rule]);
+              // Os outros sem categoria que batem com o termo já ficam classificados, mas continuam a conferir.
+              const hits = (description: string) => normalizeRuleText(description).includes(normalizeRuleText(term));
+              const locked = new Set(lockedTransactionIds);
+              let count = 0;
+              const openTx = transactions.filter((t) => t.type === category.type && !t.internalTransferPairId && !t.ignored && "t:" + t.id !== except && !locked.has(t.id) && !(t.type === "income" ? t.isReimbursement : t.isPassThrough) && !classificationOk(t, categories) && hits(t.description));
+              const openCards = category.type === "expense" ? cardEntries.filter((e) => (e.kind ?? (e.amountCents < 0 ? "credit" : "purchase")) === "purchase" && "c:" + e.id !== except && !e.reviewed && !e.ignored && !(e.categoryId && categories.some((c) => c.id === e.categoryId && c.subcategories.some((x) => x.id === e.subcategoryId))) && hits(e.description)) : [];
+              const txIds = new Set(openTx.map((t) => t.id));
+              const cardIds = new Set(openCards.map((e) => e.id));
+              count = txIds.size + cardIds.size;
+              if (txIds.size) setTransactions((current) => current.map((t) => txIds.has(t.id) && t.type !== "transfer" && !locked.has(t.id) ? { ...t, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name } : t));
+              if (cardIds.size) setCardEntries((current) => current.map((e) => cardIds.has(e.id) && !e.reviewed ? { ...e, categoryId, subcategoryId } : e));
+              notify("Regra criada: “" + term + "” vira " + subcategory.name + (count ? ". " + count + (count === 1 ? " outro lançamento classificado, falta conferir." : " outros lançamentos classificados, falta conferir.") : "."));
+            }}
             onToggleCardReview={(id, reviewed) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, reviewed } : entry))}
             onSetReceivable={(kind, id, people) => {
               if (kind === "conta") setTransactions((current) => current.map((item) => item.id === id && item.type === "expense" ? { ...item, ...planShares([item], people).get(item.id) } : item));
