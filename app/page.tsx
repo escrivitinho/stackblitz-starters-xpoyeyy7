@@ -35,6 +35,8 @@ import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./i
 import MonthlyReport, { type ReportEditTarget } from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, normalizeRuleText, type DescriptionRule} from "./description-rules";
 import TopExpenses from "./top-expenses";
+import MonthProjection from "./month-projection";
+import { buildProjection, sanitizeProjection, type ProjectionSettings } from "./lib/projection";
 import BudgetScreen from "./budget-screen";
 import { sanitizeBudget, type Budget } from "./lib/budget";
 import { installmentGroups } from "./lib/installments";
@@ -504,6 +506,7 @@ function Home() {
   const [familyAssumptions, setFamilyAssumptions] = useState<FamilyAssumptions>({});
   /** Tetos do Orçamento; null enquanto você não edita (a tela mostra os valores sugeridos). */
   const [budget, setBudget] = useState<Budget | null>(null);
+  const [projectionSettings, setProjectionSettings] = useState<ProjectionSettings | null>(null);
   const [subscriptions, setSubscriptions] = useState<SubscriptionState>(emptySubscriptions);
   function dismissImported(item: Transaction) {
     const key = importDismissKey(item);
@@ -722,6 +725,7 @@ function Home() {
     setRejectedTransferPairs(Array.isArray(stored.rejectedTransferPairs) ? stored.rejectedTransferPairs as string[] : []);
     setFamilyAssumptions(sanitizeFamilyAssumptions(stored.familyAssumptions));
     setBudget(sanitizeBudget(stored.budget));
+    setProjectionSettings(sanitizeProjection(stored.projection));
     setSubscriptions(sanitizeSubscriptions(stored.subscriptions));
     setDismissedImportKeys(Array.isArray(stored.dismissedImportKeys) ? (stored.dismissedImportKeys as unknown[]).filter((key): key is string => typeof key === "string") : []);
     const cloudInvestments = Array.isArray(stored.investments) ? stored.investments as Investment[] : [];
@@ -745,7 +749,7 @@ function Home() {
     }
   }
 
-  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,cards,importDestinations,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{}),...(subscriptions.items.length||subscriptions.dismissed.length?{subscriptions}:{})});
+  const cloudPayload = JSON.stringify({accounts,transactions,categories,descriptionRules,cardEntries,cards,importDestinations,pendingTransactions,rejectedTransferPairs,lockedTransactionIds,investments,dismissedImportKeys,familyAssumptions,...(budget?{budget}:{}),...(projectionSettings?{projection:projectionSettings}:{}),...(subscriptions.items.length||subscriptions.dismissed.length?{subscriptions}:{})});
   const cloud = useCloudState({ token: cloudToken, payload: cloudPayload, applyLoaded: applyLoadedState, onSaved: afterCloudSave });
   const { loaded: storageLoaded, status: cloudStatus, setStatus: setCloudStatus, error: cloudError, blocked: cloudBlocked } = cloud;
 
@@ -861,6 +865,7 @@ const accountsWithBalance = accounts.filter(
   function addPendingTransactions(items: Transaction[]) { setPendingTransactions((current) => { const known = new Set(current.map((t) => t.importHash)); return [...current, ...items.filter((item) => !known.has(item.importHash))]; }); }
   function addImportedCards(items: CardEntry[]) { setCardEntries(current=>[...current,...items.filter(item=>!current.some(entry=>entry.importKey===item.importKey)).map(item=>withSubscription(classifyCardByDescription(item,descriptionRules,categories)))]); }
   const familyLegacy = useMemo(() => Object.fromEntries(FAMILY_CATEGORIES.map((name) => [name, familyOpenBalance(reportClassified, familyAssumptions, name)])), [reportClassified, familyAssumptions]);
+  const projection = useMemo(() => buildProjection({ month: currentMonthKey, transactions, cardEntries, categories, reportClassified, familyAssumptions, settings: projectionSettings }), [currentMonthKey, transactions, cardEntries, categories, reportClassified, familyAssumptions, projectionSettings]);
   const overviewTotals = useMemo(() => monthReportTotals(reportClassified, overviewMonth, familyAssumptions), [reportClassified, overviewMonth, familyAssumptions]);
   const shiftOverviewMonth = (delta: number) => setOverviewMonth(current => { const [y, m] = current.split("-").map(Number); const d = new Date(y, m - 1 + delta, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); });
   const overviewMonthLabel = (() => { const [y, m] = overviewMonth.split("-").map(Number); const text = new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return text.charAt(0).toUpperCase() + text.slice(1); })();
@@ -886,6 +891,7 @@ const accountsWithBalance = accounts.filter(
       dismissedImportKeys,
       familyAssumptions,
       ...(budget ? { budget } : {}),
+      ...(projectionSettings ? { projection: projectionSettings } : {}),
       ...(subscriptions.items.length || subscriptions.dismissed.length ? { subscriptions } : {}),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -995,6 +1001,7 @@ const accountsWithBalance = accounts.filter(
         dismissedImportKeys: (Array.isArray(data.dismissedImportKeys) ? data.dismissedImportKeys.filter((key: unknown): key is string => typeof key === "string") : []) as string[],
         familyAssumptions: sanitizeFamilyAssumptions(data.familyAssumptions),
         ...(sanitizeBudget(data.budget) ? { budget: sanitizeBudget(data.budget) as Budget } : {}),
+        ...(sanitizeProjection(data.projection) ? { projection: sanitizeProjection(data.projection) as ProjectionSettings } : {}),
         ...(sanitizeSubscriptions(data.subscriptions).items.length || sanitizeSubscriptions(data.subscriptions).dismissed.length ? { subscriptions: sanitizeSubscriptions(data.subscriptions) } : {}),
       };
       const restoredPayload = JSON.stringify(restored);
@@ -1014,6 +1021,7 @@ const accountsWithBalance = accounts.filter(
       setDismissedImportKeys(restored.dismissedImportKeys);
       setFamilyAssumptions(restored.familyAssumptions);
       setBudget("budget" in restored ? (restored.budget as Budget) : null);
+      setProjectionSettings("projection" in restored ? (restored.projection as ProjectionSettings) : null);
       setSubscriptions("subscriptions" in restored ? (restored.subscriptions as SubscriptionState) : emptySubscriptions);
       setSelectedTransactionIds([]);
       setSelectedAccountId(null);
@@ -1892,6 +1900,7 @@ if (amountCents <= 0) {
               </div>
               <button type="button" onClick={() => goToPage("Relatórios")} className="mt-3 text-left text-sm text-subtle hover:text-ink">Mesma conta do Relatório: contas e cartões, sem transferências nem faturas. Ver relatório ›</button>
             </div>
+            <MonthProjection projection={projection} onChange={setProjectionSettings} onOpenCards={() => goToPage("Cartões")} />
 
             </div>
             <div className="min-w-0 space-y-5 xl:sticky xl:top-5">
