@@ -21,6 +21,8 @@ export type CardEntry = {
   receivableCents?: number;
   /** Quanto cada pessoa devolve, quando são duas ou mais e não é dividido igualmente. */
   receivableShares?: Array<{ person: string; cents: number }>;
+  /** "Não vou cobrar": quanto deixou de ser cobrado de cada pessoa, e quando. */
+  receivableWaived?: Array<{ person: string; cents: number; date: string }>;
   description: string;
   amountCents: number;
   importKey: string;

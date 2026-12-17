@@ -29,8 +29,8 @@ import UnifiedTransactions from "./unified-transactions";
 import ReimbursementReview from "./reimbursement-review";
 import MobilePreview from "./lib/mobile-preview";
 import { isMobilePreview } from "./lib/preview";
-import { cardEntriesForReports, sanitizeFamilyAssumptions, type FamilyAssumptions } from "./lib/report-items";
-import { classifyForReport, monthReportTotals } from "./lib/report-classify";
+import { cardEntriesForReports, sanitizeFamilyAssumptions, FAMILY_CATEGORIES, type FamilyAssumptions } from "./lib/report-items";
+import { classifyForReport, monthReportTotals, familyOpenBalance } from "./lib/report-classify";
 import InvestmentsManager, { LEGACY_INVESTMENTS_KEY, type Investment } from "./investments-manager";
 import MonthlyReport, { type ReportEditTarget } from "./monthly-report";
 import DescriptionRules, {matchDescriptionRule, classifyCardByDescription, normalizeRuleText, type DescriptionRule} from "./description-rules";
@@ -859,6 +859,7 @@ const accountsWithBalance = accounts.filter(
   }
   function addPendingTransactions(items: Transaction[]) { setPendingTransactions((current) => { const known = new Set(current.map((t) => t.importHash)); return [...current, ...items.filter((item) => !known.has(item.importHash))]; }); }
   function addImportedCards(items: CardEntry[]) { setCardEntries(current=>[...current,...items.filter(item=>!current.some(entry=>entry.importKey===item.importKey)).map(item=>withSubscription(classifyCardByDescription(item,descriptionRules,categories)))]); }
+  const familyLegacy = useMemo(() => Object.fromEntries(FAMILY_CATEGORIES.map((name) => [name, familyOpenBalance(reportClassified, familyAssumptions, name)])), [reportClassified, familyAssumptions]);
   const overviewTotals = useMemo(() => monthReportTotals(reportClassified, overviewMonth, familyAssumptions), [reportClassified, overviewMonth, familyAssumptions]);
   const shiftOverviewMonth = (delta: number) => setOverviewMonth(current => { const [y, m] = current.split("-").map(Number); const d = new Date(y, m - 1 + delta, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); });
   const overviewMonthLabel = (() => { const [y, m] = overviewMonth.split("-").map(Number); const text = new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return text.charAt(0).toUpperCase() + text.slice(1); })();
@@ -1895,6 +1896,7 @@ if (amountCents <= 0) {
             <div className="min-w-0 space-y-5 xl:sticky xl:top-5">
               <TopExpenses transactions={reportTransactions} categories={categories} familyAssumptions={familyAssumptions} />
               <Receivables transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
+                legacy={familyLegacy} onAssumeLegacy={(person, cents) => { const month = new Date().toISOString().slice(0, 7); setFamilyAssumptions((current) => ({ ...current, [person]: { ...(current[person] ?? {}), [month]: (current[person]?.[month] ?? 0) + cents } })); }}
                 onApply={commitWithUndo} onHowTo={() => goToPage("Lançamentos")} />
             </div>
           </div>

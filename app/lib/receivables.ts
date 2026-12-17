@@ -1,4 +1,4 @@
-import type { Transaction } from "../transactions";
+import type { Transaction, ReimbursementPart } from "../transactions";
 import type { CardEntry } from "../cards-manager";
 import { installmentGroups, installmentOf } from "./installments";
 
@@ -12,7 +12,9 @@ export type Receivable = {
   key: string; // "t:<id>" (conta) ou "c:<id>" (cartão), o mesmo formato de reimbursesId
   kind: "conta" | "cartao"; id: number | string;
   person: string; date: string; description: string; origin: string;
-  expenseCents: number; owedCents: number; receivedCents: number; remainingCents: number;
+  expenseCents: number; owedCents: number; receivedCents: number; waivedCents: number; remainingCents: number;
+  /** Devoluções e "não vou cobrar" desta pessoa neste gasto, para o extrato. */
+  receipts: Array<{ incomeId: number; cents: number }>; waived: Array<{ date: string; cents: number }>;
   categoryId?: string; subcategoryId?: string;
   /** Compra parcelada: todas as parcelas viram um item só. Chaves e ids de cada parcela (a 1ª é `key`/`id`). */
   memberKeys: string[]; memberIds: Array<number | string>; installments?: number;
@@ -42,7 +44,26 @@ function equalSplit(total: number, count: number): number[] {
   return Array.from({ length: count }, (_, i) => base + (i < total - base * count ? 1 : 0));
 }
 
-type Owing = { amountCents: number; paidFor?: string; receivableCents?: number; receivableShares?: Share[] };
+type Owing = { amountCents: number; paidFor?: string; receivableCents?: number; receivableShares?: Share[]; receivableWaived?: Array<Share & { date: string }> };
+
+/** Partes de uma devolução: as gravadas (devolução que cobre vários gastos) ou, no formato antigo, o valor inteiro para `reimbursesId`. */
+export function partsOf(t: Transaction): ReimbursementPart[] {
+  if (t.type !== "income" || !t.isReimbursement) return [];
+  if (t.reimbursesParts?.length) return t.reimbursesParts;
+  return t.reimbursesId ? [{ key: t.reimbursesId, person: t.reimbursesPerson, cents: t.amountCents }] : [];
+}
+/** O que sobra de uma devolução depois das partes: fica como crédito da pessoa. */
+export const leftoverOf = (t: Transaction) => t.type === "income" && t.reimbursesParts?.length ? Math.max(0, t.amountCents - t.reimbursesParts.reduce((n, p) => n + p.cents, 0)) : 0;
+
+/** Reparte um valor pelos itens em aberto, do mais antigo para o mais novo. */
+export function distributeOldestFirst<T extends { date: string; remainingCents: number }>(amountCents: number, items: T[]): Array<{ item: T; cents: number }> {
+  let left = amountCents;
+  return [...items].sort((a, b) => a.date.localeCompare(b.date)).map((item) => {
+    const cents = Math.min(left, item.remainingCents);
+    left -= cents;
+    return { item, cents };
+  });
+}
 
 /** Quanto cada pessoa deve deste gasto: os valores escolhidos, ou o total (ou a parte marcada) dividido igualmente. */
 export function sharesOf(item: Owing): Share[] {
@@ -96,9 +117,9 @@ export function planShares<Id>(entries: Array<{ id: Id; amountCents: number }>, 
 type Unit = { kind: "conta" | "cartao"; members: Array<Owing & { key: string; id: number | string }>; date: string; description: string; origin: string; categoryId?: string; subcategoryId?: string; installments?: number };
 
 export function findReceivables(transactions: Transaction[], cardEntries: CardEntry[], accounts: Array<{ id: number; name: string }>): Receivable[] {
-  const receipts = new Map<string, Array<{ person?: string; cents: number }>>();
-  for (const t of transactions) if (t.type === "income" && t.isReimbursement && t.reimbursesId)
-    receipts.set(t.reimbursesId, [...(receipts.get(t.reimbursesId) ?? []), { person: t.reimbursesPerson ? personKey(t.reimbursesPerson) : undefined, cents: t.amountCents }]);
+  const receipts = new Map<string, Array<{ person?: string; cents: number; incomeId: number }>>();
+  for (const t of transactions) for (const part of partsOf(t))
+    receipts.set(part.key, [...(receipts.get(part.key) ?? []), { person: part.person ? personKey(part.person) : undefined, cents: part.cents, incomeId: t.id }]);
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Conta";
   const units: Unit[] = [];
   for (const t of transactions) {
@@ -129,21 +150,28 @@ export function findReceivables(transactions: Transaction[], cardEntries: CardEn
     for (const m of unit.members) for (const s of sharesOf(m)) owed.set(personKey(s.person), (owed.get(personKey(s.person)) ?? 0) + s.cents);
     // Recebimento com a pessoa marcada vai para ela; sem pessoa (vinculado antes, ou pelo editor), cobre as pessoas na ordem.
     const got = new Map(people.map((p) => [personKey(p), 0]));
-    let loose = 0;
+    const paidBy = new Map(people.map((p) => [personKey(p), [] as Array<{ incomeId: number; cents: number }>]));
+    const loose: Array<{ incomeId: number; cents: number }> = [];
     for (const m of unit.members) for (const r of receipts.get(m.key) ?? []) {
-      if (!r.person) loose += r.cents;
-      else if (got.has(r.person)) got.set(r.person, got.get(r.person)! + r.cents);
+      if (!r.person) loose.push(r);
+      else if (got.has(r.person)) { got.set(r.person, got.get(r.person)! + r.cents); paidBy.get(r.person)!.push(r); }
     }
     for (const p of people) {
       const k = personKey(p);
-      const take = Math.min(loose, Math.max(0, owed.get(k)! - got.get(k)!));
-      got.set(k, got.get(k)! + take); loose -= take;
+      for (const r of loose) {
+        const take = Math.min(r.cents, Math.max(0, owed.get(k)! - got.get(k)!));
+        if (!take) continue;
+        got.set(k, got.get(k)! + take); paidBy.get(k)!.push({ incomeId: r.incomeId, cents: take }); r.cents -= take;
+      }
     }
+    const waived = new Map(people.map((p) => [personKey(p), [] as Array<{ date: string; cents: number }>]));
+    for (const m of unit.members) for (const w of m.receivableWaived ?? []) waived.get(personKey(w.person))?.push({ date: w.date, cents: w.cents });
     const expense = unit.members.reduce((n, m) => n + m.amountCents, 0);
     for (const p of people) {
       const k = personKey(p);
       out.push({ key: unit.members[0].key, kind: unit.kind, id: unit.members[0].id, person: p, date: unit.date, description: unit.description, origin: unit.origin, expenseCents: expense,
-        owedCents: owed.get(k)!, receivedCents: got.get(k)!, remainingCents: Math.max(0, owed.get(k)! - got.get(k)!), categoryId: unit.categoryId, subcategoryId: unit.subcategoryId,
+        owedCents: owed.get(k)!, receivedCents: got.get(k)!, waivedCents: waived.get(k)!.reduce((n, w) => n + w.cents, 0),
+        remainingCents: Math.max(0, owed.get(k)! - got.get(k)! - waived.get(k)!.reduce((n, w) => n + w.cents, 0)), receipts: paidBy.get(k)!, waived: waived.get(k)!, categoryId: unit.categoryId, subcategoryId: unit.subcategoryId,
         memberKeys: unit.members.map((m) => m.key), memberIds: unit.members.map((m) => m.id), installments: unit.installments, sharedWith: people.filter((q) => q !== p) });
     }
   }
@@ -158,7 +186,48 @@ export function receiptCandidates(item: Receivable, transactions: Transaction[],
   const start = day(item.date) - 3, end = day(item.date) + 180;
   const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "Conta";
   return transactions
-    .filter((t): t is Extract<Transaction, { type: "income" }> => t.type === "income" && !t.reimbursesId && !t.internalTransferPairId && !t.ignored && day(t.date) >= start && day(t.date) <= end)
+    .filter((t): t is Extract<Transaction, { type: "income" }> => t.type === "income" && !t.reimbursesId && !t.reimbursesParts?.length && !t.internalTransferPairId && !t.ignored && day(t.date) >= start && day(t.date) <= end)
     .map((t) => ({ id: t.id, date: t.date, description: t.displayDescription || t.description, origin: "Conta " + accountName(t.accountId), amountCents: t.amountCents, flagged: t.isReimbursement === true }))
     .sort((a, b) => Number(b.amountCents === item.remainingCents) - Number(a.amountCents === item.remainingCents) || Number(b.flagged) - Number(a.flagged) || Math.abs(day(a.date) - day(item.date)) - Math.abs(day(b.date) - day(item.date)));
+}
+
+export type LedgerLine = { date: string; kind: "saldo-antigo" | "gasto" | "devolucao" | "nao-cobrado" | "credito"; description: string; cents: number; balanceCents: number };
+
+/**
+ * Extrato de uma pessoa (a conta corrente que antes ficava na aba Família): gastos por conta dela somam,
+ * devoluções e "não vou cobrar" abatem. `opening` é o saldo antigo das categorias Mainha/Painho, quando houver.
+ */
+export function personLedger(person: string, receivables: Receivable[], transactions: Transaction[], opening?: { date: string; cents: number }): LedgerLine[] {
+  const k = personKey(person);
+  const mine = receivables.filter((r) => personKey(r.person) === k);
+  const lines: Array<Omit<LedgerLine, "balanceCents">> = [];
+  // `opening` já vem com as devoluções repartidas para o saldo antigo abatidas; aqui elas voltam a aparecer como linha própria.
+  const legacyPaid = transactions.reduce((n, t) => n + (t.type === "income" ? (t.reimbursesParts ?? []).filter((p) => p.key === "f:" + person).reduce((m, p) => m + p.cents, 0) : 0), 0);
+  if (opening) opening = { ...opening, cents: opening.cents + legacyPaid };
+  if (opening && opening.cents) lines.push({ date: opening.date, kind: "saldo-antigo", description: "Saldo antigo (categoria " + person + ")", cents: opening.cents });
+  const income = new Map<number, { date: string; description: string; cents: number }>();
+  for (const r of mine) {
+    lines.push({ date: r.date, kind: "gasto", description: r.description, cents: r.owedCents });
+    for (const p of r.receipts) {
+      const t = transactions.find((x) => x.id === p.incomeId);
+      if (!t) continue;
+      const seen = income.get(t.id) ?? { date: t.date, description: t.displayDescription || t.description, cents: 0 };
+      seen.cents += p.cents; income.set(t.id, seen);
+    }
+    for (const w of r.waived) lines.push({ date: w.date, kind: "nao-cobrado", description: "Não vou cobrar: " + r.description, cents: -w.cents });
+  }
+  // Devolução que pagou vários gastos aparece numa linha só, com o valor que coube a esta pessoa.
+  for (const t of transactions) {
+    if (t.type !== "income") continue;
+    const legacy = (t.reimbursesParts ?? []).filter((p) => p.key === "f:" + person).reduce((n, p) => n + p.cents, 0);
+    const credit = t.reimbursesPerson && personKey(t.reimbursesPerson) === k ? leftoverOf(t) : 0;
+    if (!legacy && !credit) continue;
+    const seen = income.get(t.id) ?? { date: t.date, description: t.displayDescription || t.description, cents: 0 };
+    seen.cents += legacy + credit; income.set(t.id, seen);
+  }
+  for (const t of Array.from(income.values())) lines.push({ date: t.date, kind: "devolucao", description: t.description, cents: -t.cents });
+  const order = { "saldo-antigo": 0, gasto: 1, devolucao: 2, "nao-cobrado": 3, credito: 4 };
+  lines.sort((a, b) => a.date.localeCompare(b.date) || order[a.kind] - order[b.kind]);
+  let balance = 0;
+  return lines.map((line) => ({ ...line, balanceCents: (balance += line.cents) }));
 }

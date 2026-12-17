@@ -18,7 +18,20 @@ export function classifyForReport(transactions: Transaction[], categories: Categ
   // A planilha é a fonte da natureza das categorias: algumas entradas OFX
   // foram importadas como "income" apesar de serem estornos de despesas.
   const expenseNames=new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalizeKey(rule[1])));
+<<<<<<< HEAD
   return transactions.map(t=>{
+=======
+  // Devolução que cobre vários gastos: cada parte abate a categoria do gasto dela; parte "f:<Pessoa>" volta para a aba Família; a sobra fica na classificação da própria entrada.
+  const split=(t:Transaction):Transaction[]=>{
+   if(t.type!=="income"||!t.reimbursesParts?.length)return [t];
+   const parts=t.reimbursesParts.map(p=>p.key.startsWith("f:")?{...t,amountCents:p.cents,categoryId:"",subcategoryId:"",group:p.key.slice(2),subcategory:"Devolução"}
+    :{...t,amountCents:p.cents,categoryId:p.categoryId??t.categoryId,subcategoryId:p.subcategoryId??t.subcategoryId,group:p.group??t.group,subcategory:p.subcategory??t.subcategory});
+   const left=t.amountCents-t.reimbursesParts.reduce((n,p)=>n+p.cents,0);
+   return left>0?[...parts,{...t,amountCents:left}]:parts;
+  };
+  return transactions.flatMap(split).map(t=>{
+   const byId=categories.find(c=>c.id===t.categoryId);
+>>>>>>> 8083b5b (Falta receber: devolução repartida entre vários gastos, extrato por pessoa com saldo antigo da família e 'não vou cobrar' registrado)
    const groupName=normalizeKey(t.group||"");
    // Categoria pelo id/subcategoria; o nome só no lado certo (há "Outros" de receita e de despesa).
    // Sem id (lançamento antigo), receita com nome de despesa da planilha é estorno: vai para a despesa.
@@ -58,4 +71,18 @@ export function monthReportTotals(classified: ReportItem[], prefix: string, fami
   const assumed = FAMILY_CATEGORIES.reduce((sum, person) => sum + (familyAssumptions[person]?.[prefix] ?? 0), 0);
   const expense = items.filter(t => t.type === "expense").reduce((sum, t) => sum + t.signedAmount, 0) + assumed;
   return { income, expense, balance: income - expense, count: items.length + (assumed ? 1 : 0) };
+}
+
+/** Saldo em aberto de uma pessoa nas categorias antigas da família (Mainha, Painho): pago por você − devolvido − assumido, de todos os tempos. */
+export function familyOpenBalance(classified: ReportItem[], familyAssumptions: FamilyAssumptions, name: string) {
+  let cents = 0, date = "";
+  for (const item of classified) {
+    if (item.family !== name || item.transaction.internalTransferPairId) continue;
+    if (item.transaction.type === "expense") cents += item.transaction.amountCents;
+    else if (item.transaction.type === "income") cents -= item.transaction.amountCents;
+    // A data é a do último lançamento antigo; devolução repartida pelo Falta receber não conta.
+    if (!item.transaction.reimbursesParts?.length && (!date || item.transaction.date > date)) date = item.transaction.date;
+  }
+  for (const v of Object.values(familyAssumptions[name] ?? {})) cents -= v;
+  return { cents, date };
 }

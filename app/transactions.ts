@@ -1,4 +1,7 @@
 
+export type ReimbursementPart = { key: string; person?: string; cents: number; categoryId?: string; subcategoryId?: string; group?: string; subcategory?: string };
+export type WaivedShare = { person: string; cents: number; date: string };
+
 export type TransactionType = "income" | "expense" | "transfer";
 
 export type TransactionSource = "manual" | "ofx" | "csv";
@@ -24,6 +27,11 @@ type TransactionBase = {
   reimbursesId?: string;
   /** Quem pagou este reembolso, quando o gasto é dividido entre várias pessoas. */
   reimbursesPerson?: string;
+  /** Devolução que cobre vários gastos: quanto vai para cada um, com a classificação do gasto (o Relatório abate cada parte na categoria dele).
+   *  `reimbursesId` continua apontando para o primeiro, para o que só conhece um. Chave "f:<Pessoa>" = saldo antigo da aba Família. */
+  reimbursesParts?: ReimbursementPart[];
+  /** "Não vou cobrar": quanto deixou de ser cobrado de cada pessoa, e quando. O gasto continua marcado, para o extrato da pessoa. */
+  receivableWaived?: WaivedShare[];
   /** Despesa que é repasse (ex.: parte do ingresso que vai para outra pessoa): fica numa categoria de receita e abate essa receita. */
   isPassThrough?: boolean;
   internalTransferPairId?: string;
