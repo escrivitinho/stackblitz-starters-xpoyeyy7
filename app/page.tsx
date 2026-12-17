@@ -241,6 +241,7 @@ function Home() {
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileAddOpen, setMobileAddOpen] = useState(false);
+  const mobileTabIndex = mobileMenuOpen ? 3 : Math.max(0, ["Visão geral", "Lançamentos", "Cartões"].indexOf(active)) + (["Visão geral", "Lançamentos", "Cartões"].includes(active) ? 0 : 3);
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   useEffect(() => { setPreviewMode(isMobilePreview()); }, []);
@@ -1769,15 +1770,17 @@ if (amountCents <= 0) {
       {/* BARRA DE ABAS (celular): cápsula de vidro flutuante e, ao lado, o botão "+" para lançar. Relatórios fica em "Mais". */}
       <div className="fixed inset-x-3 z-[55] flex items-stretch gap-2.5 md:hidden" style={{ bottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
         <nav aria-label="Menu principal" className="glass-strong glass-bar flex min-w-0 flex-1 items-stretch justify-around rounded-full p-1.5">
+          <span aria-hidden="true" className="nav-item-active tab-lens pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-0.75rem)/4)] rounded-full"
+            style={{ transform: `translateX(${mobileTabIndex * 100}%)` }} />
           {([["Visão geral","Início"],["Lançamentos","Lançamentos"],["Cartões","Cartões"]] as const).map(([page,label]) => (
             <button key={page} type="button" onClick={() => { setMobileMenuOpen(false); setMobileAddOpen(false); goToPage(page); }} aria-current={active === page ? "page" : undefined}
-              className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium ${active === page && !mobileMenuOpen ? "nav-item-active text-ink" : "text-muted"}`}>
+              className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium ${active === page && !mobileMenuOpen ? "text-ink" : "text-muted"}`}>
               <NavIcon name={page} />
               <span className="truncate">{label}</span>
             </button>
           ))}
           <button type="button" aria-expanded={mobileMenuOpen} onClick={() => { setMobileAddOpen(false); setMobileMenuOpen((open) => !open); }}
-            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium ${mobileMenuOpen || !["Visão geral","Lançamentos","Cartões"].includes(active) ? "nav-item-active text-ink" : "text-muted"}`}>
+            className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium ${mobileTabIndex === 3 ? "text-ink" : "text-muted"}`}>
             <NavIcon name="Mais" />
             <span>Mais</span>
           </button>
