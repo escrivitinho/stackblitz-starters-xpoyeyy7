@@ -62,13 +62,18 @@ export default function DescriptionRules({rules,onChange,categories:savedCategor
   const seen=new Set<string>();
   return parsed.map(row=>{
    const key=normalizeRuleText(row.term);
-   const cat=categories.find(c=>normalizeRuleText(c.name)===normalizeRuleText(row.category));
-   const sub=cat?.subcategories.find(x=>normalizeRuleText(x.name)===normalizeRuleText(row.subcategory));
+   // Há categorias com o mesmo nome em tipos diferentes ("Outros" de receita e de despesa): vale a que tem a subcategoria.
+   const sameName=categories.filter(c=>normalizeRuleText(c.name)===normalizeRuleText(row.category));
+   const subOf=(c:Category)=>c.subcategories.find(x=>normalizeRuleText(x.name)===normalizeRuleText(row.subcategory));
+   const withSub=sameName.filter(c=>subOf(c));
+   const cat=withSub.length===1?withSub[0]:withSub.length>1?undefined:sameName[0];
+   const sub=cat?subOf(cat):undefined;
    let issue="";
    if(!row.term||!row.category)issue="Descrição ou categoria ausente";
    else if((grouped.get(key)?.size||0)>1)issue="Classificações conflitantes para a mesma descrição";
    else if(seen.has(key))issue="Descrição repetida na lista";
    else if(rules.some(r=>normalizeRuleText(r.term)===key))issue="Regra já cadastrada";
+   else if(withSub.length>1)issue="Categoria e subcategoria existem em mais de um tipo; cadastre esta regra pelo formulário";
    else if(!cat)issue="Categoria não encontrada";
    else if(!row.subcategory)issue="Subcategoria não informada";
    else if(!sub)issue="Subcategoria não encontrada nesta categoria";

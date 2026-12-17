@@ -7,6 +7,7 @@ import {formatCents} from "./lib/money";
 import {familyMember,ASSUMED_SUBCATEGORY,type FamilyAssumptions} from "./lib/report-items";
 import { normalizeKey } from "./lib/text";
 import { classifyForReport, monthReportTotals } from "./lib/report-classify";
+import { resolveCategory } from "./lib/category-resolve";
 
 type Period="month"|"last3"|"last6"|"year"|"average";
 const MONTH_SHORT=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
@@ -31,19 +32,15 @@ export default function TopExpenses({transactions,categories,familyAssumptions={
   const sums=new Map<string,{current:number,annual:number,window:number}>();
   for(const t of transactions){
    if(t.type==="transfer"||t.internalTransferPairId||(t.type==="expense"&&t.isPassThrough)||!(t.date.startsWith(String(year)+"-")||inWindow(t.date.slice(0,7))))continue;
-   const byId=categories.find(c=>c.id===t.categoryId);
    const groupName=normalizeKey(t.group||"");
-   const sameName=categories.filter(c=>normalizeKey(c.name)===groupName);
-   const expenseCategory=sameName.find(c=>c.type==="expense");
-   const expenseBySub=categories.find(c=>c.type==="expense"&&c.subcategories.some(sub=>sub.id===t.subcategoryId));
-   const category=expenseBySub||(t.type==="income"&&expenseNames.has(groupName)?expenseCategory:undefined)||byId||expenseCategory||sameName.find(c=>c.type===t.type);
+   const category=resolveCategory(t,categories)||(expenseNames.has(groupName)?categories.find(c=>c.type==="expense"&&normalizeKey(c.name)===groupName):undefined);
    const group=category?.name||t.group||"Sem categoria";
    const sub=category?.subcategories.find(x=>x.id===t.subcategoryId)?.name||t.subcategory||"Sem subcategoria";
    const transferText=[group,sub,t.group,t.description].map(normalizeKey);
    if(transferText.some(x=>/transferenc|entre contas|faturas|pagamento (?:de |da )?fatura|pagto (?:de |da )?fatura|fatura (?:cartao|nubank|inter|credito)/.test(x)))continue;
    if(normalizeKey(group)==="investimentos"&&/^(aplicacao|resgate)\b/.test(normalizeKey(sub)))continue;
    if(familyMember(group))continue; // Contas com Mainha e Painho têm aba própria no Relatório.
-   if(!(category?.type==="expense"||expenseNames.has(normalizeKey(group))||t.type==="expense"))continue;
+   if(!((category?category.type==="expense":expenseNames.has(groupName))||t.type==="expense"))continue;
    const key=level==="category"?group:group+" / "+sub;
    const signed=t.type==="income"?-t.amountCents:t.amountCents;
    const existing=sums.get(key)||{current:0,annual:0,window:0};

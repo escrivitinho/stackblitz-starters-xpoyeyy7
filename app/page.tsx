@@ -9,6 +9,7 @@ import { useTheme } from "./lib/theme";
 import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
 import AccountLogo from "./components/account-logo";
 import { mergeExcelCategories, classifyExcelTransaction, normalizeCategories, migrateTransactions } from "./lib/category-migration";
+import { resolveClassification } from "./lib/category-resolve";
 import { normalizeKey, normalizeLoose } from "./lib/text";
 import { todayISO, displayDate } from "./lib/dates";
 
@@ -1384,14 +1385,8 @@ if (amountCents <= 0) {
   }
 
   function getCategoryNames(transaction: Transaction) {
-    const category = categories.find((item) => item.id === transaction.categoryId)
-      ?? categories.find((item) => item.type === transaction.type && item.name === transaction.group);
-    const subcategory = category?.subcategories.find((item) => item.id === transaction.subcategoryId)
-      ?? category?.subcategories.find((item) => item.name === transaction.subcategory);
-    return {
-      group: category?.name ?? transaction.group,
-      subcategory: subcategory?.name ?? transaction.subcategory,
-    };
+    const { group, subcategoryName } = resolveClassification(transaction, categories);
+    return { group, subcategory: subcategoryName };
   }
 
   function getTransactionAccountName(transaction: Transaction) {
