@@ -3,6 +3,7 @@ import type { Category } from "../categories-manager";
 import { excelRules } from "../classification-preview";
 import { familyMember, FAMILY_CATEGORIES, type FamilyAssumptions } from "./report-items";
 import { normalizeKey } from "./text";
+import { resolveCategory } from "./category-resolve";
 
 /** Lançamento classificado como o Relatório entende: tipo efetivo, valor com sinal e categoria. */
 export type ReportItem = { transaction: Transaction; type: "income" | "expense" | "transfer"; signedAmount: number; group: string; subcategory: string; family?: string };
@@ -18,15 +19,14 @@ export function classifyForReport(transactions: Transaction[], categories: Categ
   // foram importadas como "income" apesar de serem estornos de despesas.
   const expenseNames=new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalizeKey(rule[1])));
   return transactions.map(t=>{
-   const byId=categories.find(c=>c.id===t.categoryId);
    const groupName=normalizeKey(t.group||"");
-   const sameName=categories.filter(c=>normalizeKey(c.name)===groupName);
-   const expenseCategory=sameName.find(c=>c.type==="expense");
-   const expenseBySubcategory=categories.find(c=>c.type==="expense"&&c.subcategories.some(sub=>sub.id===t.subcategoryId));
-   const category=expenseBySubcategory || (t.type==="income"&&expenseNames.has(groupName)?expenseCategory:undefined) || byId || expenseCategory || sameName.find(c=>c.type===t.type);
+   // Categoria pelo id/subcategoria; o nome só no lado certo (há "Outros" de receita e de despesa).
+   // Sem id (lançamento antigo), receita com nome de despesa da planilha é estorno: vai para a despesa.
+   const category=resolveCategory(t,categories)
+    ||(expenseNames.has(groupName)?categories.find(c=>c.type==="expense"&&normalizeKey(c.name)===groupName):undefined);
    const categoryName=category?.name||t.group;
    const subcategory=category?.subcategories.find(sub=>sub.id===t.subcategoryId)?.name||t.subcategory;
-   const isExpense=t.type!=="transfer"&&(expenseNames.has(normalizeKey(categoryName))||category?.type==="expense");
+   const isExpense=t.type!=="transfer"&&(category?category.type==="expense":expenseNames.has(groupName));
    const normalizedGroup=normalizeKey(t.group||"");
    const normalizedCategory=normalizeKey(categoryName);
    const normalizedSubcategory=normalizeKey(subcategory||"");

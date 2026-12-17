@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { byName, sortCategories } from "./lib/sort-categories";
+import { normalizeKey } from "./lib/text";
 
 export type CategoryType = "income" | "expense" | "transfer";
 
@@ -94,7 +95,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
     const duplicate = categories.some(
       (category) =>
         category.type === type &&
-        category.name.toLocaleLowerCase("pt-BR") === cleanName.toLocaleLowerCase("pt-BR")
+        normalizeKey(category.name) === normalizeKey(cleanName)
     );
     if (duplicate) {
       setError("Já existe uma categoria com esse nome para este tipo.");
@@ -127,7 +128,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
       (item) =>
         item.id !== category.id &&
         item.type === category.type &&
-        item.name.toLocaleLowerCase("pt-BR") === cleanName.toLocaleLowerCase("pt-BR")
+        normalizeKey(item.name) === normalizeKey(cleanName)
     );
     if (duplicate) {
       setError("Já existe uma categoria com esse nome para este tipo.");
@@ -150,7 +151,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
     const clean = (subcategoryDrafts[categoryId] ?? "").trim();
     const category = categories.find((item) => item.id === categoryId);
     if (!category || !clean) return;
-    if (category.subcategories.some((item) => item.name.toLocaleLowerCase("pt-BR") === clean.toLocaleLowerCase("pt-BR"))) {
+    if (category.subcategories.some((item) => normalizeKey(item.name) === normalizeKey(clean))) {
       setError("Essa subcategoria já existe nesta categoria.");
       return;
     }
@@ -181,7 +182,7 @@ export default function CategoriesManager({ categories, onChange, usedCategoryId
     const duplicate = category.subcategories.some(
       (item) =>
         item.id !== editingSubcategory.subcategoryId &&
-        item.name.toLocaleLowerCase("pt-BR") === clean.toLocaleLowerCase("pt-BR")
+        normalizeKey(item.name) === normalizeKey(clean)
     );
     if (duplicate) {
       setError("Essa subcategoria já existe nesta categoria.");
