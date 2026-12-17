@@ -31,18 +31,21 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
   const people = useMemo(() => {
     const names = new Map<string, string>();
     for (const item of all) names.set(personKey(item.person), names.get(personKey(item.person)) ?? item.person);
-    for (const [name, value] of Object.entries(legacy)) if (value.cents > 0) names.set(personKey(name), names.get(personKey(name)) ?? name);
+    // Mainha e Painho aparecem sempre que têm histórico nas categorias antigas, mesmo em dia, para registrar devolução e ver o extrato.
+    for (const [name, value] of Object.entries(legacy)) if (value.cents || value.date) names.set(personKey(name), names.get(personKey(name)) ?? name);
     return Array.from(names.values()).map((person) => {
       const k = personKey(person);
       const items = pending.filter((i) => personKey(i.person) === k);
-      const old = Math.max(0, Object.entries(legacy).find(([n]) => personKey(n) === k)?.[1].cents ?? 0);
+      const oldRaw = Object.entries(legacy).find(([n]) => personKey(n) === k)?.[1];
+      const old = Math.max(0, oldRaw?.cents ?? 0);
       const credit = transactions.reduce((n, t) => n + (t.type === "income" && t.reimbursesPerson && personKey(t.reimbursesPerson) === k ? leftoverOf(t) : 0), 0);
-      const total = items.reduce((n, i) => n + i.remainingCents, 0) + old - credit;
-      return { person, items, old, credit, total };
-    }).filter((p) => p.total > 0 || p.items.length).sort((a, b) => b.total - a.total);
+      const total = items.reduce((n, i) => n + i.remainingCents, 0) + (oldRaw?.cents ?? 0) - credit;
+      return { person, items, old, credit: credit + Math.max(0, -(oldRaw?.cents ?? 0)), total, family: Boolean(oldRaw) };
+    }).filter((p) => p.total > 0 || p.items.length || p.family).sort((a, b) => b.total - a.total);
   }, [all, pending, legacy, transactions]);
   const total = people.reduce((n, p) => n + Math.max(0, p.total), 0);
   const [open, setOpen] = useState<string | null>(null);
+  const oldOf = (person: string) => Object.entries(legacy).find(([n]) => personKey(n) === personKey(person))?.[1].cents ?? 0;
 
   return (
     <section className="surface p-5 sm:p-6" aria-label="Falta receber">
@@ -50,7 +53,7 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
         <div className="min-w-0">
           <p className="text-sm font-medium text-muted">Falta receber</p>
           <p className="mt-1 text-[26px] font-bold tracking-tight text-ink tabular-nums">{formatCents(total)}</p>
-          <p className="mt-0.5 text-xs text-subtle">{people.length === 0 ? "Nada pendente." : people.length === 1 ? "1 pessoa te deve." : people.length + " pessoas te devem."}</p>
+          <p className="mt-0.5 text-xs text-subtle">{(() => { const owing = people.filter((p) => p.total > 0).length; return owing === 0 ? "Nada pendente." : owing === 1 ? "1 pessoa te deve." : owing + " pessoas te devem."; })()}</p>
         </div>
       </div>
       {people.length > 0 && (
@@ -58,10 +61,10 @@ export default function Receivables({ transactions, cardEntries, accounts, categ
           {people.map((p) => (
             <li key={p.person} className="py-2">
               <button type="button" aria-expanded={open === p.person} onClick={() => setOpen(open === p.person ? null : p.person)} className="flex w-full items-center justify-between gap-3 rounded-[12px] px-1 py-1.5 text-left hover:bg-white/60">
-                <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{p.person}</span><span className="block text-xs text-subtle">{[p.items.length === 1 ? "1 gasto" : p.items.length ? p.items.length + " gastos" : "", p.old ? "saldo antigo " + formatCents(p.old) : "", p.credit ? "crédito " + formatCents(p.credit) : ""].filter(Boolean).join(" · ")}</span></span>
-                <span className="flex shrink-0 items-center gap-2 text-sm font-semibold tabular-nums text-ink">{formatCents(p.total)}<span aria-hidden className="text-subtle">{open === p.person ? "▴" : "▾"}</span></span>
+                <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{p.person}</span><span className="block text-xs text-subtle">{[p.items.length === 1 ? "1 gasto" : p.items.length ? p.items.length + " gastos" : "", p.old ? "saldo antigo " + formatCents(p.old) : "", p.credit ? "crédito " + formatCents(p.credit) : "", p.total === 0 && !p.items.length ? "em dia" : ""].filter(Boolean).join(" · ")}</span></span>
+                <span className="flex shrink-0 items-center gap-2 text-sm font-semibold tabular-nums text-ink">{formatCents(Math.max(0, p.total))}<span aria-hidden className="text-subtle">{open === p.person ? "▴" : "▾"}</span></span>
               </button>
-              {open === p.person && <PersonPanel {...p} all={all} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
+              {open === p.person && <PersonPanel person={p.person} items={p.items} old={p.old} opening={oldOf(p.person)} all={all} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
                 legacyDate={Object.entries(legacy).find(([n]) => personKey(n) === personKey(p.person))?.[1].date} onApply={onApply} onAssumeLegacy={onAssumeLegacy} />}
             </li>
           ))}
@@ -78,13 +81,13 @@ const today = () => new Date().toISOString().slice(0, 10);
 const LEGACY = "legado";
 
 /** Uma pessoa aberta no Falta receber: ações, devolução repartida, extrato e os gastos em aberto. */
-function PersonPanel({ person, items, old, all, transactions, cardEntries, accounts, categories, lockedTransactionIds, legacyDate, onApply, onAssumeLegacy }: {
-  person: string; items: Receivable[]; old: number; all: Receivable[]; transactions: Transaction[]; cardEntries: CardEntry[]; accounts: Array<{ id: number; name: string }>; categories: Category[];
+function PersonPanel({ person, items, old, opening, all, transactions, cardEntries, accounts, categories, lockedTransactionIds, legacyDate, onApply, onAssumeLegacy }: {
+  person: string; items: Receivable[]; old: number; opening: number; all: Receivable[]; transactions: Transaction[]; cardEntries: CardEntry[]; accounts: Array<{ id: number; name: string }>; categories: Category[];
   lockedTransactionIds: number[]; legacyDate?: string; onApply: Apply; onAssumeLegacy?: (person: string, cents: number) => void;
 }) {
   const [mode, setMode] = useState<"" | "devolucao" | "extrato">("");
   const slot = (item: Receivable) => item.key + "|" + personKey(item.person);
-  const ledger = useMemo(() => personLedger(person, all, transactions, legacyDate ? { date: legacyDate, cents: old } : undefined), [person, all, transactions, old, legacyDate]);
+  const ledger = useMemo(() => personLedger(person, all, transactions, legacyDate ? { date: legacyDate, cents: opening } : undefined), [person, all, transactions, opening, legacyDate]);
   function waiveAll() {
     const mark = <T extends { receivableWaived?: Array<{ person: string; cents: number; date: string }> }>(x: T, cents: number): T => ({ ...x, receivableWaived: [...(x.receivableWaived ?? []), { person, cents, date: today() }] });
     const byFirst = new Map(items.map((i) => [i.memberKeys[0], i.remainingCents]));
@@ -102,8 +105,10 @@ function PersonPanel({ person, items, old, all, transactions, cardEntries, accou
         <button type="button" aria-pressed={mode === "extrato"} onClick={() => setMode(mode === "extrato" ? "" : "extrato")} className={pill(mode === "extrato")}>Extrato</button>
         {(items.length > 0 || old > 0) && <button type="button" onClick={waiveAll} className="rounded-full px-3 py-1.5 text-xs font-medium text-muted hover:text-ink">Não cobrar o restante</button>}
       </div>
-      {mode === "devolucao" && <SplitReceipt person={person} items={items} old={old} legacyDate={legacyDate} transactions={transactions} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} onApply={onApply} onDone={() => setMode("extrato")} />}
-      {mode === "extrato" && (
+      {mode === "devolucao" && !items.length && !old && <p className="rounded-[14px] border border-line/70 bg-white/70 p-3 text-xs text-muted">Nada em aberto com {person} para abater. Quando marcar um gasto com “A receber de” {person}, a devolução pode ser registrada aqui.</p>}
+      {mode === "devolucao" && (items.length > 0 || old > 0) && <SplitReceipt person={person} items={items} old={old} legacyDate={legacyDate} transactions={transactions} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds} onApply={onApply} onDone={() => setMode("extrato")} />}
+      {mode === "extrato" && !ledger.length && <p className="rounded-[14px] border border-line/70 bg-white/70 p-3 text-xs text-muted">Nada em aberto com {person}: o saldo das categorias antigas está zerado e ainda não há gasto novo marcado com “A receber de”.</p>}
+      {mode === "extrato" && ledger.length > 0 && (
         <div className="overflow-x-auto rounded-[14px] border border-line/70 bg-white/70 p-3">
           <table className="w-full min-w-[420px] text-xs tabular-nums">
             <thead><tr className="border-b border-line text-left text-subtle"><th className="py-1.5">Data</th><th>Lançamento</th><th className="text-right">Valor</th><th className="text-right">Saldo</th></tr></thead>
