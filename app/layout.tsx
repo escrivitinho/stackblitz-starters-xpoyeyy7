@@ -1,5 +1,5 @@
 import './globals.css';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import UpdateNotice from './lib/update-notice';
 import { themeBootScript } from './lib/theme';
 import './theme-dark.css';
@@ -22,6 +22,14 @@ export const metadata: Metadata = {
       },
     ],
   },
+};
+
+// maximumScale 1: no iPhone, campos com fonte menor que 16px fazem o Safari dar zoom ao tocar
+// e a tela fica ampliada depois. O iOS continua deixando ampliar com os dedos.
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
 };
 
 export default function RootLayout({
