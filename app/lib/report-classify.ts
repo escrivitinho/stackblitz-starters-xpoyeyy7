@@ -4,9 +4,45 @@ import { excelRules } from "../classification-preview";
 import { familyMember, FAMILY_CATEGORIES, type FamilyAssumptions } from "./report-items";
 import { normalizeKey } from "./text";
 import { resolveCategory } from "./category-resolve";
+import { isSplit, proportional, splitParts, type SplitPart } from "./splits";
 
 /** Lançamento classificado como o Relatório entende: tipo efetivo, valor com sinal e categoria. */
 export type ReportItem = { transaction: Transaction; type: "income" | "expense" | "transfer"; signedAmount: number; group: string; subcategory: string; family?: string };
+
+/** Chave de um item do relatório, no formato de `reimbursesId` (compra no cartão tem id negativo e o id dela em `externalId`). */
+const reportKey = (t: Transaction) => t.id < 0 ? "c:" + t.externalId : "t:" + t.id;
+
+/**
+ * Abre em partes o que conta em mais de uma categoria:
+ * lançamento dividido vira um item por categoria; devolução que cobre vários gastos abate cada um na categoria dele
+ * (parte "f:<Pessoa>" volta para a aba Família; a sobra fica na classificação da própria entrada);
+ * reembolso ou estorno de um gasto dividido abate as categorias do gasto na mesma proporção.
+ */
+export function expandForReport(transactions: Transaction[]): Transaction[] {
+  const splitTargets = new Map(transactions.filter((t) => isSplit(t)).map((t) => [reportKey(t), splitParts(t)]));
+  const spread = (t: Transaction, parts: SplitPart[]): Transaction[] => {
+    const cents = proportional(t.amountCents, parts.map((p) => p.cents));
+    return parts.map((p, i) => ({ ...t, amountCents: cents[i], categoryId: p.categoryId, subcategoryId: p.subcategoryId, splitOfCents: t.amountCents,
+      ...(p.subcategoryId === t.subcategoryId ? {} : { group: "", subcategory: "" }) })).filter((p) => p.amountCents > 0);
+  };
+  // Só acompanha o gasto se a devolução estiver na mesma categoria dele: outra escolha sua vale.
+  const follow = (t: Transaction, key?: string): Transaction[] => {
+    const parts = key ? splitTargets.get(key) : undefined;
+    return parts?.some((p) => p.subcategoryId === t.subcategoryId) ? spread(t, parts) : [t];
+  };
+  return transactions.flatMap((t) => {
+    if (t.type === "transfer" || t.internalTransferPairId) return [t];
+    if (t.type === "income" && t.reimbursesParts?.length) {
+      const parts = t.reimbursesParts.flatMap((p) => p.key.startsWith("f:")
+        ? [{ ...t, amountCents: p.cents, categoryId: "", subcategoryId: "", group: p.key.slice(2), subcategory: "Devolução" }]
+        : follow({ ...t, amountCents: p.cents, categoryId: p.categoryId ?? t.categoryId, subcategoryId: p.subcategoryId ?? t.subcategoryId, group: p.group ?? t.group, subcategory: p.subcategory ?? t.subcategory }, p.key));
+      const left = t.amountCents - t.reimbursesParts.reduce((n, p) => n + p.cents, 0);
+      return left > 0 ? [...parts, { ...t, amountCents: left }] : parts;
+    }
+    if (isSplit(t)) return spread(t, splitParts(t));
+    return t.type === "income" ? follow(t, t.reimbursesId) : [t];
+  });
+}
 
 /**
  * Regra única de classificação dos relatórios (Relatório e Orçamento).
@@ -18,15 +54,7 @@ export function classifyForReport(transactions: Transaction[], categories: Categ
   // A planilha é a fonte da natureza das categorias: algumas entradas OFX
   // foram importadas como "income" apesar de serem estornos de despesas.
   const expenseNames=new Set(excelRules.filter(rule=>rule[3]==="expense").map(rule=>normalizeKey(rule[1])));
-  // Devolução que cobre vários gastos: cada parte abate a categoria do gasto dela; parte "f:<Pessoa>" volta para a aba Família; a sobra fica na classificação da própria entrada.
-  const split=(t:Transaction):Transaction[]=>{
-   if(t.type!=="income"||!t.reimbursesParts?.length)return [t];
-   const parts=t.reimbursesParts.map(p=>p.key.startsWith("f:")?{...t,amountCents:p.cents,categoryId:"",subcategoryId:"",group:p.key.slice(2),subcategory:"Devolução"}
-    :{...t,amountCents:p.cents,categoryId:p.categoryId??t.categoryId,subcategoryId:p.subcategoryId??t.subcategoryId,group:p.group??t.group,subcategory:p.subcategory??t.subcategory});
-   const left=t.amountCents-t.reimbursesParts.reduce((n,p)=>n+p.cents,0);
-   return left>0?[...parts,{...t,amountCents:left}]:parts;
-  };
-  return transactions.flatMap(split).map(t=>{
+  return expandForReport(transactions).map(t=>{
 
    const groupName=normalizeKey(t.group||"");
    // Categoria pelo id/subcategoria; o nome só no lado certo (há "Outros" de receita e de despesa).

@@ -1,6 +1,7 @@
 import type { Transaction } from "../transactions";
 import type { Category } from "../categories-manager";
 import type { CardEntry } from "../cards-manager";
+import { isSplit } from "./splits";
 import { normalizeKey } from "./text";
 
 /**
@@ -10,6 +11,7 @@ import { normalizeKey } from "./text";
  */
 export function cardEntriesForReports(entries: CardEntry[], categories: Category[]): Transaction[] {
   const items: Transaction[] = [];
+  const purchases = new Map(entries.filter((entry) => isSplit(entry)).map((entry) => [entry.id, entry]));
   entries.forEach((entry, index) => {
     const kind = entry.kind ?? (entry.amountCents < 0 ? "credit" : "purchase");
     if (kind === "payment" || entry.amountCents === 0 || entry.ignored) return;
@@ -27,6 +29,9 @@ export function cardEntriesForReports(entries: CardEntry[], categories: Category
       subcategory: subcategory?.name ?? "Sem subcategoria",
       categoryId: category?.id,
       subcategoryId: subcategory?.id,
+      // Estorno de compra dividida abate cada categoria na mesma proporção (ver expandForReport).
+      splits: entry.splits,
+      reimbursesId: !entry.splits?.length && entry.refundedPurchaseId && purchases.has(entry.refundedPurchaseId) ? "c:" + entry.refundedPurchaseId : undefined,
       source: "csv",
       externalId: entry.id,
     });

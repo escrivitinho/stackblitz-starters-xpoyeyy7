@@ -1,4 +1,6 @@
 
+import type { CategorySplit } from "./lib/splits";
+
 export type ReimbursementPart = { key: string; person?: string; cents: number; categoryId?: string; subcategoryId?: string; group?: string; subcategory?: string };
 export type WaivedShare = { person: string; cents: number; date: string };
 
@@ -16,6 +18,10 @@ type TransactionBase = {
   subcategory: string;
   categoryId?: string;
   subcategoryId?: string;
+  /** Dividido em várias categorias: as outras partes; a categoria acima fica com o que sobra (lib/splits.ts). */
+  splits?: CategorySplit[];
+  /** Só nos relatórios: este item é uma parte de um lançamento dividido, que vale isto por inteiro. Nunca é gravado. */
+  splitOfCents?: number;
   /** Pessoa(s) por conta de quem foi o gasto ("Claris e Ana"): o gasto fica "a receber" até os reembolsos vinculados cobrirem o valor. */
   paidFor?: string;
   /** Quanto dessa despesa vai voltar, quando é só uma parte. Sem ele, o valor inteiro (dividido igualmente entre as pessoas). */

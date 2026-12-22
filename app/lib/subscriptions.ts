@@ -1,3 +1,4 @@
+import { keepSplits, type CategorySplit } from "./splits";
 import type { Transaction } from "../transactions";
 import type { CardEntry } from "../cards-manager";
 import { installmentOf } from "./installments";
@@ -168,9 +169,9 @@ export function ownShare(sub: Subscription): number {
 }
 
 /** Leva categoria e divisão da assinatura para uma cobrança (cartão ou conta). */
-export function applyToCharge<T extends { amountCents: number; description: string; date: string; categoryId?: string; subcategoryId?: string }>(item: T, sub: Subscription, month: string, withCategory: boolean): T {
+export function applyToCharge<T extends { amountCents: number; description: string; date: string; categoryId?: string; subcategoryId?: string; splits?: CategorySplit[] }>(item: T, sub: Subscription, month: string, withCategory: boolean): T {
   let next: T = item;
-  if (withCategory && sub.categoryId && sub.subcategoryId) next = { ...next, categoryId: sub.categoryId, subcategoryId: sub.subcategoryId };
+  if (withCategory && sub.categoryId && sub.subcategoryId) next = { ...next, categoryId: sub.categoryId, subcategoryId: sub.subcategoryId, splits: keepSplits(item, sub.categoryId, sub.subcategoryId) };
   if (sub.people && (!sub.peopleSince || month >= sub.peopleSince)) next = { ...next, ...planShares([{ id: 0, amountCents: item.amountCents }], sub.people ?? []).get(0) };
   return next;
 }

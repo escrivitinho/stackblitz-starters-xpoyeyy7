@@ -6,6 +6,7 @@ import { familyMember, type FamilyAssumptions } from "./report-items";
 import { sharesOf } from "./receivables";
 import { invoiceTotal } from "../card-invoice-history";
 import { normalizeKey } from "./text";
+import { splitParts } from "./splits";
 
 const fixedKey = (label: string) => normalizeKey(label);
 
@@ -72,10 +73,10 @@ export function buildProjection(args: {
     for (const e of list) {
       const kind = e.kind ?? (e.amountCents < 0 ? "credit" : "purchase");
       if (kind !== "purchase" || e.amountCents <= 0 || e.ignored) continue;
-      const categoryName = categories.find((c) => c.id === e.categoryId)?.name;
-      if (familyMember(categoryName)) { others += e.amountCents; continue; } // Mainha e Painho nas categorias antigas
+      // Mainha e Painho nas categorias antigas (numa compra dividida, só a parte deles)
+      const family = splitParts(e).filter((p) => familyMember(categories.find((c) => c.id === p.categoryId)?.name)).reduce((n, p) => n + p.cents, 0);
       const waived = (e.receivableWaived ?? []).reduce((n, w) => n + w.cents, 0);
-      others += Math.max(0, sharesOf(e).reduce((n, s) => n + s.cents, 0) - waived);
+      others += Math.min(e.amountCents, family + Math.max(0, sharesOf(e).reduce((n, s) => n + s.cents, 0) - waived));
     }
     byCard.set(card, { card, invoiceCents: invoiceTotal(list), othersCents: others });
   }

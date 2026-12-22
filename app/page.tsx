@@ -9,6 +9,9 @@ import { useTheme } from "./lib/theme";
 import { GlassCategoryPicker, GlassSubcategoryPicker } from "./components/category-pickers";
 import AccountLogo from "./components/account-logo";
 import { mergeExcelCategories, classifyExcelTransaction, normalizeCategories, migrateTransactions } from "./lib/category-migration";
+import { keepSplits, moveSplits, scaleSplits, type CategorySplit } from "./lib/splits";
+import SplitEditor, { draftToSplits, splitError, type SplitDraft } from "./split-editor";
+import { sortCategories } from "./lib/sort-categories";
 import { resolveClassification } from "./lib/category-resolve";
 import { normalizeKey, normalizeLoose } from "./lib/text";
 import { findPendingMatches } from "./lib/pending-match";
@@ -277,7 +280,7 @@ function Home() {
       const expectedPairId = "internal:" + transferPairKey(outgoing.id, incoming.id);
       if (existingOutgoingPair === expectedPairId && existingIncomingPair === expectedPairId) {
         commitWithUndo("Os dois já eram uma transferência; agora estão conferidos.", {
-          transactions: transactions.map(item => item.id === outgoing.id || item.id === incoming.id ? { ...item, categoryId: undefined, subcategoryId: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false } : item),
+          transactions: transactions.map(item => item.id === outgoing.id || item.id === incoming.id ? { ...item, categoryId: undefined, subcategoryId: undefined, splits: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false } : item),
           locked: Array.from(new Set([...lockedTransactionIds, outgoing.id, incoming.id])),
         });
         setSelectedTransactionIds([]);
@@ -320,7 +323,7 @@ function Home() {
     }
     const [from, to] = item.type === "expense" ? [item.accountId, other] : [other, item.accountId];
     commitWithUndo(external ? (item.type === "expense" ? "Marcado como dinheiro que foi para terceiros: fica fora dos relatórios." : "Marcado como dinheiro de terceiros: fica fora dos relatórios.") : `Transferência de ${formatBalance(item.amountCents)} de ${name(from)} para ${name(to)} registrada e conferida.`, {
-      transactions: transactions.map((t) => t.id === id ? { ...item, type: "transfer" as const, fromAccountId: from, toAccountId: to, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, isReimbursement: false } as Transaction : t),
+      transactions: transactions.map((t) => t.id === id ? { ...item, type: "transfer" as const, fromAccountId: from, toAccountId: to, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, splits: undefined, isReimbursement: false } as Transaction : t),
       locked,
     });
     return null;
@@ -331,7 +334,7 @@ function Home() {
     if (!item || item.type !== "transfer" || (item.toAccountId !== THIRD_PARTY_ACCOUNT_ID && item.fromAccountId !== THIRD_PARTY_ACCOUNT_ID)) return;
     const outgoing = item.toAccountId === THIRD_PARTY_ACCOUNT_ID;
     const { fromAccountId, toAccountId, ...rest } = item;
-    const back = { ...rest, type: outgoing ? "expense" : "income", accountId: outgoing ? fromAccountId : toAccountId, group: "", subcategory: "", categoryId: undefined, subcategoryId: undefined } as Transaction;
+    const back = { ...rest, type: outgoing ? "expense" : "income", accountId: outgoing ? fromAccountId : toAccountId, group: "", subcategory: "", categoryId: undefined, subcategoryId: undefined, splits: undefined } as Transaction;
     commitWithUndo(outgoing ? "Voltou a ser despesa: escolha a categoria." : "Voltou a ser receita: escolha a categoria.", {
       transactions: transactions.map((t) => t.id === id ? back : t),
       locked: lockedTransactionIds.filter((lockedId) => lockedId !== id),
@@ -367,10 +370,10 @@ function Home() {
     const total = transactionIds.length + cardIds.length;
     commitWithUndo(`${total} lançamento(s) em ${category.name} → ${subcategory.name} e conferido(s).${skipped ? ` ${skipped} ficaram de fora (já conferidos ou transferências).` : ""}`, {
       ...(transactionIds.length ? {
-        transactions: transactions.map(item => txIds.has(item.id) && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name } : item),
+        transactions: transactions.map(item => txIds.has(item.id) && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, splits: undefined, group: category.name, subcategory: subcategory.name } : item),
         locked: Array.from(new Set([...lockedTransactionIds, ...transactionIds])),
       } : {}),
-      ...(cardIds.length ? { cards: cardEntries.map(entry => ids.has(entry.id) ? { ...entry, categoryId, subcategoryId, refundedPurchaseId: undefined, reviewed: true } : entry) } : {}),
+      ...(cardIds.length ? { cards: cardEntries.map(entry => ids.has(entry.id) ? { ...entry, categoryId, subcategoryId, splits: undefined, refundedPurchaseId: undefined, reviewed: true } : entry) } : {}),
     });
   }
   /**
@@ -398,6 +401,14 @@ function Home() {
       const source = [find(r.manual), find(r.imported)].find((item) => item && r.paidFor && item.paidFor === r.paidFor);
       return { receivableCents: source?.receivableCents, receivableShares: source?.receivableShares };
     };
+    // A divisão em categorias acompanha a classificação escolhida: vem do lançamento que tinha essa categoria principal.
+    const splitsFrom = (r: ReconcileResult, cents: number): CategorySplit[] | undefined => {
+      const find = (side: ReconcileResult["manual"]) => side.kind === "conta" ? transactions.find((t) => t.id === side.id) : cardEntries.find((e) => e.id === side.id);
+      const source = [find(r.manual), find(r.imported)].find((item) => item?.splits?.length && item.categoryId === r.categoryId && item.subcategoryId === r.subcategoryId);
+      if (!source?.splits) return undefined;
+      // Diferença de valor fica na categoria principal; se não couber, tudo encolhe na mesma proporção.
+      return source.splits.reduce((n, s) => n + s.cents, 0) < cents ? source.splits : scaleSplits(source.splits, source.amountCents, cents);
+    };
     const nextTransactions = transactions.filter((item) => !removeTx.has(item.id)).map((original) => {
       const relinked = original.type !== "transfer" && original.reimbursesId && relink.has(original.reimbursesId) ? { ...original, reimbursesId: relink.get(original.reimbursesId) } : original;
       const item = relinked.type === "income" && relinked.reimbursesParts?.some((p) => relink.has(p.key)) ? { ...relinked, reimbursesParts: relinked.reimbursesParts.map((p) => relink.has(p.key) ? { ...p, key: relink.get(p.key)! } : p) } : relinked;
@@ -406,12 +417,12 @@ function Home() {
       const r = txUpdates.get(item.id);
       if (!r || item.type === "transfer") return item;
       const category = names(r.categoryId, r.subcategoryId);
-      return { ...item, date: r.date, ...(category ?? {}), displayDescription: r.description !== item.description ? r.description : item.displayDescription, paidFor: r.paidFor || undefined, ...receivableFrom(r) };
+      return { ...item, date: r.date, ...(category ? { ...category, splits: splitsFrom(r, item.amountCents) } : {}), displayDescription: r.description !== item.description ? r.description : item.displayDescription, paidFor: r.paidFor || undefined, ...receivableFrom(r) };
     });
     const nextCards = cardEntries.filter((entry) => !removeCards.has(entry.id)).map((entry) => {
       const r = cardUpdates.get(entry.id);
       if (!r) return entry;
-      return { ...entry, purchaseDate: r.date !== entry.date ? r.date : entry.purchaseDate, description: r.description, categoryId: r.categoryId ?? entry.categoryId, subcategoryId: r.subcategoryId ?? entry.subcategoryId, paidFor: r.paidFor || undefined, ...receivableFrom(r), reviewed: true };
+      return { ...entry, purchaseDate: r.date !== entry.date ? r.date : entry.purchaseDate, description: r.description, categoryId: r.categoryId ?? entry.categoryId, subcategoryId: r.subcategoryId ?? entry.subcategoryId, splits: r.categoryId ? splitsFrom(r, Math.abs(entry.amountCents)) : entry.splits, paidFor: r.paidFor || undefined, ...receivableFrom(r), reviewed: true };
     });
     commitWithUndo(results.length === 1 ? "Lançamento conciliado." : results.length + " lançamentos conciliados.", {
       transactions: nextTransactions,
@@ -434,18 +445,21 @@ function Home() {
     const sub=target?.subcategories.find(x=>x.id===targetSubcategoryId);
     const source=categories.find(c=>c.id===sourceCategoryId);
     if(!target||!sub||!source||target.type!==source.type)return;
+    // Partes de lançamentos divididos também são movidas.
+    const movePart=(part:{categoryId?:string;subcategoryId?:string})=>(sourceSubcategoryId?part.subcategoryId===sourceSubcategoryId:part.categoryId===sourceCategoryId||source.subcategories.some(x=>x.id===part.subcategoryId))
+      ?{categoryId:target.id,subcategoryId:sub.id}:null;
     setTransactions(current=>current.map(t=>{
       const matches=sourceSubcategoryId
         ?t.subcategoryId===sourceSubcategoryId
         :t.categoryId===sourceCategoryId||source.subcategories.some(x=>x.id===t.subcategoryId);
-      return matches?{...t,categoryId:target.id,subcategoryId:sub.id,group:target.name,subcategory:sub.name}:t;
+      return moveSplits(matches?{...t,categoryId:target.id,subcategoryId:sub.id,group:target.name,subcategory:sub.name}:t,movePart);
     }));
     // Compras do cartão também são movidas: antes ficavam apontando para a categoria excluída.
     setCardEntries(current=>current.map(entry=>{
       const matches=sourceSubcategoryId
         ?entry.subcategoryId===sourceSubcategoryId
         :entry.categoryId===sourceCategoryId||source.subcategories.some(x=>x.id===entry.subcategoryId);
-      return matches?{...entry,categoryId:target.id,subcategoryId:sub.id}:entry;
+      return moveSplits(matches?{...entry,categoryId:target.id,subcategoryId:sub.id}:entry,movePart);
     }));
     setDescriptionRules(current=>current.map(rule=>{
       const matches=sourceSubcategoryId?rule.subcategoryId===sourceSubcategoryId:rule.categoryId===sourceCategoryId;
@@ -455,7 +469,7 @@ function Home() {
   }
 
   function reclassifyByDescriptionRules(){
-    const candidates=transactions.filter(t=>t.type!=="transfer"&&!t.internalTransferPairId&&t.source!=="manual"&&!lockedTransactionIds.includes(t.id));
+    const candidates=transactions.filter(t=>t.type!=="transfer"&&!t.internalTransferPairId&&t.source!=="manual"&&!t.splits?.length&&!lockedTransactionIds.includes(t.id));
     const updates=candidates.map(t=>{
       const rule=matchDescriptionRule(t.description,descriptionRules,categories,t.date);
       const category=categories.find(c=>c.id===rule?.categoryId);
@@ -465,7 +479,7 @@ function Home() {
       if(t.categoryId===category.id&&t.subcategoryId===subcategory.id)return null;
       return {id:t.id,categoryId:category.id,subcategoryId:subcategory.id,group:category.name,subcategory:subcategory.name};
     }).filter((x):x is NonNullable<typeof x>=>x!==null);
-    const cardUpdates=cardEntries.filter(entry=>!entry.reviewed).map(entry=>{
+    const cardUpdates=cardEntries.filter(entry=>!entry.reviewed&&!entry.splits?.length).map(entry=>{
       const classified=classifyCardByDescription(entry,descriptionRules,categories);
       return classified.categoryId!==entry.categoryId || classified.subcategoryId!==entry.subcategoryId ? classified : null;
     }).filter((entry):entry is CardEntry=>entry!==null);
@@ -530,7 +544,7 @@ function Home() {
   function transactionsWithTransferPair(outgoingId: number, incomingId: number) {
     const pairId = "internal:" + transferPairKey(outgoingId, incomingId);
     return transactions.map((item) =>
-      item.id === outgoingId || item.id === incomingId ? { ...item, internalTransferPairId: pairId, categoryId: undefined, subcategoryId: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false } : item
+      item.id === outgoingId || item.id === incomingId ? { ...item, internalTransferPairId: pairId, categoryId: undefined, subcategoryId: undefined, splits: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false } : item
     );
   }
   function confirmTransferPair(outgoingId: number, incomingId: number) {
@@ -574,12 +588,12 @@ function Home() {
     const subcategory = category?.subcategories.find((item) => item.id === changes.subcategoryId);
     if (!category || !subcategory) return;
     if (target.kind === "cartao") {
-      setCardEntries((current) => current.map((entry) => entry.id === target.id ? { ...entry, categoryId: category.id, subcategoryId: subcategory.id, reviewed: true } : entry));
+      setCardEntries((current) => current.map((entry) => entry.id === target.id ? { ...entry, categoryId: category.id, subcategoryId: subcategory.id, splits: keepSplits(entry, category.id, subcategory.id), reviewed: true } : entry));
       return;
     }
     // Reembolso e repasse continuam como estão: a lista de categorias oferecida já é a do lado em que aparecem no relatório.
     setTransactions((current) => current.map((item) => item.id === target.id && item.type !== "transfer" ? {
-      ...item, categoryId: category.id, subcategoryId: subcategory.id, group: category.name, subcategory: subcategory.name,
+      ...item, categoryId: category.id, subcategoryId: subcategory.id, splits: keepSplits(item, category.id, subcategory.id), group: category.name, subcategory: subcategory.name,
       displayDescription: changes.displayDescription && changes.displayDescription !== item.description ? changes.displayDescription : undefined,
     } : item));
     setLockedTransactionIds((current) => Array.from(new Set([...current, target.id])));
@@ -658,7 +672,7 @@ function Home() {
         setTransactions(current => current.map(item => item.id === outgoing.id || item.id === editItem.id ? { ...item, internalTransferPairId: pairId, isReimbursement: false } : item));
       } else {
         const source = editItem;
-        setTransactions(current => current.map(item => item.id === source.id ? { ...source, type: "transfer" as const, fromAccountId: origin, toAccountId: source.accountId, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, isReimbursement: false, displayDescription: editDescription.trim() || undefined, paidFor: editPaidFor.trim() } : item));
+        setTransactions(current => current.map(item => item.id === source.id ? { ...source, type: "transfer" as const, fromAccountId: origin, toAccountId: source.accountId, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, splits: undefined, isReimbursement: false, displayDescription: editDescription.trim() || undefined, paidFor: editPaidFor.trim() } : item));
       }
       setLockedTransactionIds(current => Array.from(new Set([...current, editId, ...(outgoing ? [outgoing.id] : [])])));
       setEditId(null);
@@ -678,7 +692,7 @@ function Home() {
         setTransactions(current => current.map(item => item.id === editItem.id || item.id === incoming.id ? { ...item, internalTransferPairId: pairId } : item));
       } else {
         const source = editItem;
-        setTransactions(current => current.map(item => item.id === source.id ? { ...source, type: "transfer" as const, fromAccountId: source.accountId, toAccountId: destination, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, displayDescription: editDescription.trim() || undefined, paidFor: editPaidFor.trim() } : item));
+        setTransactions(current => current.map(item => item.id === source.id ? { ...source, type: "transfer" as const, fromAccountId: source.accountId, toAccountId: destination, group: "Transferência", subcategory: external ? THIRD_PARTY_LABEL : "Entre contas", categoryId: undefined, subcategoryId: undefined, splits: undefined, displayDescription: editDescription.trim() || undefined, paidFor: editPaidFor.trim() } : item));
       }
       setLockedTransactionIds(current => Array.from(new Set([...current, editId, ...(incoming ? [incoming.id] : [])])));
       setEditId(null);
@@ -690,7 +704,7 @@ function Home() {
       displayDescription: editDescription.trim() && editDescription.trim() !== item.description ? editDescription.trim() : undefined, paidFor: editPaidFor.trim(),
       isReimbursement: item.type === "income" ? editIsReimbursement : false,
       isPassThrough: item.type === "expense" && category?.type === "income" ? true : undefined,
-      categoryId: category?.id, subcategoryId: subcategory?.id,
+      categoryId: category?.id, subcategoryId: subcategory?.id, splits: keepSplits(item, category?.id, subcategory?.id),
       group: category?.name || item.group, subcategory: subcategory?.name || (category ? "" : item.subcategory)
     } : item));
     setLockedTransactionIds(current => Array.from(new Set([...current, editId])));
@@ -779,6 +793,8 @@ function Home() {
   const [paidFor, setPaidFor] = useState("");
   /** Novo lançamento de receita marcado como reembolso: usa categorias de despesa e pode apontar a despesa reembolsada. */
   const [newIsReimbursement, setNewIsReimbursement] = useState(false);
+  /** Divisão do novo lançamento em mais categorias. */
+  const [newSplits, setNewSplits] = useState<SplitDraft[]>([]);
   const [newReimbursesId, setNewReimbursesId] = useState("");
   const [transactionError, setTransactionError] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"debit" | "credit">("debit");
@@ -813,6 +829,8 @@ const accountsWithBalance = accounts.filter(
   // Investimentos com valor atual informado (os que aguardam movimentações ainda não têm saldo).
   const investedCents = investments.reduce((sum, item) => sum + (item.awaitingMovements ? 0 : item.currentCents), 0);
   // Relatórios: extratos + compras do cartão (o pagamento da fatura continua como transferência, sem contar duas vezes).
+  /** Partes de lançamentos divididos: também contam como uso da categoria (não dá para excluir sem mover). */
+  const splitUses = useMemo(() => [...transactions, ...cardEntries].flatMap((item) => item.splits ?? []), [transactions, cardEntries]);
   const reportTransactions = useMemo(() => [...transactions.filter((item) => !item.ignored), ...cardEntriesForReports(cardEntries, categories)], [transactions, cardEntries, categories]);
   const reportClassified = useMemo(() => classifyForReport(reportTransactions, categories), [reportTransactions, categories]);
   const currentMonthKey = (() => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); })();
@@ -1188,6 +1206,7 @@ const newAccount: Account = {
     // Começa sem categoria, como na edição: evita salvar com a primeira da lista sem perceber.
     setTransactionGroup("");
     setTransactionSubcategory("");
+    setNewSplits([]);
     setPaidFor("");
     setNewIsReimbursement(false);
     setNewReimbursesId("");
@@ -1210,6 +1229,7 @@ const newAccount: Account = {
     setTransactionError("");
     setNewIsReimbursement(false);
     setNewReimbursesId("");
+    setNewSplits([]);
 
     setTransactionGroup("");
     setTransactionSubcategory("");
@@ -1268,6 +1288,13 @@ if (amountCents <= 0) {
   return;
 }
 
+    const splits = transactionType !== "transfer" && newSplits.length ? draftToSplits(newSplits) : undefined;
+    if (splits) {
+      const main = resolvedCategories.find((item) => item.type === categoryKind && normalizeKey(item.name) === normalizeKey(transactionGroup))?.subcategories.find((item) => normalizeKey(item.name) === normalizeKey(transactionSubcategory));
+      const error = splitError(newSplits, amountCents, main?.id ?? "");
+      if (error) { setTransactionError(error); return; }
+    }
+
     if (transactionType === "expense" && paymentMethod === "credit") {
       const installments = isInstallment ? installmentCount : 1;
       if (!/^\d{6}$/.test(invoiceCompetence) || Number(invoiceCompetence.slice(0, 2)) < 1 || Number(invoiceCompetence.slice(0, 2)) > 12 || Number(invoiceCompetence.slice(2)) < 2000) {
@@ -1292,6 +1319,7 @@ if (amountCents <= 0) {
         importKey: "manual-card:" + groupId + ":" + (index + 1),
         categoryId: category?.id,
         subcategoryId: category?.subcategories.find((item) => normalizeKey(item.name) === normalizeKey(transactionSubcategory))?.id,
+        splits: scaleSplits(splits, amountCents, base + (index < remainder ? 1 : 0)),
         kind: "purchase" as const,
       }));
       if(resolvedCategories!==categories)setCategories(resolvedCategories);
@@ -1322,6 +1350,7 @@ if (amountCents <= 0) {
       source: "manual" as const,
       categoryId: resolvedCategories.find((category) => category.type === categoryKind && normalizeKey(category.name) === normalizeKey(transactionType === "transfer" ? "Transferência" : transactionGroup))?.id,
       subcategoryId: resolvedCategories.find((category) => category.type === categoryKind && normalizeKey(category.name) === normalizeKey(transactionType === "transfer" ? "Transferência" : transactionGroup))?.subcategories.find((subcategory) => normalizeKey(subcategory.name) === normalizeKey(transactionType === "transfer" ? "Entre contas" : transactionSubcategory))?.id,
+      ...(splits ? { splits } : {}),
       ...(paidFor.trim() ? { paidFor: paidFor.trim() } : {}),
     };
 
@@ -1383,7 +1412,7 @@ if (amountCents <= 0) {
 
   function getCategoryNames(transaction: Transaction) {
     const { group, subcategoryName } = resolveClassification(transaction, categories);
-    return { group, subcategory: subcategoryName };
+    return { group, subcategory: subcategoryName + (transaction.splits?.length ? " (e mais " + transaction.splits.length + ")" : "") };
   }
 
   function getTransactionAccountName(transaction: Transaction) {
@@ -1576,7 +1605,7 @@ if (amountCents <= 0) {
                     <span className="block text-xs font-medium text-muted">Tipo de receita</span>
                     <div className="flex flex-wrap gap-2">
                       {([[false, "Receita comum"], [true, "Reembolso"]] as const).map(([value, label]) => <button key={label} type="button" aria-pressed={newIsReimbursement === value}
-                        onClick={() => { setNewIsReimbursement(value); setNewReimbursesId(""); setTransactionGroup(""); setTransactionSubcategory(""); setTransactionError(""); }}
+                        onClick={() => { setNewIsReimbursement(value); setNewReimbursesId(""); setNewSplits([]); setTransactionGroup(""); setTransactionSubcategory(""); setTransactionError(""); }}
                         className={`rounded-full border px-4 py-2 text-sm font-medium ${newIsReimbursement === value ? "border-sky-300 bg-sky-100/80 text-sky-900" : "border-white/80 bg-white/60 text-muted"}`}>{label}</button>)}
                     </div>
                     {newIsReimbursement && <p className="text-xs text-subtle">Abate a despesa na categoria escolhida, em vez de contar como receita.</p>}
@@ -1632,6 +1661,8 @@ if (amountCents <= 0) {
                           <GlassSubcategoryPicker categories={pool} categoryId={picked?.id ?? ""} subcategoryId={pickedSub?.id ?? ""}
                             onPick={(categoryId, subcategoryId) => { const category = pool.find((item) => item.id === categoryId); setTransactionGroup(category?.name ?? ""); setTransactionSubcategory(category?.subcategories.find((item) => item.id === subcategoryId)?.name ?? ""); setTransactionError(""); }}
                             onCreate={(name, categoryId) => { const category = categories.find((item) => item.id === categoryId); if (!category) return; if (!category.subcategories.some((item) => normalizeKey(item.name) === normalizeKey(name))) { const id = "subcategory-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7); setCategories((current) => current.map((item) => item.id === categoryId ? { ...item, subcategories: [...item.subcategories, { id, name }] } : item)); } setTransactionSubcategory(name); setTransactionError(""); }} />
+                          <div className="md:col-span-2"><SplitEditor drafts={newSplits} onChange={(next) => { setNewSplits(next); setTransactionError(""); }} categories={sortCategories(pool)} categoryId={picked?.id ?? ""} subcategoryId={pickedSub?.id ?? ""}
+                            totalCents={(() => { try { return Math.max(0, parseMoneyToCents(transactionAmount)); } catch { return 0; } })()} disabled={!pickedSub} /></div>
                         </>;
                       })()}
 
@@ -2020,6 +2051,7 @@ if (amountCents <= 0) {
                         {transaction.type==="expense"&&<div className="flex gap-2">{["Despesa","Repasse"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsPassThrough(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsPassThrough===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
                         {transaction.type==="income"&&<div className="flex gap-2">{["Receita","Reembolso"].map((label,index)=><button key={label} type="button" onClick={()=>{setEditIsReimbursement(index===1);setEditCategoryId("");setEditSubcategoryId("");}} className={`rounded-full border px-4 py-2 text-xs font-semibold ${editIsReimbursement===(index===1)?"bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 text-white":"bg-white/65 text-muted"}`}>{label}</button>)}</div>}
                         {transaction.type!=="transfer"&&<div className="grid gap-3 md:grid-cols-2"><GlassCategoryPicker categories={editCategories} categoryId={editCategoryId} onPick={id=>{setEditCategoryId(id);setEditSubcategoryId("");}} onCreate={(name) => {setEditCategoryId(createCategory(name, editCategoryType));setEditSubcategoryId("");}}/><GlassSubcategoryPicker categories={editCategories} categoryId={editCategoryId} subcategoryId={editSubcategoryId} onPick={(cat,sub)=>{setEditCategoryId(cat);setEditSubcategoryId(sub);}} onCreate={(name, categoryId) => { const category=categories.find(item=>item.id===categoryId); if(!category)return; const existing=category.subcategories.find(item=>item.name.trim().toLocaleLowerCase("pt-BR")===name.toLocaleLowerCase("pt-BR")); if(existing){setEditSubcategoryId(existing.id);return;} const id="subcategory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7);setCategories(current=>current.map(item=>item.id===categoryId?{...item,subcategories:[...item.subcategories,{id,name}]}:item));setEditSubcategoryId(id); }}/></div>}
+                        {Boolean(transaction.splits?.length)&&<p className="text-xs text-subtle">Dividido em {transaction.splits!.length+1} categorias. Para mudar as partes, abra em Lançamentos; trocar a categoria aqui desfaz a divisão.</p>}
                         <label className="block text-xs text-muted">Por conta de quem? (opcional)<input value={editPaidFor} onChange={event=>setEditPaidFor(event.target.value)} className="mt-1 w-full rounded-xl border border-white/80 bg-white/75 p-3 text-sm text-ink" /></label>
                         <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEditId(null)} className="rounded-full bg-white/70 px-4 py-2 text-xs">Cancelar</button><button type="button" onClick={saveEdit} className="rounded-full bg-primary shadow-[0_4px_14px_rgba(36,56,87,0.22)] hover:bg-primary/90 px-4 py-2 text-xs font-semibold text-white">Salvar e conferir</button></div>
                       </div>}
@@ -2359,15 +2391,21 @@ if (amountCents <= 0) {
             importPending={{ count: pendingTransactions.length, onReview: () => { setShowPendingReview(true); window.scrollTo({ top: 0, behavior: "smooth" }); } }}
             transferSuggestions={{ count: transferSuggestions.length, list: transferSuggestions.map(renderTransferSuggestion) }} onCreateCategory={createCategory} onCreateSubcategory={createSubcategory} transactions={transactions} cardEntries={cardEntries} accounts={accounts} categories={categories} lockedTransactionIds={lockedTransactionIds}
             focus={reportFocus} onClearFocus={() => setReportFocus(null)} onBackToReport={() => { const back = reportFocus?.from ?? "Relatórios"; setReportFocus(null); setActive(back); }}
-            onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement, reimbursesId) => {
+            onClassifyTransaction={(id, categoryId, subcategoryId, isReimbursement, reimbursesId, splits) => {
               const category = categories.find((item) => item.id === categoryId);
               const subcategory = category?.subcategories.find((item) => item.id === subcategoryId);
               if (!category || !subcategory) return;
-              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false, reimbursesId: item.type === "income" && isReimbursement ? reimbursesId : undefined, reimbursesParts: item.type === "income" && isReimbursement && reimbursesId === item.reimbursesId ? item.reimbursesParts : undefined, isPassThrough: item.type === "expense" && category.type === "income" ? true : undefined } : item));
+              setTransactions((current) => current.map((item) => item.id === id && item.type !== "transfer" ? { ...item, categoryId, subcategoryId, splits, group: category.name, subcategory: subcategory.name, isReimbursement: item.type === "income" ? isReimbursement : false, reimbursesId: item.type === "income" && isReimbursement ? reimbursesId : undefined, reimbursesParts: item.type === "income" && isReimbursement && reimbursesId === item.reimbursesId ? item.reimbursesParts : undefined, isPassThrough: item.type === "expense" && category.type === "income" ? true : undefined } : item));
               setLockedTransactionIds((current) => Array.from(new Set([...current, id])));
             }}
             onToggleLock={(id, locked) => setLockedTransactionIds((current) => locked ? Array.from(new Set([...current, id])) : current.filter((item) => item !== id))}
-            onClassifyCard={(id, categoryId, subcategoryId) => setCardEntries((current) => current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, reviewed: true } : entry))}
+            onClassifyCard={(id, categoryId, subcategoryId, splits, alsoIds) => setCardEntries((current) => {
+              const amount = current.find((entry) => entry.id === id)?.amountCents ?? 0;
+              const also = new Set(alsoIds);
+              // Outras parcelas da mesma compra: mesma divisão, na proporção do valor de cada uma, sem marcar como conferidas.
+              return current.map((entry) => entry.id === id ? { ...entry, categoryId, subcategoryId, splits, reviewed: true }
+                : also.has(entry.id) ? { ...entry, categoryId, subcategoryId, splits: scaleSplits(splits, amount, entry.amountCents) } : entry);
+            })}
             descriptionRules={descriptionRules}
             onCreateRule={(term, categoryId, subcategoryId, except) => {
               const category = categories.find((item) => item.id === categoryId);
@@ -2402,10 +2440,10 @@ if (amountCents <= 0) {
             }}
             onSetCardCredit={(id, nature, purchaseId) => commitWithUndo(nature === "payment" ? "Marcado como pagamento da fatura." : nature === "cashback" ? "Marcado como cashback e conferido." : nature === "refund" ? "Estorno ligado à compra e conferido." : "Marcado como ajuste de fatura e conferido.", {
               cards: cardEntries.map((entry) => entry.id !== id ? entry : nature === "refund"
-                ? (() => { const purchase = cardEntries.find((item) => item.id === purchaseId); return { ...entry, kind: "credit" as const, creditNature: "refund" as const, refundedPurchaseId: purchaseId, categoryId: purchase?.categoryId, subcategoryId: purchase?.subcategoryId, reviewed: true }; })()
+                ? (() => { const purchase = cardEntries.find((item) => item.id === purchaseId); return { ...entry, kind: "credit" as const, creditNature: "refund" as const, refundedPurchaseId: purchaseId, categoryId: purchase?.categoryId, subcategoryId: purchase?.subcategoryId, splits: undefined, reviewed: true }; })()
                 : nature === "payment"
-                ? { ...entry, kind: "payment" as const, creditNature: undefined, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined }
-                : { ...entry, kind: "credit" as const, creditNature: nature, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined, reviewed: true }),
+                ? { ...entry, kind: "payment" as const, creditNature: undefined, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined, splits: undefined }
+                : { ...entry, kind: "credit" as const, creditNature: nature, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined, splits: undefined, reviewed: true }),
             })}
             onConfirmMany={(transactionIds, cardIds) => {
               const ids = new Set(cardIds);
@@ -2418,7 +2456,7 @@ if (amountCents <= 0) {
             onConvertToTransfer={convertToTransfer}
             onUnpairTransfer={(id) => transactions.find((t) => t.id === id)?.type === "transfer" ? revertThirdParty(id) : unpairTransfer(id)}
             onSetCardKind={(id, kind) => commitWithUndo(kind === "purchase" ? "Agora é uma compra: escolha a categoria." : kind === "payment" ? "Marcado como pagamento da fatura." : "Agora é um crédito: diga o que ele é.", {
-              cards: cardEntries.map((entry) => entry.id === id ? { ...entry, kind, creditNature: undefined, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined, reviewed: kind === "payment" ? entry.reviewed : false } : entry),
+              cards: cardEntries.map((entry) => entry.id === id ? { ...entry, kind, creditNature: undefined, refundedPurchaseId: undefined, categoryId: undefined, subcategoryId: undefined, splits: undefined, reviewed: kind === "payment" ? entry.reviewed : false } : entry),
             })}
             renderAnticipate={(id) => { const entry = cardEntries.find((item) => item.id === id); return entry ? <AnticipatePanel key={id} entry={entry} entries={cardEntries} onChange={(next) => commitWithUndo("Parcelas movidas de fatura.", { cards: next })} /> : null; }}
           />
@@ -2440,7 +2478,7 @@ if (amountCents <= 0) {
               <button type="button" onClick={()=>setCategoryScreen("categories")} className={`rounded-full px-5 py-3 text-sm font-semibold ${categoryScreen==="categories"?"bg-white/90 text-ink shadow-sm":"bg-white/40 text-muted"}`}>Categorias e subcategorias</button>
               <button type="button" onClick={()=>setCategoryScreen("rules")} className={`rounded-full px-5 py-3 text-sm font-semibold ${categoryScreen==="rules"?"bg-white/90 text-ink shadow-sm":"bg-white/40 text-muted"}`}>Classificação por descrição</button>
             </div>
-            {categoryScreen==="categories"?<CategoriesManager onDeleteWithTransfer={deleteCategoryWithTransfer} categories={categories} onChange={setCategories} usedCategoryIds={[...transactions,...cardEntries,...descriptionRules].map(t=>t.categoryId).filter((id):id is string=>Boolean(id))} usedSubcategoryIds={[...transactions,...cardEntries,...descriptionRules].map(t=>t.subcategoryId).filter((id):id is string=>Boolean(id))}/>:<DescriptionRules rules={descriptionRules} onChange={setDescriptionRules} categories={categories} onReclassify={reclassifyByDescriptionRules}/>}
+            {categoryScreen==="categories"?<CategoriesManager onDeleteWithTransfer={deleteCategoryWithTransfer} categories={categories} onChange={setCategories} usedCategoryIds={[...transactions,...cardEntries,...descriptionRules,...splitUses].map(t=>t.categoryId).filter((id):id is string=>Boolean(id))} usedSubcategoryIds={[...transactions,...cardEntries,...descriptionRules,...splitUses].map(t=>t.subcategoryId).filter((id):id is string=>Boolean(id))}/>:<DescriptionRules rules={descriptionRules} onChange={setDescriptionRules} categories={categories} onReclassify={reclassifyByDescriptionRules}/>}
           </div>
         )}
 

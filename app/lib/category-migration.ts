@@ -44,7 +44,7 @@ export function normalizeCategories(value: Category[]): Category[] {
 
 export function migrateTransactions(items: Transaction[], categories: Category[]): Transaction[] {
   return items.map((transaction) => {
-    if (transaction.internalTransferPairId) return { ...transaction, categoryId: undefined, subcategoryId: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false };
+    if (transaction.internalTransferPairId) return { ...transaction, categoryId: undefined, subcategoryId: undefined, splits: undefined, group: "Transferências", subcategory: "Transferência entre contas", isReimbursement: false };
     if (transaction.type === "transfer") return transaction;
     // Lado da categoria: repasse (despesa) usa categoria de receita; reembolso (receita), de despesa.
     // Procurar pelo nome só no lado certo: antes, um repasse em "Outros" de receita voltava para "Outros" de despesa a cada carga.

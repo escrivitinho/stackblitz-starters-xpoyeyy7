@@ -8,6 +8,7 @@ import type { Category } from "./categories-manager";
 import { classifyCardByDescription, type DescriptionRule } from "./description-rules";
 import { foldText, normalizeLoose } from "./lib/text";
 import { swatchStyle, invoiceDate, firstInvoiceMonth, type CreditCard } from "./lib/cards";
+import type { CategorySplit } from "./lib/splits";
 import CardRegistry from "./card-registry";
 
 export type CardEntry = {
@@ -28,6 +29,8 @@ export type CardEntry = {
   importKey: string;
   categoryId?: string;
   subcategoryId?: string;
+  /** Dividida em várias categorias: as outras partes; a categoria acima fica com o que sobra (lib/splits.ts). */
+  splits?: CategorySplit[];
   kind?: "purchase" | "credit" | "payment";
   creditNature?: "refund" | "cashback" | "adjustment";
   refundedPurchaseId?: string;

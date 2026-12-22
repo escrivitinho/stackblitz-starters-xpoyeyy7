@@ -3,6 +3,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { GlassSelect, type CardEntry } from "./cards-manager";
 import type { Category } from "./categories-manager";
+import { keepSplits } from "./lib/splits";
 import PeopleEditor, { amountText, peopleError, peopleKey, peopleToShares, type PersonDraft } from "./people-editor";
 import { cardColor, type CreditCard } from "./lib/cards";
 import { installmentPurchases } from "./lib/installments";
@@ -111,7 +112,7 @@ export default function InstallmentPurchases({ entries, cards, categories, trans
     const ids = new Set(p.members.map((m) => m.id));
     const plan = peopleKey(draft.people) !== draft.initialPeople ? planShares(p.members, peopleToShares(draft.people)) : null;
     onApply(`${p.label}: ${p.members.length} ${p.members.length === 1 ? "parcela atualizada" : "parcelas atualizadas"}.`, { cards: entries.map((e) => !ids.has(e.id) ? e : {
-      ...e, ...(categoryId ? { categoryId, subcategoryId, reviewed: true } : {}), ...(plan?.get(e.id) ?? {}), ignored: draft.ignored || undefined,
+      ...e, ...(categoryId ? { categoryId, subcategoryId, splits: keepSplits(e, categoryId, subcategoryId), reviewed: true } : {}), ...(plan?.get(e.id) ?? {}), ignored: draft.ignored || undefined,
     }) });
     setOpen(null);
   }

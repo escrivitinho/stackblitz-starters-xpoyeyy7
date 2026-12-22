@@ -6,7 +6,7 @@ import {excelRules} from "./classification-preview";
 import {formatCents} from "./lib/money";
 import {familyMember,ASSUMED_SUBCATEGORY,type FamilyAssumptions} from "./lib/report-items";
 import { normalizeKey } from "./lib/text";
-import { classifyForReport, monthReportTotals } from "./lib/report-classify";
+import { classifyForReport, expandForReport, monthReportTotals } from "./lib/report-classify";
 import { resolveCategory } from "./lib/category-resolve";
 
 type Period="month"|"last3"|"last6"|"year"|"average";
@@ -30,7 +30,7 @@ export default function TopExpenses({transactions,categories,familyAssumptions={
   const windowMonths=period==="last3"?previousMonths(now,3):period==="last6"?previousMonths(now,6):[];
   const inWindow=(monthKey:string)=>windowMonths.includes(monthKey);
   const sums=new Map<string,{current:number,annual:number,window:number}>();
-  for(const t of transactions){
+  for(const t of expandForReport(transactions)){
    if(t.type==="transfer"||t.internalTransferPairId||(t.type==="expense"&&t.isPassThrough)||!(t.date.startsWith(String(year)+"-")||inWindow(t.date.slice(0,7))))continue;
    const groupName=normalizeKey(t.group||"");
    const category=resolveCategory(t,categories)||(expenseNames.has(groupName)?categories.find(c=>c.type==="expense"&&normalizeKey(c.name)===groupName):undefined);
